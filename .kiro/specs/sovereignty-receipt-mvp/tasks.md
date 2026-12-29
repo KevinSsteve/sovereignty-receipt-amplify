@@ -4,11 +4,31 @@
 
 Every task is required unless marked optional. No optional product feature is included. Dependencies name task IDs that must be complete first.
 
+## Critical path
+
+Execute the MVP in this order, without bypassing a gate:
+
+1. Spec approval (Task 0).
+2. AWS and competition preflight (Task 1).
+3. Amplify skill evidence (Task 2).
+4. Local scaffold, then preview (Task 3).
+5. Auth and RLS (Task 4).
+6. Receipt cryptography (Task 5).
+7. Bedrock and KMS boundaries (Task 6).
+8. Inference, counters, signing, and persistence (Tasks 7–8 and 10).
+9. Verifier and export (Task 9).
+10. AT-1 through AT-8 and privacy/security gates (Tasks 11–12).
+11. Repository materials and release candidate (Task 13).
+12. Production approval, prerequisites, final source commit, and first deployment (Task 14).
+13. Video, article, and submission (Task 15).
+
+A task may perform local work in parallel only when its declared dependencies are complete. The production sequence in Task 14 is strictly serial.
+
 ## 0. Approve the Spec and freeze scope
 
 - [ ] **0.1 Review and approve `requirements.md`, `design.md`, and this task plan.**
   - **Depends on:** none.
-  - Confirm the proposed usage limits: 4,000 UTF-8 input bytes, 512 output tokens, five guest attempts/IP/hour, 20 verified-user attempts/hour, 100 guest attempts/UTC day, and 500 deployment-wide attempts/UTC day.
+  - Confirm the fixed MVP usage limits: 4,000 UTF-8 input bytes, 512 output tokens, five guest attempts per IP pseudonym per fixed UTC hour, and 100 deployment-wide attempts per UTC day.
   - Confirm `eu-west-1` as the intended application/backend/KMS source Region.
   - Confirm that the OpenAI-compatible endpoint and API keys remain excluded.
   - **Validate:** Approval records any amendments; Part B and all listed non-goals remain absent.
@@ -28,12 +48,11 @@ Every task is required unless marked optional. No optional product feature is in
   - Reject any profile with a non-EU destination. Do not substitute a global profile.
   - **Validate:** Sanitized evidence shows all destinations in the approved EU set and closes U-1.
 
-- [ ] **1.2 Verify Bedrock zero-retention behavior for the selected model and API path.**
+- [ ] **1.2 Establish the Bedrock retention evidence plan.**
   - **Depends on:** 1.1.
-  - Query and record effective account/project data-retention mode `none` through the current retention API, and query the current model interface that exposes the selected model's `allowed_modes`; do not infer either from a successful runtime invocation.
-  - Confirm cross-Region destination behavior and model invocation logging state using current AWS documentation and account responses.
-  - Obtain AWS Support clarification if destination-Region application of the setting remains ambiguous.
-  - **Validate:** The independent configuration evidence is complete, a real preview-scope invocation is permitted under `none`, no model-body logging destination exists, and U-2/U-3 are closed. Stop if not provable.
+  - Query and record the current account/project data-retention configuration and the model interface that exposes the selected model's `allowed_modes`; do not infer provider behavior from application behavior.
+  - Identify the authoritative evidence required for cross-Region destinations and model invocation logging. Open an AWS Support question if current documentation is ambiguous.
+  - **Validate:** The required evidence sources and preview verification procedure are documented. U-2/U-3 remain open until the real preview checks in Task 7.4; no provider-level zero-retention claim is made.
 
 - [ ] **1.3 Verify the Amplify Gen 3 runtime assumptions.**
   - **Depends on:** 0.2.
@@ -41,10 +60,10 @@ Every task is required unless marked optional. No optional product feature is in
   - Confirm how production runtime-log retention is changed from its default.
   - **Validate:** Dated notes close the pricing/workflow portions of U-6, U-7, and U-9 without creating an app.
 
-- [ ] **1.4 Verify the trusted client-IP source for guest limiting.**
-  - **Depends on:** 1.3; a deployed preview from Task 3 may be needed for the final check.
-  - Identify the Amplify-documented server request property that represents the viewer IP and test whether a client can spoof it.
-  - **Validate:** U-4 closes before guest inference is enabled. If no trustworthy source exists, stop and revise the approved design.
+- [ ] **1.4 Define the trusted client-IP validation procedure.**
+  - **Depends on:** 1.3.
+  - Identify the documented candidate Amplify request property for viewer IP and define preview tests for spoofing, proxy chains, IPv4/IPv6 normalization, and HMAC input stability.
+  - **Validate:** The preview procedure and stop condition are documented. U-4 remains open until Task 3.3 proves a trustworthy source.
 
 ## 2. Install and document the competition toolchain
 
@@ -89,9 +108,10 @@ Every task is required unless marked optional. No optional product feature is in
   - Add sign-up, verify, sign-in, sign-out, and expired-session handling only. Server authorization must call Amplify Auth `getUser()` or the current documented authoritative equivalent before deriving an owner.
   - **Validate:** Unverified email cannot establish an accepted authenticated session; verified User A and User B can sign in independently.
 
-- [ ] **4.2 Create the receipt and guest-rate migrations.**
+- [ ] **4.2 Create the receipt and usage-counter migrations.**
   - **Depends on:** 4.1.
-  - Implement the exact `receipts` and `inference_attempts` model, constraints, indexes, append-only trigger, explicit RLS, and grants from `design.md`. Include atomic per-actor and UTC-day global locking/count behavior.
+  - Implement the exact `receipts` and bounded `usage_counters` models, constraints, indexes, append-only trigger, explicit RLS, and grants from `design.md`.
+  - Implement the atomic conditional-upsert transaction for guest-hour and deployment-day counters. Do not add an event-per-attempt table or advisory locks. If Amplify/PostgreSQL cannot enforce the limits atomically with bounded counter rows, stop and request a Spec amendment.
   - Do not add content columns or broad views.
   - **Validate:** Migration applies locally and in preview; schema inspection shows no prompt/response field.
 
@@ -115,19 +135,21 @@ Every task is required unless marked optional. No optional product feature is in
   - Implement exact domain-separated SHA-256 input/output hash functions and payload hash.
   - **Validate:** Official JCS vectors, Unicode/line-ending cases, safe-integer edges, and exact-text mismatch tests pass.
 
-- [ ] **5.3 Implement and test the KMS signature envelope verifier.**
+- [ ] **5.3 Select, pin, and test the KMS DER verification adapter.**
   - **Depends on:** 5.2.
-  - Implement SPKI fingerprinting, strict DER signature parsing, P-256 low-S normalization/enforcement, browser P-256/SHA-256 conversion/verification, manifest lookup, and chain-link verification.
-  - **Validate:** Fixed valid/invalid P-256 vectors pass; malformed, high-S, and non-canonical DER are rejected; changing a signed semantic payload value or canonical signature fails, while JSON whitespace/key order alone does not; no network call is needed except optional static manifest retrieval.
+  - Select a small maintained and reviewed library for DER-to-WebCrypto signature conversion, pin its exact version, and document the review rationale.
+  - Implement SPKI fingerprinting, library-backed DER conversion, browser P-256/SHA-256 verification, manifest lookup, and chain-link verification. Preserve KMS DER signatures unchanged and implement no custom elliptic-curve arithmetic or low-S normalization.
+  - **Validate:** Fixed KMS-generated positive and negative vectors pass; malformed DER and signatures that do not verify are rejected; an otherwise valid high-S KMS signature is not rejected solely for its representation; changing a signed semantic payload value fails while JSON whitespace/key order alone does not.
 
 ## 6. Establish least-privilege AWS boundaries
 
-- [ ] **6.1 Create separate preview and production execution-role designs and review them.**
+- [ ] **6.1 Create and review one environment-parameterized execution-role policy.**
   - **Depends on:** 1.1, 1.2, 4.2.
-  - Define exact Amplify backend connection, sign-in token, Bedrock profile/model, KMS, and necessary logging permissions.
+  - Define one policy template for preview and production with exact Amplify backend connection, sign-in token, Bedrock profile/model, KMS, and necessary logging permissions.
   - Exclude `PowerUserAccess`, wildcard Bedrock models/profiles, IAM mutation, role assumption, unrelated storage, and KMS administration.
+  - Define the policy normalizer, SHA-256 hashing procedure, and explicit allowlist of environment-specific ARN substitutions. Any broader action, resource pattern, principal, or condition must fail semantic comparison.
   - Document that Amplify build/install steps also receive the environment role's permissions. Accept this MVP trust boundary only with an approved public source commit, minimized dependencies/scripts, lockfile review, and explicit claim disclosure; do not describe the key as isolated from the build.
-  - **Validate:** Policy lint/review passes, every action/resource maps to a requirement, and the build-role risk is present in the threat model and README plan.
+  - **Validate:** Policy lint/review passes, every action/resource maps to a requirement, normalization is deterministic, and the build-role risk is present in the threat model and README plan.
 
 - [ ] **6.2 Create the preview KMS signing key and public manifest after explicit approval.**
   - **Depends on:** 5.3, 6.1.
@@ -135,12 +157,13 @@ Every task is required unless marked optional. No optional product feature is in
   - Fetch public key through the setup identity, verify key spec/usage/algorithm, compute its fingerprint, and commit only the public manifest/public key.
   - **Validate:** Private key is not exportable or present; runtime identity has `kms:Sign` only on the preview key.
 
-- [ ] **6.3 Connect the exact Bedrock integration and custom preview role.**
+- [ ] **6.3 Connect the exact Bedrock integration and test the preview runtime policy.**
   - **Depends on:** 1.2, 6.1, 6.2.
-  - Connect the exact system profile, never “all models.” Set the environment to full mode required for KMS and attach the reviewed custom role.
+  - Connect the exact system profile, never “all models.” Set preview to full mode required for KMS and attach the reviewed environment-parameterized policy.
   - Confirm full mode is active and inspect the custom role, Bedrock integration, and KMS key policy after deployment. Do not expect or credit a limiting runtime session policy in full mode.
-  - Exercise the IAM half of AT-4 only through the temporary preview-only fixed-call test mechanism from `design.md`; compile it out and remove its one-time secret before the release commit.
-  - **Validate:** Exact profile invocation succeeds; direct model, global profile, non-EU profile, another KMS key, and unrelated AWS actions are denied. The temporary test hook is absent from the normal preview and all production builds.
+  - Exercise the IAM half of AT-4 only under the preview runtime identity with a fixed non-content call to a global/non-EU profile. Keep any preview-only harness outside production code and ensure production has no diagnostic route, temporary secret, test hook, special build, or alternate invocation path.
+  - Normalize the deployed preview policy and save its SHA-256 hash as sanitized evidence.
+  - **Validate:** Exact profile invocation succeeds; direct model, global profile, non-EU profile, another KMS key, and unrelated AWS actions are denied; the preview policy hash is reproducible; no preview IAM-test mechanism can enter the production source/deployment path.
 
 ## 7. Implement the fail-closed inference path
 
@@ -151,12 +174,12 @@ Every task is required unless marked optional. No optional product feature is in
   - Define a mandatory usage-admission interface that must succeed before the Bedrock adapter is callable.
   - **Validate:** A global/non-EU/model/Region/owner override returns 403, invalid server policy returns 503, and both record zero Bedrock calls. The application half of AT-4 passes.
 
-- [ ] **7.2 Implement atomic per-actor and deployment-wide usage admission.**
-  - **Depends on:** 1.4, 4.2, 7.1.
-  - HMAC the normalized trusted guest IP or authoritative verified user ID with an Amplify secret.
-  - In one transaction, serialize on the actor pseudonym and UTC-day global key; enforce five guest attempts/hour, 20 verified-user attempts/hour, 100 guest attempts/day, and 500 total attempts/day before Bedrock.
-  - Record an admitted attempt before Bedrock and keep it counted after downstream failure. Never store/log raw IP or raw user ID in rate state.
-  - **Validate:** The Bedrock adapter cannot run without an admission result; concurrent requests from the same and different actors cannot exceed any limit; the HMAC secret is absent from repository/browser/logs; AT-5 passes.
+- [ ] **7.2 Implement atomic fixed-window usage admission.**
+  - **Depends on:** 3.3, 4.2, 7.1.
+  - For guests, HMAC the normalized trusted client IP with an Amplify secret and derive the fixed UTC-hour window. Never store/log the raw IP.
+  - In one transaction, conditionally upsert the guest-hour counter up to five and the deployment UTC-day counter up to 100. Authenticated requests increment only the deployment-day counter.
+  - Roll back all increments if any required limit is reached. Keep an admitted increment counted after downstream failure. Delete expired counter rows opportunistically.
+  - **Validate:** The Bedrock adapter cannot run without admission; concurrent requests cannot exceed either limit; rejected guest transactions leave neither counter changed; the HMAC secret is absent from repository/browser/logs; AT-5 passes.
 
 - [ ] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
   - **Depends on:** 7.2.
@@ -166,15 +189,16 @@ Every task is required unless marked optional. No optional product feature is in
 
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.
+  - Verify the selected model accepts the real preview invocation under the independently established retention configuration, confirm no model-body logging destination exists, and close U-2/U-3 only with the authoritative cross-Region evidence defined in Task 1.2.
   - Correlate real provider request IDs with source-Region CloudTrail `additionalEventData.inferenceRegion` and compare with the approved destination set.
   - Measure cold/warm latency against Amplify execution limits.
-  - **Validate:** U-5 and U-7 close; receipt/UI wording does not call the app Region the effective inference Region.
+  - **Validate:** U-2, U-3, U-5, and U-7 close; receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
 
 ## 8. Add signing, chain, and atomic persistence
 
 - [ ] **8.1 Add KMS signing with strict response validation.**
   - **Depends on:** 5.3, 7.3.
-  - Build the payload only after model success; enforce the 4,096-byte RAW limit; call KMS with `RAW` and `ECDSA_SHA_256`; verify returned key ARN/algorithm; normalize to canonical P-256 low-S DER; build the envelope.
+  - Build the payload only after model success; enforce the 4,096-byte RAW limit; call KMS with `RAW` and `ECDSA_SHA_256`; verify the returned key ARN/algorithm; preserve the returned DER bytes unchanged; build the envelope.
   - **Validate:** A live KMS signature verifies in browser code against the committed manifest; an algorithm/key mismatch fails closed.
 
 - [ ] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
@@ -261,46 +285,54 @@ Every task is required unless marked optional. No optional product feature is in
 - [ ] **13.3 Prepare and publish the reviewed release-candidate branch.**
   - **Depends on:** 13.2.
   - From a clean checkout, commit the application, `amplify.jsonc`, migrations, lockfile, tests, preview public-key material, evidence, and documentation on a review branch; push it and complete review according to repository policy. Never commit secrets or generated local state.
-  - Keep the branch open for the production public-key manifest and final production evidence from Task 14.1; do not yet record it as the production source commit.
+  - Keep the branch open for the production public-key manifest and sanitized prerequisite/policy-comparison evidence from Task 14.2; do not yet record it as the production source commit.
   - **Validate:** The public GitHub branch contains the complete release candidate, required checks pass there, and no local uncommitted file is required except the explicitly pending production public-key update.
 
-## 14. Deploy and prove the production ship gate
+## 14. Approve and deploy production in strict order
 
-- [ ] **14.1 Create and test production-only AWS boundaries after explicit approval.**
+- [ ] **14.1 Obtain explicit human approval for production prerequisites.**
   - **Depends on:** 12.3, 13.3.
-  - Create the production KMS key, key policy, custom execution role, exact Bedrock integration, retention/log settings, and backend using the reviewed preview configuration.
-  - Production must not reuse preview database branches, roles, or signing keys.
-  - Generate the production public-key manifest without private material.
-  - Before final release, use the temporary protected production-role test build defined in `design.md` to make the fixed direct global/non-EU invocation attempt and record AWS access denied. Remove the hook/secret immediately afterward and record a digest of the unchanged production role policy.
-  - **Validate:** Least-privilege diff is reviewed; the production-role half of AT-4 passes; Basic/no-overage status is captured; no test hook remains in the release candidate.
+  - Present the release-candidate commit, preview acceptance evidence, unresolved-assumption status, expected resources/cost, and rollback plan.
+  - Do not create or change production resources until approval is recorded.
+  - **Validate:** Approval explicitly authorizes only Task 14.2 prerequisites and preserves the prohibition on deploying application code or a live backend before Task 14.3 completes.
 
-- [ ] **14.2 Finalize and publish the exact production source commit.**
+- [ ] **14.2 Prepare non-application production prerequisites and public evidence.**
   - **Depends on:** 14.1.
-  - Add the production public-key manifest and sanitized production IAM-test evidence to the reviewed branch. Run all checks from a clean checkout, commit, push, complete review, and merge according to repository policy.
-  - Record this final public commit as the only commit approved for production deployment.
-  - **Validate:** The public repository at that commit contains all runnable code, `amplify.jsonc`, migrations, tests, README, skill evidence, and production public key; it contains no hook, one-time secret, private material, or uncommitted dependency.
+  - Create the production KMS key/key policy and production execution role from the reviewed template. Prepare other non-application prerequisites without deploying application code or creating a live backend.
+  - Normalize the preview-tested and production IAM policies, substitute only the approved environment-specific ARN components, calculate SHA-256 hashes, and perform a semantic diff. Fail if any action, resource pattern, principal, or condition is broader.
+  - Generate the public production key manifest and sanitized prerequisite/policy-comparison evidence. Production must not reuse preview database branches, roles, or signing keys.
+  - If Amplify requires an environment before an integration or role can be attached, document and perform only the minimum empty-environment operation: no application code, no live backend, no public application from an unapproved commit. Stop if Amplify requires more.
+  - **Validate:** Normalized policy hashes match; only approved ARN substitutions differ; the public manifest contains no private material; no production application/backend deployment or diagnostic path exists.
 
-- [ ] **14.3 Deploy production through the Amplify skill/current workflow.**
+- [ ] **14.3 Finalize, review, and merge the exact production source commit.**
   - **Depends on:** 14.2.
-  - Use `aws amplifygen3 deploy --env production` only after the required confirmation and from the exact clean public commit recorded in Task 14.2.
-  - Confirm the production role-policy digest still matches Task 14.1.
-  - **Validate:** The deployed source identifier matches that public commit; the public URL works without cookies/account; guest flow, `/verify`, and health work; AI/human accessibility closes U-8/U-9.
+  - Add only the production public-key manifest and sanitized prerequisite/policy-comparison evidence to the reviewed release branch.
+  - Run all checks from a clean checkout, commit, push, complete review, and merge according to repository policy.
+  - Record this final public commit as the only commit approved for the first production application/backend deployment.
+  - **Validate:** The public repository at that commit contains all runnable code, `amplify.jsonc`, migrations, tests, README, skill evidence, production public key, and sanitized evidence; it contains no diagnostic route, temporary secret, test hook, special build, alternate invocation path, private material, or uncommitted dependency.
 
-- [ ] **14.4 Repeat the release-relevant acceptance and privacy checks in production.**
+- [ ] **14.4 Deploy the production application and backend for the first time.**
   - **Depends on:** 14.3.
-  - Avoid destructive production key/role changes; use safe invalid-input and test-user paths. Use Task 14.1's direct-denial evidence plus the unchanged role-policy digest for the production IAM half of AT-4.
-  - **Validate:** Public verifier, RLS isolation, unauthenticated write denial, application policy rejection, production IAM denial evidence, guest limit, canary non-retention, health, export, CloudTrail region evidence, and signature verification pass.
+  - Use `aws amplifygen3 deploy --env production` through the approved Amplify skill/current workflow, only after the required confirmation and from a clean checkout of the exact commit recorded in Task 14.3.
+  - Create the production backend only as part of this first approved deployment and attach/connect the already reviewed prerequisites as the current Amplify workflow requires.
+  - **Validate:** The deployed source identifier exactly matches the approved public commit; the normalized production policy hash remains unchanged; the public URL works without cookies/account; AI/human accessibility closes U-8/U-9.
+
+- [ ] **14.5 Execute the safe production acceptance-test subset.**
+  - **Depends on:** 14.4.
+  - Use only safe invalid-input, test-user, guest, verifier, export, health, canary, and CloudTrail checks. Do not add a diagnostic route or directly exercise an alternate model/profile from production.
+  - Use the preview runtime denial evidence plus the matching normalized production policy hash and semantic diff for the IAM half of AT-4.
+  - **Validate:** Public verifier, RLS isolation, unauthenticated write denial, application policy rejection, policy parity, guest fixed-hour limit, deployment daily limit, canary non-persistence, health, export, CloudTrail region evidence, and signature verification pass.
 
 ## 15. Produce and submit competition materials
 
 - [ ] **15.1 Record the demo video.**
-  - **Depends on:** 14.4.
+  - **Depends on:** 14.5.
   - Follow the 2:45 narrative in `design.md`; verbally name the competition; show the live app and visible failure case; state cost and limitations.
   - Upload publicly to an allowed platform. Start the description with `#AWSAmplifyCompetition` and include no unlicensed third-party material.
   - **Validate:** Runtime is under three minutes; anonymous playback and link work.
 
 - [ ] **15.2 Publish the Builder Center article.**
-  - **Depends on:** 14.4, 15.1.
+  - **Depends on:** 14.5, 15.1.
   - Write at least 500 words with every field and link required by R2.6 and the official rules.
   - **Validate:** Word count, category, cost date, app/repository/video links, and claim limitations are checked by a second reader.
 
@@ -328,6 +360,7 @@ Stop implementation and request a Spec decision if any of the following occurs:
 - any profile destination is outside the approved EU set;
 - Bedrock retention mode `none` cannot be proven for the selected model/path;
 - no trustworthy client IP is available for the required guest limit;
+- Amplify/PostgreSQL cannot enforce the guest-hour and deployment-day limits atomically with bounded counter-row upserts;
 - Amplify Basic/no-overage deployment cannot meet the competition rule;
 - exact-resource IAM cannot both invoke the selected EU profile and deny global/non-EU profiles;
 - KMS signing cannot complete before Amplify's request limit without releasing a partial answer;

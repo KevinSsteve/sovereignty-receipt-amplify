@@ -79,7 +79,7 @@ Amplify Gen 3 Next.js app, eu-west-1
   +--> Amplify Data API / managed PostgreSQL, eu-west-1
   |      |-- receipts: owner SELECT through RLS
   |      |-- server inserts through service_role
-  |      `-- guest rate metadata, no client grants
+  |      `-- bounded usage counters, no client grants
   |
   +--> Amazon Bedrock Runtime, eu-west-1 source endpoint
   |      `-- exact geography-scoped eu.* inference profile
@@ -208,19 +208,26 @@ RLS/grants:
 
 The server's SigV4 `service_role` bypasses RLS, as documented by [Amplify API keys and roles](https://docs.aws.amazon.com/amplify/latest/userguide/backend-keys.html). This is why owner derivation and narrow route code are separate mandatory controls.
 
-### 5.2 `inference_attempts`
+### 5.2 `usage_counters`
 
 | Column | Type | Purpose |
 |---|---|---|
-| `attempt_id` | bigint identity | Internal key. |
-| `actor_type` | text not null | `guest` or `user`. |
-| `actor_hmac` | bytea not null | HMAC-SHA-256 of normalized trusted client IP or verified user ID. |
-| `attempted_at` | timestamptz not null | Rolling-hour and UTC-day counting. |
-| `expires_at` | timestamptz not null | Bounded retention and deletion eligibility. |
+| `scope` | text not null | `guest_hour` or `deployment_day`. |
+| `actor_key` | bytea not null | Guest IP HMAC for `guest_hour`; a fixed non-identity sentinel for `deployment_day`. |
+| `window_start` | timestamptz not null | UTC hour or UTC day boundary. |
+| `count` | integer not null | Number of admitted attempts in this scope/window. |
+| `expires_at` | timestamptz not null | Deletion eligibility after the enforcement period. |
 
-No `anon` or `authenticated` grants. A server-side transaction serializes on the actor pseudonym, deletes expired rows, counts the actor's prior hour, and records an admitted attempt before Bedrock invocation. The same transaction obtains a UTC-day global advisory lock and checks guest-day and all-actor-day counts, so concurrent requests from different actors cannot exceed 100 guest attempts or 500 total attempts. Verified users are limited to 20 attempts per rolling hour. An admitted attempt continues to count if Bedrock, KMS, or persistence later fails; this prevents dependency failures from bypassing cost controls.
+The primary key is `(scope, actor_key, window_start)`. No `anon` or `authenticated` grants exist. There is no event-per-attempt row.
 
-The application never stores a raw IP. Amplify platform access logs may record client IP under AWS's logging behavior; they remain outside the application table and are covered by explicit retention.
+For a guest request, one transaction attempts two conditional upserts:
+
+1. increment the guest's `guest_hour` row only while `count < 5`;
+2. increment the shared `deployment_day` row only while `count < 100`.
+
+For an authenticated request, the transaction increments only the shared deployment-day row. If any required upsert returns no row because its limit is reached, the transaction rolls back, so no counter is partially consumed. `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE count < limit RETURNING count` is the intended PostgreSQL mechanism; an equivalent single-statement/function transaction is acceptable if Amplify's Data API requires it. Advisory locks and attempt ledgers are not part of this design. If Amplify/PostgreSQL cannot provide atomic enforcement with bounded counter rows, implementation stops and this Spec must be amended before another mechanism is introduced.
+
+The guest `actor_key` is HMAC-SHA-256 of the normalized trusted client IP with a deployment secret. The raw IP is never stored by application code. Expired hourly rows and completed prior-day rows are deleted opportunistically during admission; the 100-attempt daily cap bounds row growth even before cleanup. Amplify platform access logs may record client IP under AWS's logging behavior; they remain outside the application table and are covered by explicit retention.
 
 ### 5.3 No content columns
 
@@ -325,7 +332,7 @@ The envelope is:
 }
 ```
 
-KMS returns ECDSA signatures as ANSI X9.62 DER, documented by [KMS Sign](https://docs.aws.amazon.com/kms/latest/APIReference/API_Sign.html). The signer strictly parses `(r,s)`, rejects malformed or out-of-range values, normalizes `s` to the P-256 low-S value `min(s, n-s)`, and re-encodes canonical DER before storage. The verifier rejects non-canonical or high-S DER, then converts the accepted signature to the fixed-width P-256 `r || s` form required by browser Web Crypto. This removes ECDSA's alternate high-S representation. Compatibility is proven with fixed KMS-generated vectors on supported mobile/desktop browsers.
+KMS returns ECDSA signatures as ANSI X9.62 DER, documented by [KMS Sign](https://docs.aws.amazon.com/kms/latest/APIReference/API_Sign.html). The application stores and exports those DER bytes unchanged. The browser verifier uses a small maintained and reviewed library, pinned to an exact version, to parse DER and convert it to the signature form required by Web Crypto. Application code performs no custom elliptic-curve arithmetic and no low-S normalization. The verifier rejects malformed DER and any signature that does not verify against the JCS payload and published P-256 key, but it does not reject an otherwise valid KMS signature solely because it uses a high-S representation. Fixed positive and negative vectors generated by the configured KMS key prove conversion and verification behavior on supported mobile and desktop browsers.
 
 The public key manifest uses the DER X.509 SubjectPublicKeyInfo returned by [KMS GetPublicKey](https://docs.aws.amazon.com/kms/latest/APIReference/API_GetPublicKey.html):
 
@@ -353,7 +360,7 @@ The runtime role needs `kms:Sign`, not `kms:GetPublicKey`. Public-key extraction
 1. Receive a POST body and assign a random application request ID.
 2. Reject duplicate object keys, strictly validate JSON fields/Unicode scalar values, and enforce the 4,000-byte prompt bound. Reject model/Region/profile/owner overrides.
 3. Validate the Amplify session with the authoritative Auth user lookup and take its subject as `owner_id`.
-4. Atomically admit the verified-user attempt: enforce 20 attempts per rolling hour and the 500-attempt deployment UTC-day cap before Bedrock.
+4. Atomically increment the deployment's shared 100-attempt UTC-day counter before Bedrock.
 5. Load only server-managed configuration.
 6. Validate exact profile ID, `eu.` prefix, source Region, model, prevalidated destination set, output cap, and Bedrock retention-mode release assertion. **No Bedrock call occurs before this point.**
 7. Generate the server salt and input hash in memory.
@@ -361,7 +368,7 @@ The runtime role needs `kms:Sign`, not `kms:GetPublicKey`. Public-key extraction
 9. Capture answer, provider request ID, and token counts in memory. Compute output hash.
 10. Read the owner's latest sequence/payload hash through the server database path.
 11. Construct and JCS-canonicalize the payload. Reject a payload over 4,096 bytes.
-12. Call KMS Sign. Validate returned key ARN and algorithm, normalize to canonical low-S DER, then build the envelope.
+12. Call KMS Sign. Validate the returned key ARN and algorithm, preserve the returned DER signature unchanged, then build the envelope.
 13. Verify all duplicated database metadata against the signed payload/envelope and insert the complete row. On `(owner_id, sequence)` conflict, repeat steps 10–13 with the new predecessor and a new signature.
 14. Only after commit, return answer and receipt.
 15. Drop content references. Log only allowlisted metadata.
@@ -373,10 +380,11 @@ The model can be billed even if signing or persistence fails. The application st
 The guest path performs the same strict parsing and server policy validation but has no owner or stored receipt. Before Bedrock:
 
 1. Derive the client IP only from the Amplify-documented trusted request source, normalize it, and HMAC it with a deployment secret.
-2. In one transaction, serialize on the guest actor pseudonym and UTC-day global key; enforce five attempts in the prior hour, 100 guest attempts in the UTC day, and 500 total attempts in the UTC day.
-3. Record the admitted attempt before Bedrock. It remains counted if a downstream dependency fails.
-4. Invoke Bedrock and sign a no-chain guest payload.
-5. Return answer and signed receipt without inserting a receipt row.
+2. Derive the fixed UTC hour window and current UTC day.
+3. In one transaction, conditionally increment the guest's hourly counter up to five and the deployment-wide daily counter up to 100. Roll back both increments if either limit is reached.
+4. Keep the admitted attempt counted even if a downstream dependency fails.
+5. Invoke Bedrock and sign a no-chain guest payload.
+6. Return answer and signed receipt without inserting a receipt row.
 
 The trusted client-IP source is an unresolved platform assumption and a ship blocker in Section 13.
 
@@ -386,7 +394,7 @@ The trusted client-IP source is an unresolved platform assumption and a ship blo
 2. Validate envelope and payload schemas with size/depth limits.
 3. Select the exact key by `key_id` from bundled export data or `/keys/v1.json`.
 4. Recompute SPKI fingerprint, JCS bytes, and payload hash.
-5. Convert the strict DER signature and verify P-256/SHA-256.
+5. Pass the DER signature to the pinned reviewed conversion library and verify P-256/SHA-256 with Web Crypto.
 6. If a predecessor is supplied, verify it and compare its payload hash with `previous_receipt_hash` and its sequence with the current sequence.
 7. If exact prompt/response text is supplied, recompute each domain-separated salted hash.
 8. Display separate verdicts for signature, payload hash, chain link, prompt binding, and response binding, followed by the claim limitation.
@@ -422,7 +430,9 @@ The role has two positive grants, following AWS's [geographic cross-Region IAM g
 1. `bedrock:InvokeModel` (and `InvokeModelWithResponseStream` only if a library requires it; otherwise omit it) on the exact source-Region inference-profile ARN.
 2. `bedrock:InvokeModel` on each exact source/destination foundation-model ARN, conditioned on `bedrock:InferenceProfileArn` equaling the exact approved profile ARN.
 
-No wildcard model/profile grant exists. No direct model ARN has an unconditional allow. IAM's implicit deny is the independent enforcement boundary for every other profile/model. A release test proves global and non-EU denial under the deployed runtime identity.
+No wildcard model/profile grant exists. No direct model ARN has an unconditional allow. IAM's implicit deny is the independent enforcement boundary for every other profile/model. The real global/non-EU denial test runs only under the preview runtime identity, using the exact reviewed policy template intended for production; production contains no alternate invocation path.
+
+Before production deployment, the preview-tested and production policies are normalized by parsing JSON, sorting semantically unordered statement/action/resource/condition collections, and replacing only an explicit allowlist of environment-specific ARN components such as account ID, environment name, backend branch ARN, and KMS key ARN. SHA-256 hashes of the normalized policies must match. A semantic diff must show no broader action, resource wildcard/pattern, principal, or condition. Any difference beyond the approved substitutions fails the release. The normalized policy documents, hashes, substitution list, and comparison result are saved as sanitized evidence.
 
 The Amplify Bedrock integration is created with the exact system-defined inference-profile ARN, never the “all models” option. Application inference profiles are not used because the current Amplify integration does not support them.
 
@@ -478,7 +488,7 @@ CloudTrail is retained according to the account's existing security policy. Bedr
 | Invalid/oversize body | 400 `INVALID_REQUEST` | None | Request ID, route, code. |
 | Profile/Region/model/owner override | 403 `POLICY_DENIED` | None; no Bedrock call | Policy ID and code only. |
 | EU policy configuration uncertain | 503 `POLICY_DENIED` | None; no Bedrock call | Configuration category only. |
-| Guest hourly/daily limit | 429 `RATE_LIMITED` | Rate attempt metadata only | No raw IP. |
+| Guest fixed-hour or deployment UTC-day limit | 429 `RATE_LIMITED` | Bounded counter rows only | No raw IP. |
 | Bedrock denied/unavailable | 502/503 `INFERENCE_FAILED` | No receipt | Sanitized Bedrock category. |
 | KMS unavailable/wrong algorithm/key | 503 `NO_RECEIPT`; no answer | No receipt | Sanitized KMS category. |
 | Chain insert conflict | Internal bounded retry with rebuilt payload and new signature | Only winning complete row | Conflict counter, no owner/content. |
@@ -494,14 +504,14 @@ No fallback changes model, profile, geography, key, algorithm, or persistence be
 
 ### 11.1 Automated layers
 
-- Unit: strict request/receipt schemas, UTF-8 byte bounds, policy gate order, domain-separated hashes, RFC 8785 vectors, DER parsing/conversion, key fingerprint, error sanitizer, guest counters.
+- Unit: strict request/receipt schemas, UTF-8 byte bounds, policy gate order, domain-separated hashes, RFC 8785 vectors, pinned DER-conversion library vectors, key fingerprint, error sanitizer, and conditional counter upserts.
 - Database integration: migrations, constraints, append-only trigger, RLS as User A/User B/anon, service insert, chain conflict.
 - AWS integration in preview: exact `eu.*` invocation, IAM denial, KMS Sign/GetPublicKey vectors, retention mode, CloudTrail correlation.
 - Browser: anonymous verifier on mobile/desktop, tampering, text mismatch, export round trip.
 - Privacy: unique canary search across all configured stores/logs/evidence.
 - Deployment: public URL, AI-crawler-compatible access, health, Basic plan/no overages, no secret files.
 
-AT-4's runtime-IAM denial is exercised in preview and once against the distinct production environment role before final release. Each uses a temporary build with a fixed, non-content test call and a one-time protected hook that is compile-time absent from the final production commit. The hook and secret are removed, and the production role-policy digest is confirmed unchanged between the denial test and final deployment. IAM policy simulation supplements but does not replace the real denial. AT-6 uses a dedicated preview configuration pointing the normal inference path at a nonexistent preview-only KMS key ARN after a real model response, then restores and redeploys preview. No final production diagnostic or fault-injection route exists.
+AT-4's real runtime-IAM denial is exercised only in preview with the exact reviewed policy template intended for production. Before production deployment, normalized preview and production policy documents and SHA-256 hashes must match after only approved environment-specific ARN substitutions; any broader semantic difference blocks release. Production has no diagnostic route, temporary secret, test hook, special build, or alternate invocation path. IAM policy simulation supplements but does not replace the preview runtime denial. AT-6 uses a dedicated preview configuration pointing the normal inference path at a nonexistent preview-only KMS key ARN after a real model response, then restores and redeploys preview. No production fault-injection route exists.
 
 ### 11.2 Acceptance mapping
 
@@ -511,7 +521,7 @@ AT-4's runtime-IAM denial is exercised in preview and once against the distinct 
 | AT-2 | SELECT-only owner RLS. |
 | AT-3 | No anon grants and no client write grants. |
 | AT-4 | Pre-invocation policy gate and exact-resource IAM. |
-| AT-5 | Atomic pseudonymous `inference_attempts` table with per-actor and global locks. |
+| AT-5 | Atomic conditional upserts on bounded guest-hour and deployment-day counter rows. |
 | AT-6 | Sign-before-insert and no-response-before-sign. |
 | AT-7 | No content columns, POST-only content, structured logger, invocation logging off. |
 | AT-8 | Client-side public `/verify`, static key manifest, responsive UI. |
@@ -531,7 +541,7 @@ Store sanitized evidence under `docs/evidence/amplify-skill/`:
 
 - Amplify Basic plan, overages disabled.
 - At most the competition-needed app and preview/production backends within current Basic allowances.
-- Guest IP, verified-user, guest-day, deployment-day, input, and output limits from R11.
+- Guest fixed-hour, deployment UTC-day, input, and output limits from R11.
 - One fixed model/profile.
 - No periodic model/KMS call in health.
 - AWS Budget at US$10 is an operator control from Part A, but its availability, notifications, and whether creating it is necessary for submission are confirmed during implementation. It is not represented as a hard service stop.
@@ -551,6 +561,22 @@ Target 2:45:
 ### 12.4 Article outline
 
 Overview/problem, architecture, trust and IAM design, `eu.*`/CloudTrail evidence, KMS/JCS/hash chain, one build insight, one community resource, lessons and changes, exact operating-cost estimate, Commercial Potential category, limitations, and required links.
+
+### 12.5 Production release sequence
+
+Production follows one ordered gate:
+
+1. obtain explicit human approval for production prerequisites;
+2. prepare the production KMS key, least-privilege execution role, and other non-application prerequisites without deploying application code or creating a live backend;
+3. generate the public production key manifest;
+4. add only public manifest material and sanitized prerequisite/policy-comparison evidence to the release branch;
+5. run every required check from a clean checkout;
+6. complete review and merge the final public source commit;
+7. deploy the production application and backend for the first time from that exact commit;
+8. verify the deployed source identifier equals the approved commit;
+9. execute only the safe production acceptance-test subset.
+
+If Amplify requires an environment before an integration or execution role can be attached, the operator documents and performs only the minimum empty-environment operation. That operation must deploy no application code, create no live backend, and expose no application from an unapproved commit. Any requirement to do more blocks release until the Spec is amended.
 
 ## 13. Unresolved assumptions and ship blockers
 

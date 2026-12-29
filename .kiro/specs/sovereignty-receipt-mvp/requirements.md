@@ -46,6 +46,8 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 2.9. The final submission SHALL be completed before **15 January 2027 at 11:59 p.m. Pacific Time**.
 
+2.10. Production application code and the production backend SHALL NOT be deployed before the final public source commit is approved. After explicit human approval, non-application prerequisites such as the production KMS key and execution role MAY be prepared first so the public key manifest can be committed. The first production application/backend deployment SHALL use the exact approved public commit. If Amplify requires an environment before attaching prerequisites, only a documented minimum empty-environment operation is permitted; it SHALL deploy no application code, create no live backend, and expose no live application from an unapproved commit.
+
 ## 3. Application access and identity
 
 ### R3. Public surfaces and email authentication
@@ -84,6 +86,8 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 5.6. Because Amplify build/install steps receive the environment role's attached permissions, the build SHALL run only from the approved public source commit with a reviewed lockfile and minimized/scanned dependencies and lifecycle scripts. Product claims SHALL disclose that KMS signing authority is not isolated from the trusted Amplify build boundary.
 
+5.7. Independent IAM denial SHALL be exercised only against the preview runtime identity using the exact reviewed policy intended for production. Before production deployment, THE RELEASE PROCESS SHALL normalize the preview-tested and production policies, replace only approved environment-specific ARN components, hash the normalized forms, and require semantic equality. Any broader action, resource pattern, or condition SHALL fail the release. Production SHALL contain no diagnostic route, temporary secret, test hook, special build, or alternate invocation path.
+
 ### R6. No prompt or response retention
 
 6.1. Prompt and response text SHALL exist only in transient process/browser memory for the request and SHALL NOT be written to PostgreSQL, the Amplify Data API, application/runtime logs, access-log query strings, database logs, audit logs, analytics, traces, caches, object storage, receipt exports, or error messages.
@@ -95,6 +99,8 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 6.4. Before release, the Bedrock invocation scope SHALL have effective data-retention mode `none`, and the selected model SHALL advertise support for that mode. A model that requires retention SHALL fail the release gate rather than weaken the claim. The documented AWS Service Terms exception for content detected as potential CSAM SHALL be disclosed; the application SHALL NOT claim an exception-free guarantee beyond AWS's documented boundary. See [Bedrock data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and [abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html).
 
 6.5. THE SYSTEM SHALL use non-streaming inference so that no answer is released before policy validation, signing, and required persistence complete.
+
+6.6. Until U-2 and U-3 are resolved with authoritative evidence, product language SHALL state only that **the application does not persist prompts or responses**. It SHALL NOT make a provider-level zero-retention claim.
 
 ## 5. Receipt creation and persistence
 
@@ -108,7 +114,7 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 7.4. THE SYSTEM SHALL sign the canonical payload with an AWS KMS asymmetric key configured as `ECC_NIST_P256`, `SIGN_VERIFY`, using `ECDSA_SHA_256` and `MessageType=RAW`.
 
-7.5. THE SYSTEM SHALL record the signature encoding, signing algorithm, and public key fingerprint/key ID. It SHALL normalize KMS ECDSA signatures to the P-256 low-S form and the verifier SHALL reject non-low-S encodings, giving one accepted representation for each signature. The public key SHALL be available in the repository and through a versioned public key manifest.
+7.5. THE SYSTEM SHALL preserve the DER-encoded ECDSA signature returned by KMS, record its encoding, signing algorithm, and public key fingerprint/key ID, and make the public key available in the repository and through a versioned public key manifest. THE SYSTEM SHALL NOT normalize signatures to low-S, implement custom elliptic-curve arithmetic, or reject an otherwise valid KMS signature solely because it has a high-S representation. Any DER-to-WebCrypto conversion SHALL use a small maintained and reviewed library with a pinned version and fixed KMS-generated positive and negative vectors.
 
 7.6. WHEN canonical payload bytes exceed the KMS RAW message limit, THE SYSTEM SHALL fail safely before signing. The MVP SHALL NOT silently switch message types or signing formats.
 
@@ -152,19 +158,19 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 10.4. WHEN optional prompt or response text is supplied by the verifier, THE SYSTEM SHALL recompute the corresponding salted hash over the exact UTF-8 bytes and report match or mismatch separately from signature validity.
 
-10.5. WHEN a signed semantic payload value changes, signature verification SHALL fail even if JSON whitespace or object-key order changes. WHEN the canonical low-S signature encoding is altered, signature verification SHALL fail. WHEN supplied text changes, the content-binding comparison SHALL fail even if the receipt signature remains valid.
+10.5. WHEN a signed semantic payload value changes, signature verification SHALL fail even if JSON whitespace or object-key order changes. WHEN the DER signature is malformed, changed so that it no longer verifies, or made with a different key, verification SHALL fail. A structurally valid KMS signature SHALL NOT fail solely because it uses a high-S representation. WHEN supplied text changes, the content-binding comparison SHALL fail even if the receipt signature remains valid.
 
 10.6. The verifier SHALL state that it verifies a signed application declaration and content binding, not hardware execution, GPU arithmetic, complete chain history, or independent AWS control.
 
 ### R11. Guest and cost limits
 
-11.1. A guest SHALL receive at most five inference attempts per trusted client IP in any rolling one-hour window. The sixth attempt SHALL return HTTP 429 before Bedrock invocation.
+11.1. A guest SHALL receive at most five admitted inference attempts per trusted client-IP pseudonym in each fixed one-hour window. The fixed window SHALL be derived from UTC time. The sixth attempt in the same window SHALL return HTTP 429 before Bedrock invocation.
 
 11.2. Guest and authenticated prompts SHALL be limited to **4,000 UTF-8 bytes**, and model output SHALL be capped at **512 tokens**.
 
-11.3. A verified user SHALL receive at most **20 inference attempts per rolling hour**. The guest pool SHALL admit at most **100 attempts per UTC day**, and the whole deployment SHALL admit at most **500 attempts per UTC day** across guests and verified users. An attempt counts when it is atomically admitted before Bedrock invocation, even if Bedrock, KMS, or persistence later fails. These are proposed MVP cost guardrails and become fixed when this Spec is approved.
+11.3. The whole deployment SHALL admit at most **100 inference attempts per UTC day** across guests and authenticated users. An attempt counts when it is atomically admitted before Bedrock invocation, even if Bedrock, KMS, or persistence later fails.
 
-11.4. Rate state SHALL store only an internal attempt ID, actor type, HMAC-SHA-256 pseudonym of the trusted client IP or verified user ID, attempt time, and expiry time. The HMAC key SHALL be an Amplify secret and SHALL never be committed. Raw IP addresses SHALL NOT be stored by application code. Per-actor and UTC-day global counters SHALL be enforced atomically so concurrent requests from different actors cannot exceed the deployment-wide cap.
+11.4. Rate state SHALL use bounded counter rows, not one row per attempt. Guest actor keys SHALL be HMAC-SHA-256 pseudonyms of the trusted client IP; raw IP addresses SHALL NOT be stored by application code. The HMAC key SHALL be an Amplify secret and SHALL never be committed. The guest-hour counter and deployment-day counter SHALL be incremented atomically in one transaction; a rejected increment SHALL leave neither counter changed. Counter rows SHALL expire or be deleted after their enforcement period. Event ledgers and advisory-lock-based enforcement are outside this approved design; inability to enforce the counters atomically SHALL stop implementation for a Spec amendment.
 
 11.5. A successful guest inference SHALL return a signed receipt with `chain_scope="none"`, `sequence=null`, and `previous_receipt_hash=null`; it SHALL NOT persist the receipt.
 
@@ -222,10 +228,10 @@ All tests SHALL run against a preview environment first and the release-relevant
 
 | ID | Test | Required result |
 |---|---|---|
-| AT-1 | Change a signed semantic payload value, alter the canonical low-S signature, then change one word of verifier-supplied text. | Payload/signature mutation invalidates the signature; text mutation reports a binding mismatch. JSON whitespace or object-key reordering alone does not count as receipt alteration because JCS removes those representation differences. |
+| AT-1 | Change a signed semantic payload value, alter the DER signature so it no longer verifies, then change one word of verifier-supplied text. | Payload/signature mutation invalidates verification; text mutation reports a binding mismatch. JSON whitespace or object-key reordering alone does not count as receipt alteration because JCS removes those representation differences. |
 | AT-2 | As User B, query the Data API for User A's known receipt ID. | HTTP success with zero rows, without disclosing whether the row exists. |
 | AT-3 | Attempt an unauthenticated receipt-table write through the Data API. | Denied; no row is created. |
-| AT-4 | Submit a global/non-European profile override, then attempt direct invocation under the runtime IAM identity. | Application returns 403 before Bedrock; AWS returns access denied. |
+| AT-4 | Submit a global/non-European profile override, then attempt direct invocation under the preview runtime identity using the reviewed production-policy template. | Application returns 403 before Bedrock; AWS returns access denied. Before production, normalized preview and production policy hashes match after only approved environment-specific ARN substitutions. |
 | AT-5 | Make a sixth guest request from one test IP within one hour. | HTTP 429; Bedrock is not invoked. |
 | AT-6 | Inject KMS unavailability after a successful model response. | `NO_RECEIPT`; no answer is released and no receipt row is stored. |
 | AT-7 | Send unique canary prompt/response text, then search database, runtime/access/database logs, audit evidence, and configured model-invocation logs. | Canary text does not appear. |
