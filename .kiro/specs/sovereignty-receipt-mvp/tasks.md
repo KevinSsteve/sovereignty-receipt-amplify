@@ -89,10 +89,11 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Pin dependencies with a lockfile.
   - **Validate:** Local build, lint, type-check, and secret scan pass; tracked files contain no secret material.
 
-- [ ] **3.2 Create an Amplify Basic preview only after explicit approval.**
+- [x] **3.2 Create an Amplify Basic preview only after explicit approval.**
   - **Depends on:** 3.1.
   - Create/deploy the preview environment with overages disabled. Do not deploy production yet.
   - Capture non-secret app/environment/deployment evidence and preview URL.
+  - **Evidence:** `docs/evidence/preview/deployment.md`. For this preview gate, Basic is supported by AWS's documented default plus no paid-plan/overage acceptance; the inspected API did not return the actual account plan, so U-9 remains open for release. Manual `SOURCE_CLI` deployment did not return a Git SHA; provenance is the recorded clean `main` commit, validation, exact command, AWS upload/deployment ID, and clean post-deploy tree, not AWS-native source attestation.
   - **Validate:** Preview is public, `/api/health` responds, plan/no-overage status is recorded, and no legacy Amplify workflow was used.
 
 - [ ] **3.3 Complete deployed checks for client IP and platform limits.**

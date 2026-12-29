@@ -1,12 +1,18 @@
 # Sovereignty Receipt
 
-Local-only Next.js and AWS Amplify Gen 3 scaffold for the Sovereignty Receipt hackathon MVP.
+Frontend-only Next.js and AWS Amplify Gen 3 preview scaffold for the Sovereignty Receipt hackathon MVP.
+
+## Public preview
+
+https://preview-ubad--sovereignty-receipt.amplify.app
+
+The preview is public competition evidence for the scaffold only. It is not the final MVP and does not yet provide authentication, inference, signed receipts, persistence, or verification.
 
 ## Current scope
 
-This branch completes Tasks 2.1, 2.2, and 3.1. It contains the approved local-only Next.js and Amplify Gen 3 frontend scaffold; no cloud resource or deployment exists.
+Tasks 2.1, 2.2, 3.1, and 3.2 are complete. The approved Next.js scaffold is deployed only to the built-in `preview` environment. The mandatory built-in `production` environment has no active deployment or published content.
 
-The partial Next.js shell contains:
+The current frontend contains:
 
 - public landing page;
 - sign-in placeholder;
@@ -14,7 +20,7 @@ The partial Next.js shell contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-Authentication, databases, RLS, Bedrock, KMS, receipt generation, verification logic, rate limits, IAM, preview deployment, and production deployment are not implemented.
+No backend, Auth, database, RLS, Bedrock integration, KMS key, receipt logic, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
 
 ## Prerequisites
 
