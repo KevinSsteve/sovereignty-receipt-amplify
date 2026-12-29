@@ -26,14 +26,14 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 0. Approve the Spec and freeze scope
 
-- [ ] **0.1 Review and approve `requirements.md`, `design.md`, and this task plan.**
+- [x] **0.1 Review and approve `requirements.md`, `design.md`, and this task plan.**
   - **Depends on:** none.
   - Confirm the fixed MVP usage limits: 4,000 UTF-8 input bytes, 512 output tokens, five guest attempts per IP pseudonym per fixed UTC hour, and 100 deployment-wide attempts per UTC day.
   - Confirm `eu-west-1` as the intended application/backend/KMS source Region.
   - Confirm that the OpenAI-compatible endpoint and API keys remain excluded.
   - **Validate:** Approval records any amendments; Part B and all listed non-goals remain absent.
 
-- [ ] **0.2 Re-read the official competition rules and record a dated compliance snapshot.**
+- [x] **0.2 Re-read the official competition rules and record a dated compliance snapshot.**
   - **Depends on:** 0.1.
   - Record deadline, submission requirements, ship gate, permitted video platforms, article fields, category, licensing, originality, and eligibility requirements from the [official rules](https://builder.aws.com/build/hackathons/f6996585-e410-3e91-911c-cffaf779e7ae/amplify-your-ideas?tab=rules).
   - Do not copy long rule text; link and summarize it.
@@ -41,26 +41,26 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 1. Resolve AWS blockers before application work
 
-- [ ] **1.1 Select and verify the exact European Bedrock profile.**
+- [x] **1.1 Select and verify the exact European Bedrock profile.**
   - **Depends on:** 0.2.
   - From `eu-west-1`, list active system-defined inference profiles and select one exact `eu.*` profile suitable for the demo.
   - Call `GetInferenceProfile`; record the exact profile ARN/ID, model ID, source Region, and every destination model ARN/Region.
   - Reject any profile with a non-EU destination. Do not substitute a global profile.
   - **Validate:** Sanitized evidence shows all destinations in the approved EU set and closes U-1.
 
-- [ ] **1.2 Establish the Bedrock retention evidence plan.**
+- [x] **1.2 Establish the Bedrock retention evidence plan.**
   - **Depends on:** 1.1.
   - Query and record the current account/project data-retention configuration and the model interface that exposes the selected model's `allowed_modes`; do not infer provider behavior from application behavior.
   - Identify the authoritative evidence required for cross-Region destinations and model invocation logging. Open an AWS Support question if current documentation is ambiguous.
   - **Validate:** The required evidence sources and preview verification procedure are documented. U-2/U-3 remain open until the real preview checks in Task 7.4; no provider-level zero-retention claim is made.
 
-- [ ] **1.3 Verify the Amplify Gen 3 runtime assumptions.**
+- [x] **1.3 Verify the Amplify Gen 3 runtime assumptions.**
   - **Depends on:** 0.2.
   - Confirm the current Amplify Basic allowances/no-overage behavior, supported Node.js version, server execution limits, custom execution-role behavior, and Bedrock integration support for the selected system profile.
   - Confirm how production runtime-log retention is changed from its default.
   - **Validate:** Dated notes close the pricing/workflow portions of U-6, U-7, and U-9 without creating an app.
 
-- [ ] **1.4 Define the trusted client-IP validation procedure.**
+- [x] **1.4 Define the trusted client-IP validation procedure.**
   - **Depends on:** 1.3.
   - Identify the documented candidate Amplify request property for viewer IP and define preview tests for spoofing, proxy chains, IPv4/IPv6 normalization, and HMAC input stability.
   - **Validate:** The preview procedure and stop condition are documented. U-4 remains open until Task 3.3 proves a trustworthy source.

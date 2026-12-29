@@ -1,0 +1,114 @@
+# Bedrock retention evidence plan
+
+- **Reviewed:** 2026-12-29T19:18:11Z
+- **Region queried:** `eu-west-1`
+- **Selected candidate:** `eu.amazon.nova-2-lite-v1:0`
+- **Scope:** Read-only configuration inspection and evidence planning. No retention or logging setting was changed, no Support case was opened, and no model was invoked.
+
+## Current read-only findings
+
+### Account-level Bedrock Runtime retention
+
+`GetAccountDataRetention` returned:
+
+```json
+{
+  "mode": "inherit",
+  "updatedAt": null
+}
+```
+
+This means the account has no explicit Bedrock Runtime retention decision in `eu-west-1`; effective behavior falls through to a more specific project setting, if one is used, and otherwise to the model default. It does **not** prove provider-level zero retention.
+
+### Project-level retention
+
+The installed AWS CLI is `2.38.0`. Its Bedrock command model does not include `list-projects`, although current AWS CLI documentation describes that read-only operation in newer CLI releases. The attempted command failed locally with `invalid choice` before a service response. No project identifier, project name, ARN, account ID, or project configuration was retrieved.
+
+No project is selected for the MVP yet because no application or preview resource exists. After preview exists, evidence must identify whether the Bedrock call uses the default project or a named project and then read that project's `dataRetention.mode` through the current supported SDK/CLI. No dependency upgrade is permitted in this preflight.
+
+### Model allowed modes
+
+AWS documents that each model exposes `data_retention.allowed_modes` through the Bedrock Mantle model interface. AWS also states that the Bedrock control plane does not expose this per-model signal. This preflight did not use a Mantle API key, expose credentials, or call that endpoint.
+
+The selected Nova 2 Lite model card and active inference profile do not establish `allowed_modes`. Therefore U-2 remains open.
+
+### Model invocation logging
+
+Read-only logging queries returned no logging configuration and no enabled delivery flags:
+
+```text
+loggingConfig exists: false
+text/image/embedding/video delivery flags: null
+```
+
+This establishes that no account-level Bedrock model invocation logging configuration was returned for `eu-west-1` at the review time. It does not replace the release-time canary search and configuration recheck.
+
+## Required evidence after preview exists
+
+To close U-2:
+
+1. identify the exact runtime project scope used by the preview;
+2. read its project retention mode without changing it;
+3. retrieve Nova 2 Lite's authoritative `allowed_modes` through the currently supported AWS interface;
+4. establish the effective mode from project → account → model default;
+5. verify that the model is available under `none` only after explicit approval for any required configuration change or paid invocation;
+6. recheck that model invocation logging remains absent/disabled.
+
+To close U-3:
+
+1. obtain authoritative AWS documentation or AWS Support confirmation explaining how a source-Region Bedrock Runtime retention setting applies when an `eu.*` profile routes to each destination Region;
+2. name every destination from `bedrock-profile.md` in that evidence;
+3. confirm where any abuse-detection retention would occur and how the configured mode governs it;
+4. do not infer cross-Region behavior from a successful call alone.
+
+Opening an AWS Support case requires separate Product Owner approval and was skipped.
+
+## Claim boundary
+
+The MVP application claim remains:
+
+> The application does not persist prompts or responses.
+
+That claim is enforced by the application/database/logging design and AT-7. It is distinct from provider handling.
+
+Until U-2 and U-3 are closed, the project must not claim:
+
+- provider-level zero retention;
+- exception-free non-retention;
+- that `inherit` is equivalent to `none`;
+- that an active profile proves retention compatibility;
+- that EU routing independently proves retention behavior.
+
+The receipt remains a signed application declaration, not hardware attestation or independent proof of AWS configuration.
+
+## Task and assumption status
+
+- **Task 1.2:** complete as an evidence-planning task. Current account configuration, unavailable project/model signals, and post-preview evidence are documented.
+- **U-2:** open. Nova 2 Lite `allowed_modes` and effective preview project mode are not established.
+- **U-3:** open. Authoritative retention behavior across all geographic profile destinations is not established.
+
+## AWS commands executed
+
+All successful operations were read-only and queried only non-secret fields.
+
+```text
+aws bedrock get-account-data-retention --region eu-west-1 --query '{mode:mode,updatedAt:updatedAt}' --output json
+aws bedrock get-model-invocation-logging-configuration --region eu-west-1 --query '{textDataDeliveryEnabled:loggingConfig.textDataDeliveryEnabled,imageDataDeliveryEnabled:loggingConfig.imageDataDeliveryEnabled,embeddingDataDeliveryEnabled:loggingConfig.embeddingDataDeliveryEnabled,videoDataDeliveryEnabled:loggingConfig.videoDataDeliveryEnabled}' --output json
+aws bedrock get-model-invocation-logging-configuration --region eu-west-1 --query 'loggingConfig != `null`' --output text
+```
+
+The following intended read-only command was attempted but the installed CLI rejected the operation name locally; no service-side read occurred:
+
+```text
+aws bedrock list-projects --region eu-west-1 --status-filter active --max-items 100 --query '{activeProjectCount:length(projectSummaries),retentionModes:projectSummaries[].dataRetention.mode}' --output json
+```
+
+## Sources
+
+- [Bedrock data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)
+- [GetAccountDataRetention API](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_GetAccountDataRetention.html)
+- [Bedrock abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
+- [Geographic cross-Region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html)
+- [Nova 2 Lite model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html)
+
+External AWS documentation is paraphrased; source links are provided above.
