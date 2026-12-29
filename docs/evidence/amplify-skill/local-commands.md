@@ -24,19 +24,33 @@ The first attempts failed because the shell home/cache directories were unavaila
 npm install --ignore-scripts
 npm ci --ignore-scripts
 npm install --save-dev --save-exact --ignore-scripts eslint@9.39.5
+npm install --save-dev --save-exact --ignore-scripts @aws-amplifygen3/adapter-nextjs@1.1.1
 ```
 
-The final install/audit result reported zero vulnerabilities. ESLint was pinned to the current Next.js plugin-compatible major version after the initially generated ESLint 10 dependency produced peer warnings.
+The final install/audit result reported zero vulnerabilities. ESLint was pinned to the current Next.js plugin-compatible major version after the initially generated ESLint 10 dependency produced peer warnings. The official Amplify Next.js adapter was installed at the exact version required by the generated build command and pinned in `package-lock.json`.
 
 ## Amplify local initialization
 
-The loaded skill documented the following as frontend-only and local when `--type` is omitted. `--skip-install` avoids adding backend/client packages, and telemetry was disabled for the attempt:
+The initial system AWS CLI `2.38.0` rejected `amplifygen3` before any API operation. After explicit approval, an isolated official CLI `2.44.10` was installed and verified. Its current help states that `local init` creates no cloud resources, `frontend-only` is the default local type, and `--skip-install` leaves package metadata unchanged while printing the required adapter command.
+
+The exact successful local-only command was:
 
 ```text
-AWS_AMPLIFY_TELEMETRY=0 aws amplifygen3 local init --app sovereignty-receipt --skip-install --output json
+AWS_AMPLIFY_TELEMETRY=0 <ISOLATED_AWS> amplifygen3 local init --app sovereignty-receipt --type frontend-only --skip-install --output json
 ```
 
-The installed AWS CLI rejected `amplifygen3` as an unknown command group before any API operation. No `amplify.jsonc`, local state, AWS app, environment, or backend was created.
+Sanitized result:
+
+```text
+ok: true
+app: sovereignty-receipt
+type: frontend-only
+config: amplify.jsonc created
+```
+
+The generated `amplify.jsonc` contains only the application name, empty preview/production environment blocks, and local build settings. Its backend/auth example is commented out. It contains no credential, account ID, secret, private URL, or environment-specific value. No `amplify.local.json`, `.secrets/`, backend, app, or environment was created.
+
+The command printed the required local adapter installation step, which was executed with an exact version and `--ignore-scripts` as recorded above.
 
 The following prohibited commands were not run:
 

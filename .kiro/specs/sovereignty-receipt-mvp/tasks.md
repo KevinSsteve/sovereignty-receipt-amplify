@@ -81,7 +81,7 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 3. Create the minimal Amplify Gen 3 skeleton and preview
 
-- [ ] **3.1 Scaffold the smallest supported Next.js application.**
+- [x] **3.1 Scaffold the smallest supported Next.js application.**
   - **Depends on:** 1.3, 2.2.
   - Add only landing, sign-in entry, receipts placeholder, verifier placeholder, and health route structure.
   - Generate `amplify.jsonc` with the current `aws amplifygen3` workflow.

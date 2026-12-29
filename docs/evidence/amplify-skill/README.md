@@ -2,7 +2,8 @@
 
 - **Installation date:** 2026-12-29
 - **Evidence captured:** 2026-12-29T19:43:22Z
-- **AWS CLI / Agent Toolkit command version:** `2.38.0`
+- **System AWS CLI / Agent Toolkit command version:** `2.38.0`
+- **Isolated official AWS CLI version:** `2.44.10`
 - **Skill:** `aws-amplify`
 - **Skill version:** `v3`
 - **Agent:** Kiro
@@ -67,7 +68,7 @@ The loaded skill established that:
 - `--skip-install` prevents Amplify from installing backend/client packages;
 - `aws amplifygen3 create` and `deploy` create or change cloud resources and were prohibited.
 
-The Next.js shell was created locally and validated. The documented local Amplify initialization command was attempted but the installed AWS CLI rejected `amplifygen3` as an unknown command group before any AWS API operation occurred. Therefore `amplify.jsonc` was not fabricated manually and Task 3.1 remains incomplete.
+The Next.js shell was created locally and validated. The system AWS CLI `2.38.0` rejected `amplifygen3` before any API operation. After explicit approval, an isolated, signature-verified official AWS CLI `2.44.10` was installed outside the repository. The current help confirmed that `local init --type frontend-only --skip-install` creates local configuration without cloud resources. That command generated the reviewed `amplify.jsonc`, and the required Next.js adapter was pinned in the npm lockfile. Task 3.1 is complete.
 
 ## Safety confirmation
 

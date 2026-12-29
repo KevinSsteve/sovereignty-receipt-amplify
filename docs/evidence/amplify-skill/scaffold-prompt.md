@@ -22,7 +22,9 @@ AWS_AMPLIFY_TELEMETRY=0 aws amplifygen3 local init --app sovereignty-receipt --s
 Result:
 
 ```text
-The AWS CLI rejected amplifygen3 as an invalid command group. No AWS API call occurred and no Amplify file was written.
+The system AWS CLI rejected amplifygen3 as an invalid command group. No AWS API call occurred and no Amplify file was written.
 ```
 
-No other Amplify command was executed.
+Work stopped at that boundary. After explicit Product Owner approval, a signature-verified isolated official CLI was installed and the same loaded skill re-read the new command help. The supported command added explicit `--type frontend-only` and then completed local initialization without cloud resources. See `aws-cli-update.md` and `local-commands.md`.
+
+No cloud Amplify command was executed.

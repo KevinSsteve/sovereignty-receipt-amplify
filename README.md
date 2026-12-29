@@ -4,7 +4,7 @@ Local-only Next.js and AWS Amplify Gen 3 scaffold for the Sovereignty Receipt ha
 
 ## Current scope
 
-This branch completes Tasks 2.1 and 2.2 and contains partial local work toward Task 3.1. Task 3.1 remains incomplete because the installed AWS CLI does not expose `aws amplifygen3` and therefore could not generate `amplify.jsonc` through the approved local workflow.
+This branch completes Tasks 2.1, 2.2, and 3.1. It contains the approved local-only Next.js and Amplify Gen 3 frontend scaffold; no cloud resource or deployment exists.
 
 The partial Next.js shell contains:
 
@@ -20,7 +20,7 @@ Authentication, databases, RLS, Bedrock, KMS, receipt generation, verification l
 
 - Node.js 24 or later
 - npm 11 or later
-- an AWS CLI release that successfully exposes `aws amplifygen3` (verify with `aws amplifygen3 help` before continuing Task 3.1)
+- AWS CLI v2 `2.43.0` or later from the official installer; `2.43.0` is the first official changelog release that includes `amplifygen3`
 
 ## Local setup
 
@@ -51,14 +51,20 @@ npm run dev
 
 The development server is optional and is not started by the validation workflow.
 
-## Amplify configuration status
+## Amplify configuration
 
-The installed skill identified this as an Amplify Gen 3 project and recommended the frontend-only local command:
+The system AWS CLI `2.38.0` did not contain `amplifygen3`. An isolated, signature-verified official AWS CLI `2.44.10` was installed outside the repository without replacing the system CLI. See `docs/evidence/amplify-skill/aws-cli-update.md`.
+
+`amplify.jsonc` was generated with the official frontend-only local command:
 
 ```bash
-AWS_AMPLIFY_TELEMETRY=0 aws amplifygen3 local init --app sovereignty-receipt --skip-install
+AWS_AMPLIFY_TELEMETRY=0 <ISOLATED_AWS> amplifygen3 local init \
+  --app sovereignty-receipt \
+  --type frontend-only \
+  --skip-install \
+  --output json
 ```
 
-The installed AWS CLI rejected `amplifygen3` as an unknown command group, so no `amplify.jsonc` or local Amplify state was generated. Task 3.1 remains incomplete until the CLI prerequisite is resolved with explicit approval.
+The command created no AWS resource. The generated backend block is commented out, and the required Next.js adapter is pinned in `package-lock.json`. No machine-local Amplify state was generated.
 
 Do not run `aws amplifygen3 create` or `aws amplifygen3 deploy` without the approval required by the Feature Spec.

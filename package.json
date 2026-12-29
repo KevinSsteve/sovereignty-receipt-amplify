@@ -9,8 +9,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "format": "prettier --write 'app/**/*.{ts,tsx,css}' '*.{json,mjs,ts}'",
-    "format:check": "prettier --check 'app/**/*.{ts,tsx,css}' '*.{json,mjs,ts}'",
+    "format": "prettier --write 'app/**/*.{ts,tsx,css}' '*.{json,jsonc,mjs,ts}'",
+    "format:check": "prettier --check 'app/**/*.{ts,tsx,css}' '*.{json,jsonc,mjs,ts}'",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run build"
@@ -21,6 +21,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@aws-amplifygen3/adapter-nextjs": "1.1.1",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
