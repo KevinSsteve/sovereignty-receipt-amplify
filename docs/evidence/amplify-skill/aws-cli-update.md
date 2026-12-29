@@ -83,6 +83,8 @@ The current `local init` help explicitly states:
 - `--type frontend-only` keeps the backend disabled;
 - `--skip-install` leaves package metadata unchanged and prints the required adapter install command.
 
+After generation, `deploy.install` was deliberately tightened to `npm ci --ignore-scripts`. This is a repository security policy rather than an installer behavior: Amplify cloud build steps receive the environment role, so dependencies may not run lifecycle scripts automatically. The current lockfile installs and builds successfully with scripts disabled; future exceptions require explicit review and a narrowly scoped documented alternative.
+
 ## Skill verification
 
 Using the isolated CLI with the Kiro home, the installed-skill listing still returned `aws-amplify`, and public metadata still reported skill version `v3`. No reinstall or credential change was needed.

@@ -25,7 +25,7 @@ Authentication, databases, RLS, Bedrock, KMS, receipt generation, verification l
 ## Local setup
 
 ```bash
-npm ci
+npm ci --ignore-scripts
 ```
 
 ## Checks
@@ -66,5 +66,7 @@ AWS_AMPLIFY_TELEMETRY=0 <ISOLATED_AWS> amplifygen3 local init \
 ```
 
 The command created no AWS resource. The generated backend block is commented out, and the required Next.js adapter is pinned in `package-lock.json`. No machine-local Amplify state was generated.
+
+Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecycle scripts are disabled because Amplify install/build steps receive the environment execution role's attached permissions. This narrows the build-time supply-chain boundary. A dependency that requires a lifecycle script must not be added silently: it needs explicit review, a documented reason, and a narrowly scoped alternative. The current application installs and builds successfully with lifecycle scripts disabled.
 
 Do not run `aws amplifygen3 create` or `aws amplifygen3 deploy` without the approval required by the Feature Spec.

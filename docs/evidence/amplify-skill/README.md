@@ -70,6 +70,8 @@ The loaded skill established that:
 
 The Next.js shell was created locally and validated. The system AWS CLI `2.38.0` rejected `amplifygen3` before any API operation. After explicit approval, an isolated, signature-verified official AWS CLI `2.44.10` was installed outside the repository. The current help confirmed that `local init --type frontend-only --skip-install` creates local configuration without cloud resources. That command generated the reviewed `amplify.jsonc`, and the required Next.js adapter was pinned in the npm lockfile. Task 3.1 is complete.
 
+The generated cloud install command was security-amended to `npm ci --ignore-scripts`. Amplify install/build steps receive the environment role, so disabling lifecycle scripts reduces the build-time supply-chain boundary. The current dependency set installs and builds successfully without lifecycle scripts. Any future dependency that requires one must receive explicit review, a documented reason, and a narrowly scoped alternative rather than silently enabling scripts.
+
 ## Safety confirmation
 
 - No AWS account ID, credential, token, secret, private URL, environment file, or local database password is recorded.

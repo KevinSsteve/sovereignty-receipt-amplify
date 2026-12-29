@@ -52,6 +52,14 @@ The generated `amplify.jsonc` contains only the application name, empty preview/
 
 The command printed the required local adapter installation step, which was executed with an exact version and `--ignore-scripts` as recorded above.
 
+The generated `deploy.install` value was amended from `npm ci` to:
+
+```text
+npm ci --ignore-scripts
+```
+
+This keeps dependency lifecycle scripts disabled in the Amplify cloud build, where install/build steps receive the environment execution role. The current dependency set passes clean installation and production build with scripts disabled. A future dependency requiring a lifecycle script must be reviewed explicitly, documented, and handled through a narrowly scoped alternative; scripts must not be enabled globally or silently.
+
 The following prohibited commands were not run:
 
 ```text

@@ -5,7 +5,7 @@
     "preview": {},
   },
   "deploy": {
-    "install": "npm ci",
+    "install": "npm ci --ignore-scripts",
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify",
   },
