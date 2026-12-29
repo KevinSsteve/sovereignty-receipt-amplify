@@ -37,12 +37,30 @@ The route:
 - accepts only a JSON object containing one bounded nonce matching `[A-Za-z0-9_-]{1,64}`;
 - rejects malformed JSON, unexpected fields, unsafe nonces, oversized bodies, oversized forwarding headers, and chains over 16 elements;
 - never returns raw addresses, forwarding-header values, token values, or HMAC keys;
-- never logs request objects, headers, IPs, tokens, keys, or diagnostic responses;
+- never writes request objects, headers, IPs, tokens, keys, or diagnostic responses to application-controlled logs (see Logging boundaries);
 - applies `Cache-Control: no-store` to every response;
 - emits stable `NOT_FOUND` and `INVALID_REQUEST` errors;
 - has no production fallback.
 
 The response contains only schema/version metadata, the caller's bounded nonce, header-presence booleans, structural chain counts/categories, HMAC pseudonyms, and candidate-selection results for strategies under evaluation. It does not state that any candidate is trusted.
+
+## Logging boundaries
+
+Two boundaries are kept separate.
+
+### Application-controlled logs
+
+Runtime logs (stdout/stderr) and every other store the application controls must never contain raw IPs, raw forwarding headers, authorization tokens, HMAC keys, complete request objects, diagnostic responses containing linkable data, or attacker-supplied forwarding-header values. The diagnostic code writes no log lines.
+
+### AWS-managed access logs
+
+Amplify access logs are platform-generated and may contain a `client_ip` field. This diagnostic does not control that field and does not claim it is absent.
+
+- Preview access-log configuration was confirmed by read-only inspection to be empty, so no access-log sampling is configured. The diagnostic will not enable or expand access logging.
+- No logging configuration will be changed. Retention and sampling remain subject to the later approved logging task.
+- Raw `client_ip` values in managed logs will not be queried, copied or published.
+- If AWS records platform metadata by default, that is a documented platform boundary and a trust and retention boundary. It is not an application logging failure or application persistence.
+- Tokens, HMAC keys and attacker-supplied forwarding values must still never appear in AWS-managed logs.
 
 ## Parsing and normalization
 
@@ -104,11 +122,26 @@ Stop without broadening permissions if:
 
 - the route is reachable without all three preview-only variables;
 - missing or incorrect tokens do not return 404;
-- any raw address/header/secret appears in a response or log;
+- the application or diagnostic code emits a raw IP, raw forwarding header, diagnostic token, HMAC key or complete diagnostic response into runtime logs, responses, repository evidence or another application-controlled store;
 - preview variables are visible in browser code;
 - `production` receives diagnostic code, variables, or a deployment;
 - a request path cannot be tested without retaining raw user data;
 - temporary secrets cannot be removed and the normal preview restored safely.
+
+Do not treat AWS's `client_ip` access-log field as an application stop condition; record it as a trust and retention boundary if present.
+
+## Future Task 3.3 logging evidence
+
+Task 3.3 evidence must separately report:
+
+1. whether the diagnostic app emitted any log line;
+2. whether runtime logs contain raw headers, IPs, tokens or keys;
+3. whether preview access logging was enabled or disabled;
+4. the documented possibility of AWS-managed `client_ip`;
+5. whether any logging configuration was changed;
+6. whether raw managed-log values were intentionally avoided.
+
+The evidence must not quote or publish any actual IP address.
 
 ## Current unresolved questions
 
