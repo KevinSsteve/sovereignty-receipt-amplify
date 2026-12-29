@@ -9,13 +9,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "format": "prettier --write 'app/**/*.{ts,tsx,css}' '*.{json,jsonc,mjs,ts}'",
-    "format:check": "prettier --check 'app/**/*.{ts,tsx,css}' '*.{json,jsonc,mjs,ts}'",
+    "format": "prettier --write 'app/**/*.{ts,tsx,css}' 'lib/**/*.{js,mjs,ts}' 'tests/**/*.{js,mjs,ts}' '*.{json,jsonc,mjs,ts}'",
+    "format:check": "prettier --check 'app/**/*.{ts,tsx,css}' 'lib/**/*.{js,mjs,ts}' 'tests/**/*.{js,mjs,ts}' '*.{json,jsonc,mjs,ts}'",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run build"
+    "test:diagnostic": "node --test tests/preview-client-ip-diagnostic.test.mjs",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:diagnostic && npm run build"
   },
   "dependencies": {
+    "ipaddr.js": "2.5.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
