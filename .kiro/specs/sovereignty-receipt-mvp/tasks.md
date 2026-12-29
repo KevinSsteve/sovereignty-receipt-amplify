@@ -67,13 +67,13 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 2. Install and document the competition toolchain
 
-- [ ] **2.1 Install and verify the AWS Agent Toolkit Amplify skill.**
+- [x] **2.1 Install and verify the AWS Agent Toolkit Amplify skill.**
   - **Depends on:** 0.2.
   - Use the official command `aws agent-toolkit add-skill --skill-name aws-amplify`, restart the agent, and verify the skill is available.
   - Capture tool versions and redacted output.
   - **Validate:** Evidence contains no credential, token, account ID, or secret.
 
-- [ ] **2.2 Use the installed skill for the initial Amplify plan/scaffold session.**
+- [x] **2.2 Use the installed skill for the initial Amplify plan/scaffold session.**
   - **Depends on:** 2.1.
   - Give the agent an explicit prompt to use Amplify Gen 3, preserve this Spec, avoid production deployment, avoid extra features, and stop before resource creation if approval is missing.
   - Save a concise sanitized prompt/session excerpt under `docs/evidence/amplify-skill/`.
