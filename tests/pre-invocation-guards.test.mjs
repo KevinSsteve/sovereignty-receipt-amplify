@@ -204,7 +204,7 @@ test("the raw guest address goes only to the admission request", () => {
   );
 });
 
-test("no public inference route is deploy-enabled before Tasks 7.2/7.3", () => {
+test("no public inference route exists before the Task 8 receipt-or-nothing path", () => {
   assert.equal(existsSync(join(root, "app/api/infer")), false);
   for (const path of walk("app")) {
     if (/\.(ts|tsx|mjs|js)$/.test(path)) {
@@ -217,10 +217,11 @@ test("no public inference route is deploy-enabled before Tasks 7.2/7.3", () => {
   }
 });
 
-test("Tasks 7.3 and 7.4 are not marked complete", () => {
-  // Task 7.2 completed with live preview evidence on 2026-12-30.
+test("Task 7.4 is not marked complete", () => {
+  // Task 7.2 completed with live preview evidence and Task 7.3 with local
+  // implementation evidence on 2026-12-30.
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  for (const id of ["7.3", "7.4"]) {
+  for (const id of ["7.4"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),

@@ -245,30 +245,39 @@ test("unknown database results never map to admitted", () => {
   assert.match(admission, /: ADMISSION_RESULTS\.UNAVAILABLE;/);
 });
 
-test("the composition does no work at import time and adds no model adapter", () => {
+test("the composition does no work at import time and builds dependencies once", () => {
+  // Task 7.3: the Bedrock adapter is now composed here, through one
+  // module-level lazy value; the composition still calls nothing itself.
   const composition = code("lib/server/pre-invocation.ts");
   const topLevel = composition
     .split("\n")
     .filter(
       (line) =>
-        /^\S/.test(line) && !/^(import|export function|type|\}|\s)/.test(line),
+        /^\S/.test(line) &&
+        !/^(import|export function|type|\}|\s|\);)/.test(line),
     );
-  assert.deepEqual(topLevel, []);
+  assert.deepEqual(topLevel, [
+    "export const serverPreInvocationDeps = createLazyValue(() =>",
+  ]);
+  assert.match(
+    composition,
+    /createLazyValue\(\(\) =>\s*createPreInvocationDeps\(createBedrockInference\(\)\),\s*\);/,
+  );
   assert.doesNotMatch(
     composition,
-    /@aws-sdk|bedrock|Converse|InvokeModel|\.admit\(|\.invoke\(/i,
+    /@aws-sdk|Converse|InvokeModel|\.admit\(|\.invoke\(|\.get\(/,
   );
   for (const path of walk("app")) {
     assert.doesNotMatch(
       read(path),
-      /lib\/server|pre-invocation|createPreInvocationDeps/,
+      /lib\/server|pre-invocation|createPreInvocationDeps|serverPreInvocationDeps/,
       path,
     );
   }
   assert.equal(existsSync(join(root, "app/api/infer")), false);
 });
 
-test("Task 7.2 is complete only with live preview evidence; 7.3 and 7.4 stay open", () => {
+test("Tasks 7.2 and 7.3 are complete only with evidence; 7.4 stays open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.2 /m);
   assert.ok(
@@ -279,6 +288,10 @@ test("Task 7.2 is complete only with live preview evidence; 7.3 and 7.4 stay ope
       join(root, "docs/evidence/inference/preview-usage-admission.md"),
     ),
   );
-  assert.match(tasks, /^- \[ \] \*\*7\.3 /m);
+  assert.match(tasks, /^- \[x\] \*\*7\.3 /m);
+  assert.ok(tasks.includes("docs/evidence/inference/bedrock-adapter-local.md"));
+  assert.ok(
+    existsSync(join(root, "docs/evidence/inference/bedrock-adapter-local.md")),
+  );
   assert.match(tasks, /^- \[ \] \*\*7\.4 /m);
 });

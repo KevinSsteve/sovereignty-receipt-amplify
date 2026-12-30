@@ -122,7 +122,7 @@ The guest hourly limit (5 per UTC hour per pseudonym) and the deployment-wide da
 | Task 3.3 | **Complete** |
 | Task 7.1 | Not complete |
 | Task 7.2 | Not complete; implements the normalization contract above |
-| U-7 | Open (latency is measured in Task 7.4) |
+| U-7 | Open (full-path latency is measured, and U-7 closes, in Task 8.3; ownership updated 2026-12-30) |
 
 ## Related evidence
 

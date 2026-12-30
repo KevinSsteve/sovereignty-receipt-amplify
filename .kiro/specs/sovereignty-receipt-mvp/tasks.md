@@ -107,7 +107,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Reachability:** basic public reachability of preview was proven without a session (`/`, `/api/health`, `/signin`, `/receipts`, `/verify` returned 200).
     - **Header behavior:** tested in preview. `CloudFront-Viewer-Address` was replaced by infrastructure and unaffected by spoofed `X-Forwarded-For` prefixes. `X-Forwarded-For`, `True-Client-IP` and `Forwarded` keep caller values.
     - **U-4:** closed for the current Amplify architecture by Product Owner decision. `CloudFront-Viewer-Address` is the approved guest source. It is normalized and HMAC-pseudonymized in Task 7.2, and any architecture change requires revalidation.
-    - **U-7:** open. Bedrock, KMS and database latency are measured in Task 7.4.
+    - **U-7:** open. The full Bedrock, KMS and database latency is measured, and U-7 closes, in Task 8.3 (Task 7.4 records preliminary admission + Bedrock latency only; ownership updated 2026-12-30).
 
 ## 4. Add authentication and the secure database foundation
 
@@ -218,10 +218,10 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Define a mandatory usage-admission interface that must succeed before the Bedrock adapter is callable.
   - **Validate:** A global/non-EU/model/Region/owner override returns 403, invalid server policy returns 503, and both record zero Bedrock calls. The application half of AT-4 passes.
   - **Evidence:** `docs/evidence/inference/pre-invocation-pipeline.md` (2026-12-30).
-    - **Boundary:** a pure server module (`lib/inference/pipeline.mjs`) with injected Auth, configuration, admission and inference adapters. There is no public route; `POST /api/infer` is deferred to Task 7.3. No AWS SDK, database connector or real adapter exists.
+    - **Boundary:** a pure server module (`lib/inference/pipeline.mjs`) with injected Auth, configuration, admission and inference adapters. There is no public route. The permanent `POST /api/infer` route belongs to Task 8, after signing and persistence (updated 2026-12-30; it was originally planned for Task 7.3). No AWS SDK, database connector or real adapter existed in Task 7.1.
     - **Order:** method and content type, 32 KiB bounded read, strict parse, override 403, Auth (a present invalid session is 401, never guest), policy and config 503, guest `CloudFront-Viewer-Address` presence 503, mandatory admission, then inference only on `admitted`.
     - **Tests:** 46 new (34 behavioral, 12 source guards); 271 total pass. All 13 mutations were caught.
-    - **AT-4:** the application half passes in local deterministic tests. Deployed application evidence is pending Task 7.3. The IAM half passed in preview (Task 6.3).
+    - **AT-4:** the application half passes in local deterministic tests. Deployed application evidence is pending the permanent route (Task 8.2) and a preview run (ownership updated 2026-12-30). The IAM half passed in preview (Task 6.3).
 
 - [x] **7.2 Implement atomic fixed-window usage admission.**
   - **Depends on:** 3.3, 4.2, 7.1.
@@ -242,18 +242,41 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Privacy:** the HMAC key and tokens are absent from the repository, bundles and logs, and no raw IP is logged or stored.
   - **Limitations:** live IPv6 and day rollover are untested (documented). The HMAC key stays in preview only, scope `ALL`.
 
-- [ ] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
+- [x] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
   - **Depends on:** 7.2.
   - Hold prompt/answer only in local request memory; capture provider request ID and token counts; disable caching and model-body logging.
   - Use one allowlisted structured logger and map raw SDK errors before logging/responding.
   - **Validate:** Success returns an internal result to the receipt stage; provider errors contain no prompt/answer or raw provider body in client/runtime logs.
+  - **Evidence:** `docs/evidence/inference/bedrock-adapter-local.md` (2026-12-30). Complete for implementation, with local mocked tests only.
+    - **Adapter:** the non-streaming `ConverseCommand` adapter uses the exact EU profile in `eu-west-1`, with `maxAttempts` 1, a 45 s abort, no retry or fallback, and strict input and response validation. It returns the internal result `{answer, providerRequestId, inputTokens, outputTokens, stopReason}`.
+    - **Errors:** fixed categories from the error name only. The public result is always `503 INFERENCE_FAILED`.
+    - **Logging:** one allowlisted structured logger, plus application request IDs (UUID v4).
+    - **Composition:** once per server instance (`serverPreInvocationDeps`).
+    - **Receipt-or-nothing:** there is no `/api/infer` and no unsigned answer.
+    - **Still for Task 7.4:** live invocation, retention, CloudTrail and latency.
 
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.
   - Verify the selected model accepts the real preview invocation under the independently established retention configuration, confirm no model-body logging destination exists, and close U-2/U-3 only with the authoritative cross-Region evidence defined in Task 1.2.
   - Correlate real provider request IDs with source-Region CloudTrail `additionalEventData.inferenceRegion` and compare with the approved destination set.
-  - Measure cold/warm latency against Amplify execution limits.
-  - **Validate:** U-2, U-3, U-5, and U-7 close; receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
+  - Measure **preliminary** cold/warm latency of admission + Bedrock only. This does not close U-7, which needs the full Bedrock → KMS → required database persistence path (Task 8.3).
+  - **Execution boundary:**
+    - **Harness:** the live checks use only a temporary preview harness on a temporary branch that is never merged.
+      - It is preview-only, gated by a token and an absolute expiry of at most two hours, like the Task 7.2 harness.
+      - The token is sent only in a request header, never in the path or query string.
+    - **Prompt:** the harness sends one synthetic, fixed prompt defined on the server. The caller supplies no content.
+    - **Response:** a strictly allowlisted diagnostic response with `Cache-Control: no-store`, containing only:
+      - the application request ID;
+      - the provider request ID;
+      - the UTC timestamp of the invocation start;
+      - `durationMs`, `inputTokens` and `outputTokens`;
+      - `stopReason` on success, or the fixed category on failure.
+      It never returns the prompt or the answer.
+    - **Provider request ID:** it never enters the normal logger, the database, a cache or any application storage. It appears only in the authorized harness response, and in the sanitized evidence needed for the correlation.
+    - **CloudTrail:** the correlation is done separately by the authorized operator, using the returned provider request ID and timestamp. No CloudTrail permission is added to the runtime role.
+    - **Permanent route:** `POST /api/infer` belongs to Task 8.2, after signing and persistence.
+    - **Authorization:** any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.
+  - **Validate:** U-2, U-3 and U-5 close; U-7 stays open (preliminary latency recorded only); receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
 
 ## 8. Add signing, chain, and atomic persistence
 
@@ -266,13 +289,15 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Depends on:** 4.3, 8.1.
   - Derive owner from the authoritative verified session, read predecessor, sign, verify every duplicated database value against the signed payload/envelope, insert the complete row, and on unique conflict rebuild/re-sign against the new predecessor.
   - Do not return answer/receipt before commit.
+  - **Permanent route:** the permanent public `POST /api/infer` route is wired here, only after signing and required persistence exist. It never returns an answer or a receipt before the mandatory steps complete (receipt-or-nothing). It reuses `serverPreInvocationDeps` once per server instance.
   - **Validate:** Parallel requests produce a continuous unique sequence; stale signatures are not stored; no update/delete path exists.
 
 - [ ] **8.3 Prove signing and persistence failure behavior.**
   - **Depends on:** 8.2.
   - In unit/integration tests, inject unexpected KMS metadata, database failure, and exhausted chain conflicts through dependency seams that are not included in production.
   - For the deployed KMS-unavailable case, use a dedicated preview configuration that points the normal path to a nonexistent preview-only KMS key ARN after real Bedrock success; then restore and redeploy preview. Do not disable or mutate the real key and do not add a production fault route.
-  - **Validate:** AT-6 passes; no answer, unsigned row, partial row, or stale signature is returned/stored; production contains no fault-injection control.
+  - **Latency (U-7):** measure cold and warm p95 and failure behavior of the full authenticated receipt-or-nothing path (admission → Bedrock → KMS → required database persistence) in preview against the Amplify execution limits. Any deployment or live execution requires explicit Product Owner authorization.
+  - **Validate:** AT-6 passes; no answer, unsigned row, partial row, or stale signature is returned/stored; production contains no fault-injection control; U-7 closes with the measured full-path latency.
 
 ## 9. Complete public verification and export
 

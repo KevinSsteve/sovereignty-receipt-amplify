@@ -815,7 +815,7 @@ function pipelineDeps({ session = "none", admission, invocations }) {
     inference: {
       async invoke(input) {
         invocations.push(input);
-        return { kind: "mock" };
+        return { ok: true, value: { kind: "mock" } };
       },
     },
   };
