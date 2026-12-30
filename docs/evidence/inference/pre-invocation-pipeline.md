@@ -207,10 +207,10 @@ Each mutation was applied temporarily, the full suite was run, and the source wa
 
 **Passed in local deterministic tests.** A global, non-EU, model, Region or owner override in the body returns 403 `POLICY_DENIED` with zero Auth, configuration, admission and inference calls. A global, other-EU or wrong-Region server configuration returns 503 with zero admission and inference calls.
 
-This is **local evidence only**. The IAM half passed in preview in Task 6.3 (`docs/evidence/security/preview-runtime-policy.md`). The deployed application half needs the real route (Task 7.3) and a preview run.
+This is **local evidence only**. The IAM half passed in preview in Task 6.3 (`docs/evidence/security/preview-runtime-policy.md`). The deployed application half needs the permanent route (Task 8.2) and a preview run (ownership updated 2026-12-30; it was originally planned for Task 7.3).
 
 ## Remaining work
 
 - **Task 7.2:** the database admission adapter, following the U-4 normalization contract (`docs/evidence/preview/client-ip-source-decision.md`): parse, normalize and HMAC the address; atomic guest-hour and deployment-day counters; AT-5.
 - **Task 7.3:** the real non-streaming Bedrock adapter, the structured logger with application request IDs, and sanitized provider errors. (Update 2026-12-30: the permanent `POST /api/infer` route moved to Task 8, after signing and persistence.)
-- **Task 7.4:** retention, CloudTrail correlation and latency (U-2, U-3, U-5, U-7), including the retention-mode release assertion in design section 7.1.
+- **Task 7.4:** retention, CloudTrail correlation and preliminary admission + Bedrock latency (U-2, U-3, U-5), including the retention-mode release assertion in design section 7.1. (Update 2026-12-30: U-7 closes in Task 8.3 with the full Bedrock → KMS → persistence path.)

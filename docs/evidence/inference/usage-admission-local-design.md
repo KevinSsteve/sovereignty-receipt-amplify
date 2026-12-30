@@ -134,13 +134,13 @@ SQLSTATE codes and raw errors are never exposed.
   - `application_name: "sovereignty-receipt-admission"`.
 - **Precedent:** the same connection-option shape worked against the preview relay in the Task 6.3 diagnostic (`docs/evidence/security/preview-runtime-policy.md`). That run did not show whether the relay enforces the timeouts (see "Open question").
 
-**Approved Task 7.3 composition (decision, 2026-12-30).** The factory API stays as it is. The future route must use it as follows:
+**Approved composition (decision, 2026-12-30).** The factory API stays as it is. The singleton composition was implemented in Task 7.3 (`serverPreInvocationDeps` in `lib/server/pre-invocation.ts`) and is consumed by the permanent route in Task 8. That route must use it as follows:
 
 - **One instance per server:** `createPreInvocationDeps(inferenceAdapter)` is called once per server instance, either at module scope or through one module-level lazy singleton.
 - **Reuse:** the resulting admission adapter, and therefore its `db-js` connector and cached relay token, is reused across requests in that instance.
 - **Per-request work:** each admission still opens exactly one `pg.Client` and closes it in `finally`. No global database client or pool stays open between requests.
 - **Nothing at build or import:** no connector is created at build time or module import, before the lazy factory is first used.
-- **Task 7.3 enforcement:** Task 7.3 must add tests and source guards that fail if the dependencies are rebuilt on every request.
+- **Enforcement:** Task 7.3 added the tests and source guards that fail if the dependencies are rebuilt on every request. The Task 8 route must keep them passing.
 
 ## Pipeline integration
 
@@ -260,7 +260,7 @@ Each live step needs separate Product Owner authorization. Preview only; product
 ## Decisions (2026-12-30)
 
 1. **Variable scope:** `ALL` (build and runtime), stored with `--secret`, set only in `preview` for the live gate. Production later gets an independent value. Build exposure is accepted under TB-6A with the controls above. `BACKEND` is not used.
-2. **Connector reuse:** the Task 7.3 route builds the dependencies once per server instance (at module scope or through one lazy module-level singleton). The adapter and its `db-js` connector are reused, and each admission opens and closes one `pg.Client`. Task 7.3 guards must fail on per-request rebuilding.
+2. **Connector reuse:** the permanent Task 8 route uses the Task 7.3 singleton composition, which builds the dependencies once per server instance (at module scope or through one lazy module-level singleton). The adapter and its `db-js` connector are reused, and each admission opens and closes one `pg.Client`. Task 7.3 guards must fail on per-request rebuilding.
 3. **IPv6:** bracketed parsing only. IPv6 is a documented compatibility limitation and does not block Task 7.2. Any change requires an observed format and a reviewed parser update.
 4. **Concurrency sequence:** AT-5 runs in hour H and same-key concurrency in hour H+1, after database clock rollover, or with a second approved network. There is no manual reset, no key rotation and no test bypass.
 

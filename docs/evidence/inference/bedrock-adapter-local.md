@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30.
 - **Status:** Task 7.3 is complete for implementation. Everything was tested locally with mocked Bedrock clients only.
-- **Not done here:** live invocation, retention mode, CloudTrail correlation and latency belong to the **Task 7.4** live-validation gate.
+- **Not done here:** live invocation, retention mode and CloudTrail correlation belong to the **Task 7.4** live-validation gate, which also records preliminary admission + Bedrock latency. Full-path latency and the closure of U-7 belong to **Task 8.3**.
 - **AWS activity:** none. No deployment, Bedrock invocation, KMS call, database query, variable, IAM, role, mode or integration change.
 - **No public route:** `/api/infer` does not exist, so no model output can reach a client.
 
@@ -32,9 +32,9 @@
 `createBedrockInference().invoke(input)` implements the Task 7.1 inference interface.
 
 **Input revalidation:** the input is revalidated even though the pipeline already checked it.
-- It must be a plain object (prototype `Object.prototype`). `Reflect.ownKeys` must return exactly the five string keys `profileId`, `sourceRegion`, `prompt`, `maxOutputTokens` and `stream`. A symbol, a non-enumerable key or any extra key refuses the input.
-- Each field must be an own data property. Getters are never run, and each value is read once.
-- Any reflection failure, including a hostile Proxy, returns `null` rather than throwing.
+- It must be a plain object (prototype `Object.prototype`). `Reflect.ownKeys` must return exactly the five string keys `profileId`, `sourceRegion`, `prompt`, `maxOutputTokens` and `stream`. A symbol or any extra key, enumerable or not, refuses the input.
+- Each expected field must be an own **enumerable** data property: a non-enumerable expected field, or an accessor, refuses. Getters are never run, and each value is read once.
+- Any reflection failure, including a hostile or revoked Proxy, returns `null` rather than throwing.
 - The values must be exactly `eu.amazon.nova-2-lite-v1:0`, `eu-west-1`, a Unicode-scalar prompt of 1–4,000 UTF-8 bytes, `512` and `false`.
 - Anything else returns `invalid_input` before any client is created.
 
@@ -67,16 +67,16 @@ Success requires every one of these:
 - **Request ID:** `$metadata.requestId` is a printable identifier of 8–128 characters (`[A-Za-z0-9][A-Za-z0-9._:-]*`).
 - **Message:** `output.message` exists, and `role` is exactly `assistant`. A missing role is refused.
 - **Content:** a non-empty array of at most 64 blocks.
-  - Each block's own keys (`Reflect.ownKeys`) are exactly the one string key `text`, which must be an own data property. Inherited `text`, an accessor (whose getter is never run), and any symbol or extra enumerable or non-enumerable key all refuse the response.
+  - Each block's own keys (`Reflect.ownKeys`) are exactly the one string key `text`, which must be an own **enumerable** data property. Inherited `text`, a non-enumerable `text`, an accessor (whose getter is never run), and any symbol or extra key, enumerable or not, all refuse the response.
   - The text is read once, and that value must be a Unicode-scalar string.
   - A tool-use, image, reasoning or other block refuses the whole response, and so does any reflection failure.
 - **Answer size:** bytes are added up block by block, and a block is refused **before** it is appended if the total would exceed **16 KiB** of UTF-8.
 - **Tokens:** `usage.inputTokens` and `usage.outputTokens` must pass the shared `isNonNegativeSafeInteger` primitive, which also refuses `-0`, and `outputTokens` is at most 512.
 - **Stop reason:** `end_turn` or `max_tokens`. Every other reason is refused: `tool_use`, `stop_sequence` (no stop sequences are configured), `guardrail_intervened`, `content_filtered`, the malformed-output reasons and `model_context_window_exceeded`.
 
-Any failure returns `invalid_response`.
+Any failure returns `invalid_response`. The parser is total: any hostile reflection or access on the response, such as a revoked Proxy or a throwing getter, also returns `invalid_response`, and the caught exception is never read, logged or returned.
 
-- **Text blocks:** several text blocks are concatenated in order, with nothing inserted. The model text is never trimmed, normalized or otherwise changed. A non-enumerable own `text` data property is accepted, because the block still has exactly one own key, `text`.
+- **Text blocks:** several text blocks are concatenated in order, with nothing inserted. The model text is never trimmed, normalized or otherwise changed.
 - **Empty answer:** an empty answer (`""`) is accepted when the structure is otherwise valid, which matches Task 5.2, where an empty response is a valid binding input. At least one text block is still required.
 
 **Internal result** (deeply frozen):
@@ -154,7 +154,7 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 
 ## Tests
 
-**`tests/bedrock-inference.test.mjs` (34 tests):**
+**`tests/bedrock-inference.test.mjs` (36 tests):**
 - **Request and client:** the exact command, profile, Region, prompt, cap and temperature; no tool, system or guardrail fields; one send; a 45 s timer that is always cleared; a real client configured with `eu-west-1` and `maxAttempts` 1; the client created lazily once; one controller per call.
 - **Input:** 19 refused cases, including accessor input.
 - **Parsing:** single and multiple text blocks (untouched text); an empty answer; the role; 29 invalid response shapes; stop reasons; no raw metadata in the result.
@@ -167,7 +167,9 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
   - input with an extra symbol or non-enumerable key;
   - input Proxies whose `ownKeys`, `getOwnPropertyDescriptor` or `getPrototypeOf` throws;
   - input getters never run;
-  - inherited, accessor (getter never called), symbol-extra, non-enumerable-extra and hostile-Proxy text blocks;
+  - inherited, accessor (getter never called), non-enumerable `text`, symbol-extra, non-enumerable-extra and hostile-Proxy text blocks;
+  - a non-enumerable expected input field, for each of the five fields;
+  - revoked Proxies for the output, message, content block, metadata and usage, plus a throwing output getter: all `invalid_response`. Through the adapter, a revoked block gives `invalid_response` and a wholly revoked output gives the typed `error` (promise resolution reads its `then`), with the timer cleared in both cases;
   - the per-block byte limit;
   - a missing role;
   - `-0` token counts;
@@ -213,12 +215,13 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 
 One weaker variant of "accept tool block" survived. It changed only the `text` type check, and the separate Unicode-string check still refused the block, so the behavior did not change. The realistic variant above, which skips tool blocks, is caught.
 
-**Full suite:** 363 Node tests pass. Browser harnesses: 17/17, 17/17, 40/40.
+**Full suite:** 365 Node tests pass. Browser harnesses: 17/17, 17/17, 40/40.
 
 ## Status
 
 | Item | Status |
 | --- | --- |
 | Task 7.3 | **Complete (implementation)** |
-| Task 7.4 | Not started. Gate: a live preview invocation with the retention-mode check (U-2/U-3), CloudTrail `inferenceRegion` correlation with the provider request ID (U-5), and cold and warm latency against the Amplify limits (U-7). It runs only through a **temporary**, token- and expiry-gated preview harness on a temporary branch that is never merged, and that harness returns no unsigned answer. **Any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.** |
+| Task 7.4 | Not started. It closes **U-2, U-3 and U-5**: a live preview invocation with the retention-mode check (U-2/U-3), and the provider request ID plus invocation-start timestamp for the CloudTrail `inferenceRegion` correlation (U-5). It also records preliminary cold/warm admission + Bedrock latency, but **does not close U-7**. It runs only through a temporary, token- and expiry-gated preview harness on a branch that is never merged. The harness sends a fixed server-side synthetic prompt, and returns an allowlisted `no-store` diagnostic response with no prompt and no answer. **Any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.** |
+| U-7 | Open. It closes in **Task 8.3**, which measures the full authenticated receipt-or-nothing path (Bedrock → KMS → required database persistence) |
 | `/api/infer` | Absent. The permanent public route belongs to Task 8, after signing and persistence |

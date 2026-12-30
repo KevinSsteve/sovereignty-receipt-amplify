@@ -708,11 +708,89 @@ test("regression: inherited, accessor and extra-key text blocks are refused", ()
     );
   }
   assert.equal(getterCalls, 0, "the text getter is never called");
-  // A non-enumerable own data property named text is still exactly one own key.
-  assert.equal(
-    parseConverseOutput(response({ content: [hiddenText] })).value.answer,
-    ANSWER,
+  // The expected text field must be an own enumerable data property.
+  assert.deepEqual(
+    parseConverseOutput(response({ content: [hiddenText] })),
+    invalid,
+    "non-enumerable text",
   );
+});
+
+test("regression: an expected input field that is non-enumerable is refused", async () => {
+  for (const key of [
+    "profileId",
+    "sourceRegion",
+    "prompt",
+    "maxOutputTokens",
+    "stream",
+  ]) {
+    const value = { ...input() };
+    const current = value[key];
+    delete value[key];
+    Object.defineProperty(value, key, { value: current, enumerable: false });
+    assert.equal(validateInferenceInput(value), null, key);
+    const { createClient, log } = mockClient();
+    assert.deepEqual(
+      await createBedrockInference({
+        createClient,
+        timers: fakeTimers().timers,
+      }).invoke(value),
+      { ok: false, category: "invalid_input" },
+      key,
+    );
+    assert.equal(log.sends.length, 0);
+  }
+});
+
+test("regression: revoked Proxies in the response are invalid_response, never thrown", async () => {
+  const invalid = { ok: false, category: "invalid_response" };
+  const revoked = () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    return proxy;
+  };
+  const cases = {
+    "revoked output": revoked(),
+    "revoked content block": response({ content: [revoked()] }),
+    "revoked block after a valid block": response({
+      content: [{ text: "ok" }, revoked()],
+    }),
+    "revoked message": { ...response(), output: { message: revoked() } },
+    "revoked output object": { ...response(), output: revoked() },
+    "revoked metadata": { ...response(), $metadata: revoked() },
+    "revoked usage": response({ usage: revoked() }),
+    "throwing getter on output": Object.defineProperty(
+      { ...response() },
+      "output",
+      {
+        get() {
+          throw new Error(SECRET_TEXT);
+        },
+      },
+    ),
+  };
+  for (const [label, value] of Object.entries(cases)) {
+    assert.deepEqual(parseConverseOutput(value), invalid, label);
+  }
+  // Through the adapter: a revoked block reaches the parser (invalid_response).
+  // A wholly revoked output cannot even resolve, because promise resolution
+  // reads its "then"; the rejection is the typed "error" category. Both are
+  // typed failures, and the timer is cleared.
+  for (const [value, category] of [
+    [response({ content: [revoked()] }), "invalid_response"],
+    [revoked(), "error"],
+  ]) {
+    const { createClient, log } = mockClient(() => value);
+    const { timers, log: t } = fakeTimers();
+    const result = await createBedrockInference({
+      createClient,
+      timers,
+    }).invoke(input());
+    assert.deepEqual(result, { ok: false, category });
+    assert.equal(log.sends.length, 1);
+    assert.deepEqual(t.cleared, [t.set[0]], "timer cleared");
+    assert.equal(JSON.stringify(result).includes("SECRET"), false);
+  }
 });
 
 test("regression: the byte limit is enforced per block before appending", () => {

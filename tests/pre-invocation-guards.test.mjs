@@ -204,7 +204,7 @@ test("the raw guest address goes only to the admission request", () => {
   );
 });
 
-test("no public inference route is deploy-enabled before Tasks 7.2/7.3", () => {
+test("no public inference route exists before the Task 8 receipt-or-nothing path", () => {
   assert.equal(existsSync(join(root, "app/api/infer")), false);
   for (const path of walk("app")) {
     if (/\.(ts|tsx|mjs|js)$/.test(path)) {
