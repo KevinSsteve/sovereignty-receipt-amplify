@@ -184,13 +184,22 @@ A task may perform local work in parallel only when its declared dependencies ar
 
     The role is not attached to Amplify (Task 6.3).
 
-- [ ] **6.3 Connect the exact Bedrock integration and test the preview runtime policy.**
+- [x] **6.3 Connect the exact Bedrock integration and test the preview runtime policy.**
   - **Depends on:** 1.2, 6.1, 6.2.
   - Connect the exact system profile, never “all models.” Set preview to full mode required for KMS and attach the reviewed environment-parameterized policy.
   - Confirm full mode is active and inspect the custom role, Bedrock integration, and KMS key policy after deployment. Do not expect or credit a limiting runtime session policy in full mode.
   - Exercise the IAM half of AT-4 only under the preview runtime identity with a fixed non-content call to a global/non-EU profile. Keep any preview-only harness outside production code and ensure production has no diagnostic route, temporary secret, test hook, special build, or alternate invocation path.
   - Normalize the deployed preview policy and save its SHA-256 hash as sanitized evidence.
   - **Validate:** Exact profile invocation succeeds; direct model, global profile, non-EU profile, another KMS key, and unrelated AWS actions are denied; the preview policy hash is reproducible; no preview IAM-test mechanism can enter the production source/deployment path.
+  - **Evidence:** `docs/evidence/security/preview-runtime-policy.md` (2026-12-30).
+    - **State:** preview runs on the custom role in `FULL` mode with the exact `eu.amazon.nova-2-lite-v1:0` integration. The session policy is allow-all; role policy hash `bdb7e6ac…`, trust `52510448…`, key policy `15946394…`, all unchanged.
+    - **Matrix (one run):**
+      - **allowed:** db-js relay (narrowed Sign-In resource), KMS `Sign`, the approved profile;
+      - **denied:** global, other-EU, `us-east-1` non-EU, direct model, streaming, KMS `DIGEST` and wrong algorithm, EC2, IAM;
+      - **unexpected:** the nonexistent key was `not_found` (static `DenyKmsSignOtherKeys` evidence).
+    - **Logging:** the log marker was delivered without `logs:DescribeLogGroups`.
+    - **Cleanup:** diagnostic variables removed, approved `main` redeployed (`4myd93xidw`), route 404. The temporary PR #18 was closed unmerged, and diagnostic deployment `y1fskm22te` is retired. Production was untouched.
+    - **AT-4:** IAM half passed in preview.
 
 ## 7. Implement the fail-closed inference path
 

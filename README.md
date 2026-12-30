@@ -20,7 +20,7 @@ The current app contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference or receipt application logic, Bedrock integration, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists.
+The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference or receipt application logic, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists. A preview-only Bedrock integration is connected but not yet used by the app.
 
 ## Email authentication (Task 4.1, complete in preview)
 
@@ -114,12 +114,14 @@ Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecy
 - **Preview KMS signing key:** one `ECC_NIST_P256`/`SIGN_VERIFY` single-Region key exists in `eu-west-1` for `preview` only. It costs about **US$1.05/month**: $1.00 per key-month plus $0.15 per 10,000 signatures, which are excluded from the free tier.
 - **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
 - **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
-- **Custom preview role:** `sovereignty-receipt-preview-execution` exists with its reviewed inline policy, but is **not attached** to Amplify. The current `preview` environment still uses its Amplify-created role in `scoped` mode.
-- **Not yet in place:** there is no Bedrock integration, and there is no production key or role.
+- **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
+- **Bedrock integration (preview only):** `sovereignty-receipt-bedrock-preview` is connected for the exact EU profile `eu.amazon.nova-2-lite-v1:0` in `eu-west-1`. The app does not invoke it yet.
+- **Runtime-policy test:** global, non-EU, other-EU and direct-model calls were denied. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
+- **Production:** untouched, with no key, no custom role and no integration.
 
 ### Execution-role design (Task 6.1)
 
-The least-privilege execution-role design is reviewed and committed. Only the preview role has been created (Task 6.2). Attaching it and switching `preview` to `full` mode is Task 6.3. The `preview` and `production` environments still use their Amplify-created roles in `scoped` mode.
+The least-privilege execution-role design is reviewed and committed. The preview role was created in Task 6.2 and attached in `full` mode in Task 6.3. `production` still uses its Amplify-created role in `scoped` mode.
 
 - `infra/iam/` holds one permissions template and one trust template for both environments, with named placeholders only.
 - `lib/security/policy-normalizer.mjs` normalizes and hashes the rendered policies. Preview and production must produce the same hash.
