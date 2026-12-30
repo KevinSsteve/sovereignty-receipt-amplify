@@ -32,7 +32,9 @@
 `createBedrockInference().invoke(input)` implements the Task 7.1 inference interface.
 
 **Input revalidation:** the input is revalidated even though the pipeline already checked it.
-- It must be a plain object with exactly the keys `profileId`, `sourceRegion`, `prompt`, `maxOutputTokens` and `stream`, all data properties.
+- It must be a plain object (prototype `Object.prototype`). `Reflect.ownKeys` must return exactly the five string keys `profileId`, `sourceRegion`, `prompt`, `maxOutputTokens` and `stream`. A symbol, a non-enumerable key or any extra key refuses the input.
+- Each field must be an own data property. Getters are never run, and each value is read once.
+- Any reflection failure, including a hostile Proxy, returns `null` rather than throwing.
 - The values must be exactly `eu.amazon.nova-2-lite-v1:0`, `eu-west-1`, a Unicode-scalar prompt of 1–4,000 UTF-8 bytes, `512` and `false`.
 - Anything else returns `invalid_input` before any client is created.
 
@@ -63,16 +65,18 @@ ConverseCommand {
 Success requires every one of these:
 
 - **Request ID:** `$metadata.requestId` is a printable identifier of 8–128 characters (`[A-Za-z0-9][A-Za-z0-9._:-]*`).
-- **Message:** `output.message` exists. If `role` is present, it is `assistant`.
-- **Content:** a non-empty array of at most 64 blocks. Each block is exactly `{ text: <Unicode-scalar string> }`.
-  - A tool-use, image, reasoning or other block, or a block with an extra key, refuses the whole response.
-- **Answer size:** the concatenated answer is at most **16 KiB** of UTF-8.
-- **Tokens:** `usage.inputTokens` and `usage.outputTokens` are non-negative safe integers, and `outputTokens` is at most 512.
+- **Message:** `output.message` exists, and `role` is exactly `assistant`. A missing role is refused.
+- **Content:** a non-empty array of at most 64 blocks.
+  - Each block's own keys (`Reflect.ownKeys`) are exactly the one string key `text`, which must be an own data property. Inherited `text`, an accessor (whose getter is never run), and any symbol or extra enumerable or non-enumerable key all refuse the response.
+  - The text is read once, and that value must be a Unicode-scalar string.
+  - A tool-use, image, reasoning or other block refuses the whole response, and so does any reflection failure.
+- **Answer size:** bytes are added up block by block, and a block is refused **before** it is appended if the total would exceed **16 KiB** of UTF-8.
+- **Tokens:** `usage.inputTokens` and `usage.outputTokens` must pass the shared `isNonNegativeSafeInteger` primitive, which also refuses `-0`, and `outputTokens` is at most 512.
 - **Stop reason:** `end_turn` or `max_tokens`. Every other reason is refused: `tool_use`, `stop_sequence` (no stop sequences are configured), `guardrail_intervened`, `content_filtered`, the malformed-output reasons and `model_context_window_exceeded`.
 
 Any failure returns `invalid_response`.
 
-- **Text blocks:** several text blocks are concatenated in order, with nothing inserted. The model text is never trimmed, normalized or otherwise changed.
+- **Text blocks:** several text blocks are concatenated in order, with nothing inserted. The model text is never trimmed, normalized or otherwise changed. A non-enumerable own `text` data property is accepted, because the block still has exactly one own key, `text`.
 - **Empty answer:** an empty answer (`""`) is accepted when the structure is otherwise valid, which matches Task 5.2, where an empty response is a valid binding input. At least one text block is still required.
 
 **Internal result** (deeply frozen):
@@ -85,7 +89,7 @@ No raw SDK metadata is returned: no `$metadata`, `metrics`, `trace`, `additional
 
 ## Errors
 
-The adapter returns `{ ok: false, category }` and never throws. The category comes **only from the error's `name`**; the message, stack, cause, metadata and request ID of an error are never read.
+The adapter returns `{ ok: false, category }` and never throws. The category comes **only from the error's `name`**; the message, stack, cause, metadata and request ID of an error are never read. If reading `name` itself throws (a hostile getter or Proxy), the category is `error`, the call still returns the typed failure, and the timer is still cleared.
 
 | Category | From |
 | --- | --- |
@@ -150,7 +154,7 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 
 ## Tests
 
-**`tests/bedrock-inference.test.mjs` (27 tests):**
+**`tests/bedrock-inference.test.mjs` (34 tests):**
 - **Request and client:** the exact command, profile, Region, prompt, cap and temperature; no tool, system or guardrail fields; one send; a 45 s timer that is always cleared; a real client configured with `eu-west-1` and `maxAttempts` 1; the client created lazily once; one controller per call.
 - **Input:** 19 refused cases, including accessor input.
 - **Parsing:** single and multiple text blocks (untouched text); an empty answer; the role; 29 invalid response shapes; stop reasons; no raw metadata in the result.
@@ -159,6 +163,15 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 - **Request ID:** 1,000 unique v4 values; the injected source; invalid generators.
 - **Pipeline with the real adapter:** success after admission; no Bedrock call without admission; fixed 503 categories; malformed typed results.
 - **Lazy value:** semantics, including failures that are not cached.
+- **Strictness regressions (added after review):**
+  - input with an extra symbol or non-enumerable key;
+  - input Proxies whose `ownKeys`, `getOwnPropertyDescriptor` or `getPrototypeOf` throws;
+  - input getters never run;
+  - inherited, accessor (getter never called), symbol-extra, non-enumerable-extra and hostile-Proxy text blocks;
+  - the per-block byte limit;
+  - a missing role;
+  - `-0` token counts;
+  - an error whose `name` getter throws, giving `{ ok: false, category: "error" }` with the timer cleared.
 - **Side effects:** no console output or network.
 
 **`tests/bedrock-inference-guards.test.mjs` (9 source guards).** Each fails if:
@@ -195,15 +208,17 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 | Answer exposed in an `app/api/infer` route | caught (4) |
 | Dependencies rebuilt per request | caught (1) |
 | Bedrock client created per call | caught (1) |
+| Inherited or accessor `text` accepted (review) | caught (2) |
+| Throwing `name` allowed to escape (review) | caught (1) |
 
 One weaker variant of "accept tool block" survived. It changed only the `text` type check, and the separate Unicode-string check still refused the block, so the behavior did not change. The realistic variant above, which skips tool blocks, is caught.
 
-**Full suite:** 356 Node tests pass. Browser harnesses: 17/17, 17/17, 40/40.
+**Full suite:** 363 Node tests pass. Browser harnesses: 17/17, 17/17, 40/40.
 
 ## Status
 
 | Item | Status |
 | --- | --- |
 | Task 7.3 | **Complete (implementation)** |
-| Task 7.4 | Not started. Gate: a live preview invocation through the deployed route with the retention-mode check (U-2/U-3), CloudTrail `inferenceRegion` correlation with the provider request ID (U-5), and cold and warm latency against the Amplify limits (U-7) |
-| `/api/infer` | Absent; wired in Task 8 with signing and persistence |
+| Task 7.4 | Not started. Gate: a live preview invocation with the retention-mode check (U-2/U-3), CloudTrail `inferenceRegion` correlation with the provider request ID (U-5), and cold and warm latency against the Amplify limits (U-7). It runs only through a **temporary**, token- and expiry-gated preview harness on a temporary branch that is never merged, and that harness returns no unsigned answer. **Any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.** |
+| `/api/infer` | Absent. The permanent public route belongs to Task 8, after signing and persistence |

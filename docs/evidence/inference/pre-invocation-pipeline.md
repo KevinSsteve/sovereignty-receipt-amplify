@@ -8,7 +8,7 @@
 
 The pipeline is a **pure server module with injected adapters**. There is **no public route**: `app/api/infer` does not exist, and no file under `app/` imports the pipeline.
 
-The route is deferred to Task 7.3 because it is the simpler boundary. With no route, nothing deployable can reach a model, and no placeholder adapter is needed.
+The route was deferred because that is the simpler boundary. (Update 2026-12-30: the permanent route belongs to Task 8, after signing and persistence, not Task 7.3.) With no route, nothing deployable can reach a model, and no placeholder adapter is needed.
 
 | File | Role |
 | --- | --- |
@@ -212,5 +212,5 @@ This is **local evidence only**. The IAM half passed in preview in Task 6.3 (`do
 ## Remaining work
 
 - **Task 7.2:** the database admission adapter, following the U-4 normalization contract (`docs/evidence/preview/client-ip-source-decision.md`): parse, normalize and HMAC the address; atomic guest-hour and deployment-day counters; AT-5.
-- **Task 7.3:** the real non-streaming Bedrock adapter, the structured logger with application request IDs, sanitized provider errors, and the `POST /api/infer` route wired to real adapters.
+- **Task 7.3:** the real non-streaming Bedrock adapter, the structured logger with application request IDs, and sanitized provider errors. (Update 2026-12-30: the permanent `POST /api/infer` route moved to Task 8, after signing and persistence.)
 - **Task 7.4:** retention, CloudTrail correlation and latency (U-2, U-3, U-5, U-7), including the retention-mode release assertion in design section 7.1.

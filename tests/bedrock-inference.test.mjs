@@ -331,11 +331,21 @@ test("an empty text answer is accepted when the structure is valid", () => {
   assert.equal(result.value.outputTokens, 0);
 });
 
-test("a missing role is tolerated; a non-assistant role is refused", () => {
+test("the role must be exactly assistant; a missing role is refused", () => {
   const r = response();
   delete r.output.message.role;
-  assert.equal(parseConverseOutput(r).ok, true);
-  assert.equal(parseConverseOutput(response({ role: "user" })).ok, false);
+  assert.deepEqual(parseConverseOutput(r), {
+    ok: false,
+    category: "invalid_response",
+  });
+  for (const role of ["user", "Assistant", "", null]) {
+    assert.equal(
+      parseConverseOutput(response({ role })).ok,
+      false,
+      String(role),
+    );
+  }
+  assert.equal(parseConverseOutput(response({ role: "assistant" })).ok, true);
 });
 
 test("malformed, non-text and invalid responses are invalid_response", () => {
@@ -589,6 +599,194 @@ test("a client that cannot be created fails closed and is retried next call", as
     category: "error",
   });
   assert.equal((await adapter.invoke(input())).ok, true);
+});
+
+// ------------------------------------------------- strictness regressions
+
+test("regression: input with an extra symbol or non-enumerable key is refused", async () => {
+  const withSymbol = { ...input(), [Symbol("extra")]: 1 };
+  const hidden = { ...input() };
+  Object.defineProperty(hidden, "hidden", { value: 1, enumerable: false });
+  const hiddenSymbol = { ...input() };
+  Object.defineProperty(hiddenSymbol, Symbol("hidden"), {
+    value: 1,
+    enumerable: false,
+  });
+  for (const value of [withSymbol, hidden, hiddenSymbol]) {
+    assert.equal(validateInferenceInput(value), null);
+    const { createClient, log } = mockClient();
+    assert.deepEqual(
+      await createBedrockInference({
+        createClient,
+        timers: fakeTimers().timers,
+      }).invoke(value),
+      { ok: false, category: "invalid_input" },
+    );
+    assert.equal(log.created + log.sends.length, 0);
+  }
+});
+
+test("regression: a hostile input Proxy is refused without throwing", async () => {
+  const thrower = () => {
+    throw new Error(SECRET_TEXT);
+  };
+  const proxies = [
+    new Proxy({ ...input() }, { ownKeys: thrower }),
+    new Proxy({ ...input() }, { getOwnPropertyDescriptor: thrower }),
+    new Proxy({ ...input() }, { getPrototypeOf: thrower }),
+  ];
+  for (const proxy of proxies) {
+    assert.equal(validateInferenceInput(proxy), null);
+    const { createClient, log } = mockClient();
+    const result = await createBedrockInference({
+      createClient,
+      timers: fakeTimers().timers,
+    }).invoke(proxy);
+    assert.deepEqual(result, { ok: false, category: "invalid_input" });
+    assert.equal(log.sends.length, 0);
+  }
+});
+
+test("regression: input getters are never run", () => {
+  let calls = 0;
+  const getter = { ...input() };
+  Object.defineProperty(getter, "prompt", {
+    enumerable: true,
+    get() {
+      calls += 1;
+      return PROMPT;
+    },
+  });
+  assert.equal(validateInferenceInput(getter), null);
+  assert.equal(calls, 0);
+});
+
+test("regression: inherited, accessor and extra-key text blocks are refused", () => {
+  const invalid = { ok: false, category: "invalid_response" };
+  let getterCalls = 0;
+  const accessor = {};
+  Object.defineProperty(accessor, "text", {
+    enumerable: true,
+    get() {
+      getterCalls += 1;
+      return ANSWER;
+    },
+  });
+  const inherited = Object.create({ text: ANSWER });
+  const withSymbol = { text: ANSWER, [Symbol("extra")]: 1 };
+  const hidden = { text: ANSWER };
+  Object.defineProperty(hidden, "hidden", { value: 1, enumerable: false });
+  const hiddenText = {};
+  Object.defineProperty(hiddenText, "text", {
+    value: ANSWER,
+    enumerable: false,
+  });
+  const hostile = new Proxy(
+    { text: ANSWER },
+    {
+      ownKeys() {
+        throw new Error(SECRET_TEXT);
+      },
+    },
+  );
+  for (const [label, block] of Object.entries({
+    accessor,
+    inherited,
+    withSymbol,
+    hidden,
+    hostile,
+  })) {
+    assert.deepEqual(
+      parseConverseOutput(response({ content: [block] })),
+      invalid,
+      label,
+    );
+    assert.deepEqual(
+      parseConverseOutput(response({ content: [{ text: "ok" }, block] })),
+      invalid,
+      `${label} after a valid block`,
+    );
+  }
+  assert.equal(getterCalls, 0, "the text getter is never called");
+  // A non-enumerable own data property named text is still exactly one own key.
+  assert.equal(
+    parseConverseOutput(response({ content: [hiddenText] })).value.answer,
+    ANSWER,
+  );
+});
+
+test("regression: the byte limit is enforced per block before appending", () => {
+  const exact = parseConverseOutput(
+    response({
+      content: [{ text: "a".repeat(MAX_ANSWER_BYTES - 4) }, { text: "😀" }],
+    }),
+  );
+  assert.equal(exact.ok, true);
+  assert.equal(exact.value.answer.length, MAX_ANSWER_BYTES - 4 + 2);
+  assert.equal(
+    parseConverseOutput(
+      response({
+        content: [{ text: "a".repeat(MAX_ANSWER_BYTES - 3) }, { text: "😀" }],
+      }),
+    ).ok,
+    false,
+  );
+  assert.equal(
+    parseConverseOutput(response({ content: [{ text: "" }, { text: "" }] }))
+      .value.answer,
+    "",
+  );
+});
+
+test("regression: -0 token counts are refused", () => {
+  for (const usage of [
+    { inputTokens: -0, outputTokens: 1 },
+    { inputTokens: 1, outputTokens: -0 },
+  ]) {
+    assert.deepEqual(parseConverseOutput(response({ usage })), {
+      ok: false,
+      category: "invalid_response",
+    });
+  }
+  assert.equal(
+    parseConverseOutput(
+      response({ usage: { inputTokens: 0, outputTokens: 0 } }),
+    ).ok,
+    true,
+  );
+});
+
+test("regression: an error whose name getter throws is a typed error with the timer cleared", async () => {
+  const hostile = {};
+  Object.defineProperty(hostile, "name", {
+    get() {
+      throw new Error(SECRET_TEXT);
+    },
+  });
+  assert.equal(categorizeError(hostile), "error");
+  const nameProxy = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error(SECRET_TEXT);
+      },
+    },
+  );
+  assert.equal(categorizeError(nameProxy), "error");
+  for (const thrown of [hostile, nameProxy]) {
+    const { createClient, log } = mockClient(() => {
+      throw thrown;
+    });
+    const { timers, log: t } = fakeTimers();
+    const result = await createBedrockInference({
+      createClient,
+      timers,
+    }).invoke(input());
+    assert.deepEqual(result, { ok: false, category: "error" });
+    assert.equal(log.sends.length, 1);
+    assert.equal(t.set.length, 1);
+    assert.deepEqual(t.cleared, [t.set[0]], "timer cleared");
+  }
 });
 
 // ------------------------------------------------------------------- logger

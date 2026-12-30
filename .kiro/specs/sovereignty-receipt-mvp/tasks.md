@@ -218,7 +218,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Define a mandatory usage-admission interface that must succeed before the Bedrock adapter is callable.
   - **Validate:** A global/non-EU/model/Region/owner override returns 403, invalid server policy returns 503, and both record zero Bedrock calls. The application half of AT-4 passes.
   - **Evidence:** `docs/evidence/inference/pre-invocation-pipeline.md` (2026-12-30).
-    - **Boundary:** a pure server module (`lib/inference/pipeline.mjs`) with injected Auth, configuration, admission and inference adapters. There is no public route; `POST /api/infer` is deferred to Task 7.3. No AWS SDK, database connector or real adapter exists.
+    - **Boundary:** a pure server module (`lib/inference/pipeline.mjs`) with injected Auth, configuration, admission and inference adapters. There is no public route. The permanent `POST /api/infer` route belongs to Task 8, after signing and persistence (updated 2026-12-30; it was originally planned for Task 7.3). No AWS SDK, database connector or real adapter existed in Task 7.1.
     - **Order:** method and content type, 32 KiB bounded read, strict parse, override 403, Auth (a present invalid session is 401, never guest), policy and config 503, guest `CloudFront-Viewer-Address` presence 503, mandatory admission, then inference only on `admitted`.
     - **Tests:** 46 new (34 behavioral, 12 source guards); 271 total pass. All 13 mutations were caught.
     - **AT-4:** the application half passes in local deterministic tests. Deployed application evidence is pending Task 7.3. The IAM half passed in preview (Task 6.3).
@@ -260,6 +260,11 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Verify the selected model accepts the real preview invocation under the independently established retention configuration, confirm no model-body logging destination exists, and close U-2/U-3 only with the authoritative cross-Region evidence defined in Task 1.2.
   - Correlate real provider request IDs with source-Region CloudTrail `additionalEventData.inferenceRegion` and compare with the approved destination set.
   - Measure cold/warm latency against Amplify execution limits.
+  - **Execution boundary:** the live checks use only a temporary preview harness on a temporary branch that is never merged.
+    - The harness is gated by a token and an absolute expiry, like the Task 7.2 harness.
+    - It returns no unsigned answer: only fixed counts, categories and timings.
+    - The permanent public `POST /api/infer` route belongs to Task 8, after signing and persistence.
+    - Any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.
   - **Validate:** U-2, U-3, U-5, and U-7 close; receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
 
 ## 8. Add signing, chain, and atomic persistence
