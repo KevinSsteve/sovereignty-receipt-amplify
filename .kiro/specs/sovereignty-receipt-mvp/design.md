@@ -270,6 +270,42 @@ No table, view, materialized view, audit table, error table, analytics event, or
 - the connection pool is conservative for Amplify hosting compute, and connection cleanup or reuse follows the official `db-js` guidance;
 - errors map to fixed, content-free categories.
 
+**Privileged platform roles (observed after the migration was applied, accepted).** Amplify's platform default privileges in `public` give two roles access to every new table, in addition to the grants the migration writes:
+
+| Role | Bypasses RLS | `receipts` | `usage_counters` | `private` schema / `admit_request` |
+|---|---|---|---|---|
+| `amplify_admin` (owner; the `db-js` relay role) | yes | all | all | owner |
+| `service_role` (SigV4 server role) | yes | `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` | `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` | no usage, no execute |
+| `amplify_reader` (Amplify-managed read role) | yes | `SELECT` | `SELECT` | no usage, no execute |
+
+The Product Owner accepted these as an Amplify-managed platform trust boundary. **No grant-revocation migration will be written**, because:
+
+- they come from platform default privileges;
+- `service_role` is the documented SigV4 server role;
+- Amplify-managed inspection or operation may need `amplify_reader`;
+- revoking them could break supported platform behavior;
+- the approved `db-js` path already uses the more privileged `amplify_admin`.
+
+Security interpretation:
+
+- **What RLS protects.** RLS is the browser and user isolation boundary for `anon` and `authenticated` only. It is **not** a security boundary for `service_role`, `amplify_reader` or `amplify_admin`.
+- **Server credentials are high-trust.** The environment execution credentials are privileged and stay server-only. A compromise of server code or its AWS credentials can bypass row isolation. This is an explicit platform trust assumption of the MVP.
+- **No credentials in the browser.** Browser code never receives AWS credentials. No `NEXT_PUBLIC_*` or equivalent value contains them.
+- **No generic endpoints.** Server code never exposes a generic full-access Data API or SQL endpoint.
+- **Receipts.** `service_role` insert capability is compatible with "only verified server code inserts receipts". The append-only triggers are the database enforcement against `UPDATE`, `DELETE` and `TRUNCATE` for every role, `service_role` included. Server code derives `owner_id` from the authoritative Auth lookup and verifies the duplicated signed metadata before every insert.
+- **Usage counters.** `private.admit_request` is the canonical and only approved application path. It is **not** unbypassable by the privileged roles: `service_role` and `amplify_admin` can technically write `usage_counters` directly. Application code must not use a signed Data API client, or any query other than the admission function, to insert or update `usage_counters`. The future server database module exposes only the typed admission operation, and code review and tests must fail if a second application counter-write path appears.
+- **`amplify_reader`.** It is an observed Amplify-managed read role. Application code never uses it, and customer authorization never relies on it. Receipt confidentiality from platform operators is **not** claimed: its `SELECT` access is part of the managed-platform trust boundary.
+
+Required controls in the future server module, in addition to the list above:
+
+- no signed (`service_role`) Data API client for `receipts` or `usage_counters` writes;
+- counter state changes only through `private.admit_request`;
+- receipt inserts only after authoritative owner derivation and signed-metadata verification;
+- no export of server credentials or connection details to any client-visible value;
+- tests that fail on a second write path to either table.
+
+**Migration classification.** Amplify recorded the applied migration as destructive, although it dropped no object, deleted no row, rewrote no table and requested no confirmation. The likely cause, not proven, is conservative keyword classification of `REVOKE` or the `TRUNCATE` trigger. Any future deploy that requests `--allow-destroy` or a destructive confirmation stops for separate Product Owner approval. Safety is never inferred from this earlier additive migration having carried the same flag.
+
 **Why the Data API is not used for admission.**
 
 - `private` is not served by the Data API.

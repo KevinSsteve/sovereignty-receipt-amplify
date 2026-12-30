@@ -1,6 +1,6 @@
 # Preview migration application (Task 4.2)
 
-**Result: the migration applied successfully in `preview`, and the schema matches the approved model. Task 4.2 remains incomplete** because of one unreviewed finding: Amplify's platform default privileges gave two platform roles grants on the new tables that the migration did not write (see "Blocker"). Everything else on the Task 4.2 checklist passed. Production is untouched.
+**Result: the migration applied successfully in `preview`, and the schema matches the approved model. Task 4.2 is complete.** Amplify's platform default privileges gave two platform roles grants the migration did not write. The Product Owner reviewed them and accepted them as an Amplify-managed platform trust boundary (see "Platform default grants"). Production is untouched.
 
 No database URL, backend URL, publishable key, endpoint, branch or role ARN, account ID, connection string, password, token or raw private response is recorded.
 
@@ -22,7 +22,9 @@ No database URL, backend URL, publishable key, endpoint, branch or role ARN, acc
 
 The file applied in one transaction and is now **immutable**: it must never be edited. Any change goes in a new migration.
 
-The platform recorded the migration with `destructive = true`. The file has no `DROP`, no table rewrite and no row deletion, so this most likely comes from its keywords: the `BEFORE TRUNCATE` trigger and the `REVOKE` statements. The deploy asked for no confirmation.
+The platform recorded the migration with `destructive = true`, although it dropped no object, deleted no row, rewrote no table and requested no destructive confirmation. The likely cause is conservative keyword classification of the `REVOKE` statements or the `BEFORE TRUNCATE` trigger. That cause is **not proven**.
+
+**Operational rule:** any future deploy that requests `--allow-destroy` or a destructive confirmation stops for separate Product Owner approval. Safety is never inferred because this earlier additive migration carried the same flag. No workaround for the flag is used.
 
 ## Isolated PostgreSQL client
 
@@ -95,27 +97,40 @@ Every query ran with `db query` inside `BEGIN TRANSACTION READ ONLY ... ROLLBACK
 | `PUBLIC` | No table grants, no function or schema privilege |
 | Other objects | `public` has 2 tables, 0 views, 0 materialized views, 0 sequences. Extensions: only `plpgsql`. Schemas: `amplify`, `auth`, `extensions`, `private`, `public` |
 
-## Blocker: platform default grants (needs Product Owner review)
+## Platform default grants (reviewed and accepted)
 
-The migration grants only `SELECT` on `receipts` to `authenticated`. The catalog nevertheless shows these extra grants, created by **platform default privileges**. `pg_default_acl` shows `amplify_admin`'s defaults for new tables in `public`, which this migration did not set:
+The migration grants only `SELECT` on `receipts` to `authenticated`. The catalog also shows these grants, created by **Amplify platform default privileges** (`pg_default_acl` for `amplify_admin` in `public`), not by the migration:
 
 | Role | Bypasses RLS | `receipts` | `usage_counters` |
 |---|---|---|---|
 | `service_role` | yes | `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` | `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` |
 | `amplify_reader` | yes | `SELECT` | `SELECT` |
 
-Neither role is a browser role. Neither can use `private` or execute the admission function. The append-only triggers still reject `UPDATE`, `DELETE` and `TRUNCATE` for `service_role`, because triggers fire for every non-superuser. However:
+Observed facts:
 
-- **Counter writes outside admission:** `service_role` (a SigV4 call from an identity with `amplifygen3:Connect`, which deployed code holds in `SCOPED` mode) can write `usage_counters` directly through the Data API, outside `private.admit_request`.
-- **A second receipt write path:** `service_role` can `INSERT` into `receipts` through the Data API, besides the approved `db-js` path.
-- **Read access:** `amplify_reader` can read both tables.
+- **Private schema:** neither role can use `private` or execute `private.admit_request`.
+- **Browser access:** neither role is available to browser callers. `anon` and `authenticated` keep exactly the approved grants and RLS.
+- **Receipts:** the append-only triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on `receipts` for every non-superuser, `service_role` included. `service_role` can still insert receipts.
+- **Counters and reads:** `service_role` can technically write `usage_counters` outside the admission function, and `amplify_reader` can technically read both tables.
 
-These grants were not in the approved design, and Part 9 requires "no additional policy or grant". Task 4.2 therefore stays open. Possible decisions:
+**Decision:** the Product Owner accepted these privileges as an Amplify-managed platform trust boundary. **No corrective migration is planned.** Revocation was rejected because:
 
-1. **Accept** these platform defaults as a documented platform trust boundary, the same treatment as AWS-managed `client_ip` logging. `service_role` is reachable only from the owning AWS account.
-2. **Revoke them** with a new, additive corrective migration: `revoke ... on public.receipts, public.usage_counters from service_role, amplify_reader`. Before deploying it, check whether Amplify tooling (console data browser, `db query` read paths) depends on `amplify_reader`.
+- the grants come from platform defaults;
+- `service_role` is the documented SigV4 server role;
+- Amplify-managed inspection or operation may need `amplify_reader`;
+- revoking could break supported platform behavior;
+- the approved `db-js` path already uses the more privileged `amplify_admin`;
+- database-admin roles are part of the trusted server and platform boundary.
 
-The applied migration must not be edited in either case.
+Consequences, recorded in `design.md` section 5.4:
+
+- **What RLS protects.** RLS isolates `anon` and `authenticated` users only. It is not a boundary for `service_role`, `amplify_reader` or `amplify_admin`.
+- **Counters.** `private.admit_request` is the only approved application counter path. It cannot technically stop the privileged roles.
+- **Privileged-role behavior** is constrained at the application-code boundary, and tested there:
+  - server-only credentials;
+  - no signed Data API writes to these tables;
+  - one typed admission operation;
+  - tests that fail on a second write path.
 
 ## Data API surface (anonymous, read-only GET requests)
 
@@ -141,14 +156,15 @@ No active deployment, no backend branch, no variables, no integrations. Nothing 
 
 ## Status and remaining work
 
-- **Task 4.2:** incomplete, pending the platform-grant decision above. All other Task 4.2 checks passed.
+- **Task 4.2:** complete. The migration applied, the checksum matches, the backend is `READY`, `db lint` passed, the schema matched with zero rows and no prompt/response columns, and the triggers, RLS, policies and private functions are as designed. The platform-default grants were reviewed and accepted, and production is untouched. Local application was not possible (no container runtime), so preview application is the evidence.
 - **Task 4.3 and behavioral tests:** not started. They include:
   - RLS as User A, User B and `anon`;
   - append-only trigger behavior on real rows;
   - inserts through the `db-js` server path;
   - executing `private.admit_request`;
   - concurrency;
-  - window rollover.
+  - window rollover;
+  - checks that the application has no second write path to either table.
 
 ## AWS write command executed
 

@@ -109,12 +109,13 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Add sign-up, verify, sign-in, sign-out, and expired-session handling only. Server authorization must call Amplify Auth `getUser()` or the current documented authoritative equivalent before deriving an owner.
   - **Validate:** Unverified email cannot establish an accepted authenticated session; verified User A and User B can sign in independently.
 
-- [ ] **4.2 Create the receipt and usage-counter migrations.**
+- [x] **4.2 Create the receipt and usage-counter migrations.**
   - **Depends on:** 4.1.
   - Implement the exact `receipts` and bounded `usage_counters` models, constraints, indexes, append-only trigger, explicit RLS, and grants from `design.md`.
   - Implement the atomic conditional-upsert transaction for guest-hour and deployment-day counters. Do not add an event-per-attempt table or advisory locks. If Amplify/PostgreSQL cannot enforce the limits atomically with bounded counter rows, stop and request a Spec amendment.
   - Do not add content columns or broad views.
   - **Validate:** Migration applies locally and in preview; schema inspection shows no prompt/response field.
+  - **Evidence:** `docs/evidence/database/preview-migration-apply.md`. The migration was applied in preview with a matching checksum, a READY backend and a passing `db lint`. The schema matched with zero rows and no prompt/response columns, and the expected triggers, RLS, policies and private functions are present. Platform-default grants were reviewed and accepted, and production is untouched. Local application was not possible (no container runtime); preview application is the accepted evidence.
 
 - [ ] **4.3 Prove RLS through the Data API.**
   - **Depends on:** 4.2.
