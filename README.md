@@ -10,7 +10,7 @@ The preview is public competition evidence. It is not the final MVP. It provides
 
 ## Current scope
 
-Tasks 2.1, 2.2, 3.1, 3.2 and 4.1 are complete. The app and its Amplify-managed backend (Auth, PostgreSQL branch and Data API) are deployed only to the built-in `preview` environment. The mandatory built-in `production` environment has no active deployment, no backend branch and no published content.
+Tasks 2.1, 2.2, 3.1, 3.2, 4.1 and 4.2 are complete. The app and its Amplify-managed backend (Auth, PostgreSQL branch and Data API) are deployed only to the built-in `preview` environment. The mandatory built-in `production` environment has no active deployment, no backend branch and no published content.
 
 The current app contains:
 
@@ -20,7 +20,7 @@ The current app contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-No application database table, RLS policy, Bedrock integration, KMS key, receipt logic, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
+The `receipts` and `usage_counters` tables exist in `preview` but contain zero rows. No inference or receipt application logic, Bedrock integration, KMS key, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
 
 ## Email authentication (Task 4.1, complete in preview)
 
@@ -83,7 +83,7 @@ The current `amplify.jsonc` on `main` has an **active** `backend.auth` block:
 - passwords of 12 to 128 characters;
 - no plugins.
 
-The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. No application table exists in any environment yet. One Task 4.2 migration (`migrations/20261230120000_create_receipts_and_usage_counters.sql`) is in the repository for review but has **not** been applied. The next `deploy` to an environment would apply it, so do not deploy until it is approved. See [`docs/evidence/database/receipt-and-counter-migration-design.md`](docs/evidence/database/receipt-and-counter-migration-design.md).
+The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. Task 4.2 is complete in `preview`. Its migration, `migrations/20261230120000_create_receipts_and_usage_counters.sql`, **is applied in `preview`** and is now **immutable**: never edit it, and put any schema change in a new migration. It created the `receipts` and `usage_counters` tables (both empty) and the private admission and append-only functions. Production has not received it. Browser roles (`anon`, `authenticated`) remain restricted by RLS and the approved grants. Privileged Amplify platform and server roles that bypass RLS are documented and accepted in [`docs/evidence/database/preview-migration-apply.md`](docs/evidence/database/preview-migration-apply.md). The Task 4.3 behavioral tests have not started.
 
 `production` has no active deployment and no backend branch. **Deploying the current configuration to `production` is prohibited without explicit Product Owner approval**, because it would create a production backend.
 

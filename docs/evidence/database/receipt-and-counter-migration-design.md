@@ -1,6 +1,6 @@
-# Receipt and usage-counter migration design (Task 4.2, not applied)
+# Receipt and usage-counter migration design (Task 4.2)
 
-**Status:** the migration is written and statically tested. It has **not** been applied locally or in any cloud environment, and nothing was deployed. **Task 4.2 remains incomplete.** Its validation ("migration applies locally and in preview; schema inspection shows no prompt/response field") needs a real database. Task 4.3 has not started. Production is untouched.
+**Status:** this document records the design as reviewed before application. The migration was later applied in `preview` and **Task 4.2 is complete**; see [`preview-migration-apply.md`](preview-migration-apply.md). At the time of writing it had **not** been applied, and nothing was deployed. Task 4.3 has not started. Production is untouched.
 
 File: `migrations/20261230120000_create_receipts_and_usage_counters.sql`
 
@@ -113,6 +113,8 @@ The Product Owner selected the official Amplify PostgreSQL relay, `@aws-amplifyg
   - retry chain conflicts;
   - call `private.admit_request`.
 - **Dependency not added yet:** the dependency is **not** added by this PR. The package version, connection lifecycle and server integration belong to the later server-path task.
+- **The only approved admission path:** `private.admit_request` is the only approved application path for counter changes. It is **not** technically unbypassable: `amplify_admin` owns the table, and `service_role` has platform-default write grants on it.
+- **Platform defaults found after application:** those `service_role` and `amplify_reader` grants were discovered only after the migration was applied. They are accepted as part of the managed-platform trust boundary, and **no corrective migration will revoke them** (decision recorded in `design.md` 5.4 and `preview-migration-apply.md`).
 - **The function stays private:** `private.admit_request` remains in `private`, `SECURITY INVOKER`, with `EXECUTE` revoked from `public`, `anon` and `authenticated`. No public RPC, no `SECURITY DEFINER` wrapper and no grant to `service_role` is needed or created. The owner role executes it directly.
 - **Browser reads:** the Data API remains the browser read path for `receipts` only, as `authenticated` under the owner RLS policy.
 - **Accepted trust boundary:** `amplify_admin` bypasses RLS. That broad boundary is accepted only together with the narrow server-module controls in `design.md` 5.4: server-only imports, typed operations, parameterized queries, no DDL or trigger/RLS changes, no receipt update, delete or truncate, bounded timeouts, a conservative pool, and content-free errors.
