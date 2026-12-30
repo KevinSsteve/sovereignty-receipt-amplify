@@ -14,23 +14,37 @@ During preparation no role was attached, no environment was edited, no mode was 
 | File | Purpose |
 |---|---|
 | `app/api/diagnostics/runtime-policy/route.ts` | The temporary route |
-| `lib/diagnostics/runtime-policy/gate.mjs` | Request gate (pure) |
+| `lib/diagnostics/runtime-policy/gate.mjs` | Two-phase request gate: header-only pre-body gate, bounded body reader, strict nonce check |
+| `lib/diagnostics/runtime-policy/handler.mjs` | Request handler: pre-body gate → bounded body → client load → matrix → one log event → response |
 | `lib/diagnostics/runtime-policy/matrix.mjs` | The fixed test matrix, classification, response and log event |
 | `lib/diagnostics/runtime-policy/aws-clients.mjs` | Server-only SDK wrappers, loaded only after the gate passes |
-| `tests/runtime-policy-diagnostic.test.mjs` | 15 tests with mocked clients |
-| `tests/runtime-policy-guards.test.mjs` | 10 source and dependency guards |
+| `tests/runtime-policy-gate.test.mjs` | 13 tests: two-phase gate, bounded body, handler ordering |
+| `tests/runtime-policy-diagnostic.test.mjs` | 9 tests: matrix and client wrappers, with mocked clients |
+| `tests/runtime-policy-guards.test.mjs` | 13 source and dependency guards |
 | `package.json`, `package-lock.json` | Temporary dependencies (below) |
 
 ## Route: `POST /api/diagnostics/runtime-policy`
 
-**Gate**, applied in this fixed order before any AWS call:
+**Phase 1: pre-body gate.** It uses only the method, headers, server variables and clock, in this fixed order:
 
 1. The method must be `POST`.
 2. `SOVEREIGNTY_PREVIEW_RUNTIME_DIAGNOSTIC_ENABLED` must be exactly `true`.
-3. `AMPLIFY_ENVIRONMENT_NAME` must be `preview`, and `AMPLIFY_BACKEND_BRANCH_ARN` must be preview's `source-upload` branch in `eu-west-1`.
-4. **Server clock:** `SOVEREIGNTY_PREVIEW_RUNTIME_DIAGNOSTIC_EXPIRES_AT` must be a strict RFC 3339 UTC instant that is in the future and at most **2 hours** ahead (the code-enforced horizon). The intended window is about 1 hour. The clock is checked before the token or body is read (tested).
-5. The `x-sovereignty-diagnostic-token` header must match `SOVEREIGNTY_PREVIEW_RUNTIME_DIAGNOSTIC_TOKEN`. Both must be 43–128 base64url characters, compared in constant time over SHA-256 digests.
-6. The `Content-Type` must be `application/json`. The body must be at most 256 bytes of strict JSON with exactly one key, `nonce`, holding 16–64 base64url characters.
+3. **Environment boundary:** `AMPLIFY_BACKEND_BRANCH_ARN` must be exactly `arn:aws:amplifygen3:eu-west-1:<12 digits>:app/sovereignty-receipt/environment/preview/branch/source-upload`. The account segment is checked for shape only and never returned or logged. No undocumented environment-name variable is used. The enabled flag is also set only in preview during the later execution.
+4. **Server clock:** `SOVEREIGNTY_PREVIEW_RUNTIME_DIAGNOSTIC_EXPIRES_AT` must be a strict RFC 3339 UTC instant that is in the future and at most **2 hours** ahead (the code-enforced horizon). The intended window is about 1 hour. No header is read before this check (tested).
+5. The `x-sovereignty-diagnostic-token` header must match `SOVEREIGNTY_PREVIEW_RUNTIME_DIAGNOSTIC_TOKEN`. Both must be 43–128 base64url characters, compared in constant time over SHA-256 digests. The content type is not read after a token failure (tested).
+6. The `Content-Type` must be `application/json`.
+
+On any failure the handler returns the generic 404. It never accesses `request.body`, never calls `request.text()`, never reads JSON and never loads AWS clients. Tests use a body getter that throws to prove this.
+
+**Phase 2: bounded body**, only after phase 1 passes:
+
+- `readBoundedBytes(request.body)` reads the web stream chunk by chunk into a fixed 256-byte buffer.
+- As soon as a chunk would push the total past **256 raw bytes**, it calls `reader.cancel()` and refuses, so the rest is never pulled or buffered. The limit is counted in bytes (`byteLength`), not UTF-16 code units.
+- Reader errors, a missing body and non-byte chunks refuse.
+- `evaluateBody` decodes with a fatal UTF-8 decoder through the strict JSON parser. Invalid UTF-8, a BOM, duplicate keys and trailing data are refused. The body must contain exactly one key, `nonce`, holding 16–64 base64url characters.
+- Every failure is the same generic 404. `request.text()` is not used anywhere.
+
+The AWS client module is imported dynamically only after both phases pass.
 
 **Response:**
 
@@ -57,7 +71,7 @@ The fixed reason categories are `ok`, `access_denied`, `allowed`, `not_found`, `
 | `SOVEREIGNTY_PREVIEW_RUNTIME_DIAGNOSTIC_EXPIRES_AT` | plain | absolute expiry, about 1 hour after deployment (at most 2 hours) |
 | `SOVEREIGNTY_PREVIEW_KMS_KEY_ARN` | **secret** | the preview key ARN (a private account identifier, so it stays out of source, output and evidence) |
 | `BEDROCK_MODEL_ID`, `BEDROCK_REGION` | integration-provided | must equal exactly `eu.amazon.nova-2-lite-v1:0` and `eu-west-1` |
-| `AMPLIFY_ENVIRONMENT_NAME`, `AMPLIFY_BACKEND_BRANCH_ARN`, `AMPLIFY_DATABASE_*` | platform-provided | environment check; db-js relay connection |
+| `AMPLIFY_BACKEND_BRANCH_ARN`, `AMPLIFY_DATABASE_HOST`, `AMPLIFY_DATABASE_PORT`, `AMPLIFY_DATABASE_NAME` | platform-provided (documented) | the environment boundary (exact preview branch ARN); the db-js relay connection |
 
 **Nothing is set in production.**
 
@@ -76,8 +90,17 @@ The fixed reason categories are `ok`, `access_denied`, `allowed`, `not_found`, `
 - **New packages compared with `main`:** 20. They are the four clients, three Bedrock event-stream helpers, and `pg` with its small sub-packages.
 - **Install:** `--ignore-scripts`; the only package with an install script is still `esbuild`.
 - **No new package for the unrelated-service checks:** the signer, credential chain and hash were already installed.
-- **Audit:** there are no new advisories. `npm audit` still reports one distinct advisory, the documented Better Auth GHSA-q747-mqgr-4gh7. It now lists **three** high entries instead of two, because `db-js` depends on the same `@aws-amplifygen3/auth-js@1.0.0`. There are no critical findings.
+- **Audit:** see "Temporary audit exception" below.
 - **Imports:** AWS packages are imported only by `aws-clients.mjs`, which the route loads dynamically after the gate. Guards check that no client component or other file imports them.
+
+### Temporary audit exception (this branch only)
+
+- **What `npm audit` reports:** this temporary, do-not-merge branch reports **three high dependency paths**: `better-auth`, `@aws-amplifygen3/auth-js` and `@aws-amplifygen3/db-js`.
+- **All three map to the same advisory:** the documented Better Auth phone-number advisory, **GHSA-q747-mqgr-4gh7**. `db-js` adds only the third dependency path, through its dependency on the same `@aws-amplifygen3/auth-js@1.0.0`.
+- **No affected feature is enabled:** there is no phone, SMS, OTP or phone-number feature, in `amplify.jsonc` or anywhere in the application. The main-branch guards (`tests/dependency-risk.test.mjs`) and a branch guard over the diagnostic source and dependency names check this.
+- **No new advisory:** there is no new distinct advisory and no critical advisory.
+- **Expiry:** this temporary exception **expires when PR #18 is closed**.
+- **`main` stays unchanged:** it remains at two entries, and the main-branch risk acceptance (`docs/security/dependency-risk-acceptance.md`) is unchanged. None of these temporary dependencies may enter `main` through this PR.
 
 ## Test matrix
 
@@ -118,6 +141,21 @@ It carries no nonce, identifier, raw error, prompt or output. The later executio
 
 **Cache and platform:** the deployment must succeed, normal pages must load, and runtime logs must show no platform `AccessDenied`. Cache revalidation is exercised only if a page triggers it.
 
+## Product Owner decision: global and non-EU denial tests
+
+- **What is approved:** the future authorized run may include `bedrock_global_profile` (`global.amazon.nova-2-lite-v1:0`) and `bedrock_non_eu_profile` (`us.amazon.nova-2-lite-v1:0` at the **`us-east-1`** endpoint).
+- **Inputs:** fixed, synthetic and non-sensitive (`Return exactly OK.`). No customer prompt or customer data is used.
+- **Expected outcome:** IAM is expected to deny both before inference. The request itself still reaches a global or US AWS endpoint.
+- **If either is unexpectedly allowed:**
+  1. stop the matrix;
+  2. discard the output without logging it (the wrappers keep only completion and token counts, and nothing is logged per call);
+  3. start cleanup and rollback.
+- **Request count:** no second request is made. Each call has one attempt (`maxAttempts: 1`), and the operator does not call the route again.
+  - The matrix runs its calls concurrently within one diagnostic request, so "stop the matrix" means stopping the run. The calls already in flight in that request complete or time out, and no further diagnostic request follows.
+- **Scope:** this approval applies only to the later, explicitly authorized Task 6.3 diagnostic. It is **not** permission for normal non-EU inference.
+
+Neither test was executed during preparation.
+
 ## Later authorized execution order (no step touches production)
 
 1. Privately record preview's current `EnvironmentRoleArn` and `SCOPED` mode (`aws amplifygen3 env get -e preview --output json`) for rollback.
@@ -131,7 +169,7 @@ It carries no nonce, identifier, raw error, prompt or output. The later executio
 5. Switch preview to full mode: `aws amplifygen3 env edit --env preview --role-permissions-mode full`.
 6. Set the preview-only variables with `aws amplifygen3 var set <name> [<value>] [--secret] -e preview`. The token and the KMS ARN are set as secrets; the expiry is about 1 hour after the planned deploy.
 7. Deploy the reviewed diagnostic commit from a clean checkout of this branch: `aws amplifygen3 deploy -e preview`. **Record the deployment ID.**
-8. Call the route once with the token (from a private file) and a fresh nonce. Record only the sanitized JSON.
+8. Call the route once with the token (from a private file) and a fresh nonce. Record only the sanitized JSON. If `bedrock_global_profile` or `bedrock_non_eu_profile` is anything but `denied`, do not call the route again, and go straight to steps 10–14 and the rollback below.
 9. Inspect read-only:
    - `deployment get --output json`: `SessionPolicy` is the allow-all full-mode document;
    - the role policy and key policy hashes are unchanged;
@@ -191,18 +229,29 @@ The cost is negligible but not zero.
 
 ## Local tests and guards
 
-- **`tests/runtime-policy-diagnostic.test.mjs` (15 tests, all mocked):**
-  - gate: pass; disabled, missing or wrong environment and branch; missing or wrong token; expired, malformed or far-future expiry checked before the token; non-POST; strict nonce body with extra keys, duplicate keys, oversize body and wrong content type;
+- **`tests/runtime-policy-gate.test.mjs` (13 tests).** It uses a synthetic `ReadableStream` that counts pulls and cancellation, and a request whose `body` getter counts or throws. It covers:
+  - the pre-body gate: method, enablement, the exact branch boundary (11 rejected shapes, including production), expiry before any header read, token before content type, content type;
+  - bodies: exactly 256 bytes accepted; byte 257 cancels and refuses, including byte-by-byte delivery (refused on pull 257);
+  - an endless lazy stream cancelled after at most 5 pulls (320 bytes) without buffering;
+  - the limit counted in UTF-8 bytes (128 × `é` accepted, 130 × `é` refused, and a JSON body under 256 code units but over 256 bytes refused end to end);
+  - invalid UTF-8, BOM, duplicate keys, trailing data and extra keys refused;
+  - reader errors, missing bodies and non-byte chunks refused;
+  - disabled, expired, far-future, wrong or missing token, wrong content type, production branch and `GET`: none touches `request.body` (a throwing getter stays untouched) or loads clients;
+  - a valid request reads the body, then loads clients, then logs once;
+  - body failures and a getter that throws after the gate become the generic 404 without loading clients.
+- **`tests/runtime-policy-diagnostic.test.mjs` (9 tests, all mocked):**
   - matrix: fixed results under the reviewed policy; exact KMS, Bedrock, signed-query and database requests;
   - classification: `unexpected` vs `denied` vs `not_found` vs `unsupported`; timeout, invalid-response and misconfiguration categories; a db-js `AccessDeniedException` becomes a sanitized category;
   - output: no identifier, raw error, prompt or output in the results or the log event; the log event has fixed counts and no nonce;
   - wrappers: the database connection is closed after success, a query failure and a connect failure; the KMS, Converse and signed-query wrappers send exactly the fixed requests and keep no model output; the unrelated calls are read-only `GET`s.
-- **`tests/runtime-policy-guards.test.mjs` (10 guards).** They fail if:
+- **`tests/runtime-policy-guards.test.mjs` (13 guards).** They fail if:
   - the route appears in app pages or navigation;
   - diagnostic modules are imported elsewhere;
   - a client component or other file imports AWS packages;
   - credentials, account IDs, account ARNs or production variables are committed;
-  - request input reaches the matrix;
+  - request input reaches the matrix, the request is read in any way other than the bounded reader (`text()`, `json()`, `arrayBuffer()` and similar), or the body is read before the pre-body gate or clients load before the body gate;
+  - the undocumented Amplify environment-name variable appears in diagnostic source, tests or this plan;
+  - a phone, SMS or OTP flow or dependency appears, the temporary dependency set changes, or the audit exception is undocumented;
   - a raw error, request ID or model output is read, or anything other than the one event is logged;
   - any AWS command other than `Sign`, `Converse` and `ConverseStream`, or any destructive action, appears;
   - role, mode or integration commands appear in code;
@@ -228,8 +277,8 @@ npm view (public registry metadata)
 - **Q1.** `Sign` on a nonexistent key may return `NotFoundException` before authorization. The result would then be `unexpected/not_found`, and `DenyKmsSignOtherKeys` stays static evidence.
 - **Q2.** `ECDSA_SHA_384` on a P-256 key may be refused by KMS validation (`unsupported`) before the condition is evaluated. If so, the algorithm condition stays static evidence.
 - **Q3.** `amazon.nova-2-lite-v1:0` in `eu-west-1` supports only `INFERENCE_PROFILE`, so a direct call may return `ValidationException` (`unsupported`) rather than `AccessDenied`.
-- **Q4. Data location.** The non-EU test sends the fixed, non-sensitive prompt to the **`us-east-1`** Bedrock endpoint, where IAM is expected to deny it before inference. The request still leaves the EU. The global-profile test could also route globally if it were unexpectedly allowed. Approve these two tests explicitly, or drop them before deployment.
+- **Q4. Data location — resolved by Product Owner decision, pending live execution.** See "Product Owner decision: global and non-EU denial tests".
 - **Q5. Secret entry.** `var set --secret` reads the value from a hidden prompt. The execution needs a non-echoing way to supply the token and the KMS ARN without putting them in shell history or logs.
 - **Q6. Bedrock integration in full mode.** Confirm that `integration connect bedrock --arn` works with `--env preview` and sets `BEDROCK_MODEL_ID`/`BEDROCK_REGION`, and that the full-mode `SessionPolicy` is allow-all, so the custom role is the only enforcement.
 - **Q7. Log group in full mode.** Confirm runtime logs still go to `/aws/amplifygen3/sovereignty-receipt/preview/runtime-logs.local`, the group the role policy names.
-- **Q8. Audit entry count.** On this branch, `npm audit` lists three high entries for one advisory. This branch is never merged, so `main` keeps two.
+- **Q8. Audit entry count — resolved for this temporary branch only.** See "Temporary audit exception". `main` keeps two entries.

@@ -101,20 +101,38 @@ test("no credential, account ID, ARN with an account, or production variable is 
 
 test("request input cannot select an action, resource, Region or model", () => {
   const route = read(ROUTE);
-  assert.match(route, /runMatrix\(awsClients, process\.env\)/);
-  assert.ok(!/request\.json\(|formData\(|searchParams|nextUrl/.test(route));
+  const handler = read(`${DIAG_DIR}handler.mjs`);
+  assert.match(
+    route,
+    /handleDiagnosticRequest\(request, \{\s*env: process\.env,/,
+  );
+  assert.match(handler, /runMatrix\(clients, deps\.env\)/);
+  for (const [name, text] of [
+    ["route", route],
+    ["handler", handler],
+  ]) {
+    // No full-body read and no other request input than the bounded nonce.
+    assert.ok(
+      !/\.(text|json|formData|arrayBuffer|blob|bytes)\(\)|searchParams|nextUrl/.test(
+        text,
+      ),
+      `${name} reads the request another way`,
+    );
+  }
   // After removing comments and the allowed uses, no other use of the gate
-  // result remains (catches gate.x, (gate as any).x, spreads, passing it on).
-  const routeCode = route
+  // results remains (catches body.x, (body as any).x, spreads, passing it on).
+  const handlerCode = handler
     .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/runtime-policy\/gate\.mjs/g, "")
-    .replace(/\bevaluateGate\b/g, "")
-    .replace(/\bconst gate = /g, "")
-    .replace(/!gate\.ok\b/g, "")
-    .replace(/\bgate\.nonce\b/g, "");
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\bconst pre = /g, "")
+    .replace(/!pre\.ok\b/g, "")
+    .replace(/\bconst body = /g, "")
+    .replace(/!body\.ok\b/g, "")
+    .replace(/\bbody\.nonce\b/g, "")
+    .replace(/\brequest\.body\b/g, "");
   assert.ok(
-    !/\bgate\b/.test(routeCode),
-    "only gate.ok and gate.nonce are used",
+    !/\b(pre|body)\b/.test(handlerCode),
+    "only pre.ok, body.ok and body.nonce are used",
   );
   const matrix = read(`${DIAG_DIR}matrix.mjs`);
   assert.ok(
@@ -129,6 +147,73 @@ test("request input cannot select an action, resource, Region or model", () => {
     matrix,
     /export async function runMatrix\(clients, env, options = \{\}\)/,
   );
+});
+
+test("the body is read only through the bounded reader, after the pre-body gate", () => {
+  const handler = read(`${DIAG_DIR}handler.mjs`)
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  const preAt = handler.indexOf("evaluatePreBodyGate({");
+  const bodyAt = handler.indexOf("request.body");
+  const loadAt = handler.indexOf("deps.loadClients()");
+  assert.ok(
+    preAt > 0 && bodyAt > preAt && loadAt > bodyAt,
+    "pre-body gate, then body, then clients",
+  );
+  assert.equal((handler.match(/request\.body/g) || []).length, 1);
+  assert.match(handler, /readBoundedBytes\(request\.body\)/);
+  const gate = read(`${DIAG_DIR}gate.mjs`);
+  assert.match(gate, /await reader\.cancel\(\)/);
+  assert.match(gate, /value\.byteLength > maxBytes/);
+  assert.ok(
+    !/request\.body|\.text\(\)/.test(
+      gate.split("export async function readBoundedBytes")[0],
+    ),
+    "the pre-body gate never touches the body",
+  );
+});
+
+test("the undocumented environment-name variable is not relied on", () => {
+  for (const file of [
+    ...DIAG_SOURCE,
+    "tests/runtime-policy-diagnostic.test.mjs",
+    "tests/runtime-policy-gate.test.mjs",
+    "docs/evidence/security/preview-runtime-policy-test-plan.md",
+  ]) {
+    assert.ok(!read(file).includes("AMPLIFY_ENVIRONMENT_NAME"), file);
+  }
+});
+
+test("temporary branch: no phone, SMS or OTP flow and the audit exception is documented", () => {
+  const PHONE = /phone|sms|otp|msisdn|mobile[-_ ]?number/i;
+  for (const file of DIAG_SOURCE) {
+    assert.ok(!PHONE.test(read(file)), file);
+  }
+  const pkg = JSON.parse(read("package.json"));
+  for (const name of Object.keys({
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+  })) {
+    assert.ok(!/phone|sms|otp|twilio|sns/i.test(name), name);
+  }
+  // The temporary dependencies are exactly the reviewed set, exactly pinned.
+  const temporary = {
+    "@aws-amplifygen3/db-js": "1.0.0",
+    "@aws-crypto/sha256-js": "5.2.0",
+    "@aws-sdk/client-bedrock-runtime": "3.1199.0",
+    "@aws-sdk/client-kms": "3.1199.0",
+    "@aws-sdk/credential-providers": "3.1199.0",
+    "@smithy/signature-v4": "5.8.0",
+    pg: "8.23.1",
+  };
+  for (const [name, version] of Object.entries(temporary))
+    assert.equal(pkg.dependencies[name], version, name);
+  const plan = read(
+    "docs/evidence/security/preview-runtime-policy-test-plan.md",
+  );
+  assert.match(plan, /Temporary audit exception/);
+  assert.match(plan, /GHSA-q747-mqgr-4gh7/);
+  assert.match(plan, /expires when PR #18 is closed/);
 });
 
 test("no raw SDK error, request ID, prompt or model output is read, returned or logged", () => {
@@ -150,7 +235,14 @@ test("no raw SDK error, request ID, prompt or model output is read, returned or 
   );
   const route = read(ROUTE);
   assert.equal((route.match(/console\./g) || []).length, 1);
-  assert.match(route, /console\.info\(logEvent\(results\)\)/);
+  assert.match(route, /log: \(line: string\) => console\.info\(line\)/);
+  const handler = read(`${DIAG_DIR}handler.mjs`);
+  assert.match(handler, /deps\.log\(logEvent\(results\)\)/);
+  assert.equal(
+    (handler.match(/deps\.log\(/g) || []).length,
+    1,
+    "one log event",
+  );
 });
 
 test("only the reviewed non-destructive AWS operations exist", () => {
