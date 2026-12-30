@@ -297,9 +297,11 @@ Task 5.3 is marked complete only after these steps, which need separate authoriz
 4. Commit **only public material**: the canonical test payload, the DER signature, the SPKI and its fingerprint.
 5. Run the same Node and browser verification tests on them.
 6. Add negative variants (tampered payload, wrong key, malformed DER, the high-S/low-S counterpart).
-7. Then mark Task 5.3 complete.
+7. Then mark Task 5.3 and Task 6.2 complete together.
 
 No key was created now.
+
+**Dependency note.** PR #14 completes the Task 5.3 local implementation gate only. Task 6.2 creates the preview KMS key and completes the live-vector gate using the steps above, after which Tasks 5.3 and 6.2 are marked complete together. Task 6.2 therefore depends on this local gate, not on the Task 5.3 checkbox; this intentionally breaks the apparent cycle in which Task 5.3 needs KMS vectors and Task 6.2 needed a completed Task 5.3. No KMS action occurs in PR #14.
 
 ## Open questions
 
