@@ -242,11 +242,18 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Privacy:** the HMAC key and tokens are absent from the repository, bundles and logs, and no raw IP is logged or stored.
   - **Limitations:** live IPv6 and day rollover are untested (documented). The HMAC key stays in preview only, scope `ALL`.
 
-- [ ] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
+- [x] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
   - **Depends on:** 7.2.
   - Hold prompt/answer only in local request memory; capture provider request ID and token counts; disable caching and model-body logging.
   - Use one allowlisted structured logger and map raw SDK errors before logging/responding.
   - **Validate:** Success returns an internal result to the receipt stage; provider errors contain no prompt/answer or raw provider body in client/runtime logs.
+  - **Evidence:** `docs/evidence/inference/bedrock-adapter-local.md` (2026-12-30). Complete for implementation, with local mocked tests only.
+    - **Adapter:** the non-streaming `ConverseCommand` adapter uses the exact EU profile in `eu-west-1`, with `maxAttempts` 1, a 45 s abort, no retry or fallback, and strict input and response validation. It returns the internal result `{answer, providerRequestId, inputTokens, outputTokens, stopReason}`.
+    - **Errors:** fixed categories from the error name only. The public result is always `503 INFERENCE_FAILED`.
+    - **Logging:** one allowlisted structured logger, plus application request IDs (UUID v4).
+    - **Composition:** once per server instance (`serverPreInvocationDeps`).
+    - **Receipt-or-nothing:** there is no `/api/infer` and no unsigned answer.
+    - **Still for Task 7.4:** live invocation, retention, CloudTrail and latency.
 
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.

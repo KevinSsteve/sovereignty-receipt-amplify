@@ -32,7 +32,7 @@ The preview evidence, including the verification-link and natural-expiry limits,
 
 Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
-Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet (no `/api/infer` route). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
+Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet (no `/api/infer` route). The Task 7.3 Bedrock adapter (non-streaming, exact EU profile, one attempt, sanitized errors) and the allowlisted structured logger exist as server code only. They have never invoked Bedrock, and no answer is exposed until signed receipts exist (Task 8). See [`docs/evidence/inference/bedrock-adapter-local.md`](docs/evidence/inference/bedrock-adapter-local.md). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
 
 - **How it works:** the server code normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes, and calls `private.admit_request` through `db-js`. The raw IP is never stored.
 - **What the live tests showed:** 5 per guest hour under concurrency, authenticated requests counted against the daily cap only, a daily cap of 100 under mixed concurrency, and atomic rollback.

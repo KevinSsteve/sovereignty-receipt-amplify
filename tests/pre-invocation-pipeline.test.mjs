@@ -172,7 +172,10 @@ function makeDeps({
         if (inference === "throws") {
           throw new Error(ERROR_CANARY);
         }
-        return Object.freeze({ kind: "mock-inference" });
+        return Object.freeze({
+          ok: true,
+          value: Object.freeze({ kind: "mock-inference" }),
+        });
       },
     },
   };
