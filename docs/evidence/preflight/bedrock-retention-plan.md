@@ -22,7 +22,7 @@ This means the account has no explicit Bedrock Runtime retention decision in `eu
 
 ### Project-level retention
 
-The installed AWS CLI is `2.38.0`. Its Bedrock command model does not include `list-projects`, although current AWS CLI documentation describes that read-only operation in newer CLI releases. The attempted command failed locally with `invalid choice` before a service response. No project identifier, project name, ARN, account ID, or project configuration was retrieved.
+The installed AWS CLI is `2.38.0`. Its Bedrock command model does not include `list-projects`, although current AWS CLI documentation describes that read-only operation in newer CLI releases. The attempted command failed locally with `invalid choice` before a service response. No project identifier, project name, ARN, account ID, or project configuration was retrieved. *(2026-12-30: the Task 7.4 G1 project read must use the isolated official CLI 2.44.10, never this 2.38.0 installation.)*
 
 No project is selected for the MVP yet because no application or preview resource exists. After preview exists, evidence must identify whether the Bedrock call uses the default project or a named project and then read that project's `dataRetention.mode` through the current supported SDK/CLI. No dependency upgrade is permitted in this preflight.
 
@@ -30,7 +30,7 @@ No project is selected for the MVP yet because no application or preview resourc
 
 AWS documents that each model exposes `data_retention.allowed_modes` through the Bedrock Mantle model interface. AWS also states that the Bedrock control plane does not expose this per-model signal. This preflight did not use a Mantle API key, expose credentials, or call that endpoint.
 
-The selected Nova 2 Lite model card and active inference profile do not establish `allowed_modes`. Therefore U-2 remains open.
+The selected Nova 2 Lite model card and active inference profile do not establish `allowed_modes`. *(2026-12-30: no such signal exists for Nova 2 Lite on `bedrock-runtime`, so this is not what keeps U-2 open; see "Task and assumption status" below.)*
 
 ### Model invocation logging
 
@@ -86,8 +86,9 @@ The receipt remains a signed application declaration, not hardware attestation o
 ## Task and assumption status
 
 - **Task 1.2:** complete as an evidence-planning task. Current account configuration, unavailable project/model signals, and post-preview evidence are documented.
-- **U-2:** open. Nova 2 Lite `allowed_modes` and effective preview project mode are not established.
-- **U-3:** open. Authoritative retention behavior across all geographic profile destinations is not established.
+- **U-2:** open (status updated 2026-12-30). What is missing is the G1 proof of effective `none` (default project `default` / `active` / `inherit` and account mode exactly `none` in `eu-west-1`) and the future successful invocation under that mode (G5). The cumulative evidence is defined in design section 8.4.
+- **U-3:** open. It closes only when Task 7.4 gate G0 passes on substance: authoritative evidence that effective `none` governs all processing in all six profile Regions (the source Region included), with no retention beyond the documented CSAM exception.
+- **Current plan:** `docs/evidence/inference/task-7-4-live-validation-plan.md`.
 
 ## AWS commands executed
 

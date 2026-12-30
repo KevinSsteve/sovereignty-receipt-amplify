@@ -139,5 +139,5 @@ Batch 1 also removed the expired H+1 guest row. At 91 there was one row in total
 | AT-5 | **Passed** (preview) |
 | Task 7.2 | **Complete** |
 | Relay timeout question | **Resolved**: `statement_timeout` is enforced |
-| Task 7.3, Task 7.4 | Not started |
+| Task 7.3, Task 7.4 | Not started *(historical: state at the date of this test, 2026-12-30)*. Current state: Task 7.3 complete, see `docs/evidence/inference/bedrock-adapter-local.md`; Task 7.4 open, see `docs/evidence/inference/task-7-4-live-validation-plan.md` |
 | Production | Unchanged |
