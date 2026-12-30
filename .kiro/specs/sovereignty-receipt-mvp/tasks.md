@@ -175,7 +175,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     8. Commit only public material (canonical test payload, DER signature, SPKI, fingerprint, manifest).
     9. Mark Task 5.3 and Task 6.2 complete together, and only if all vector checks pass.
   - **Validate:** Private key is not exportable or present; runtime identity has `kms:Sign` only on the preview key; the real KMS vector gate above passes.
-  - **Plan evidence (task not executed, still incomplete):** `docs/evidence/security/preview-kms-key-policy-plan.md`. The role and key creation sequence, the bootstrap and final key-policy templates (`infra/iam/kms-key-policy-*.template.json`, hashes `954f9e82…1311` and `6a72123d…0336`), the vector procedure, the bootstrap-to-final transition and the failure plan are reviewed. Nothing was created; execution needs explicit approval.
+  - **Plan evidence (task not executed, still incomplete):** `docs/evidence/security/preview-kms-key-policy-plan.md`. The role and key creation sequence, the bootstrap and final key-policy templates (`infra/iam/kms-key-policy-*.template.json`, hashes `45b1e604…a80d` and `15946394…72fa`, including the root-only recovery path), the vector procedure, the bootstrap-to-final transition and the failure plan are reviewed. Nothing was created. Execution needs explicit approval and the Product Owner's confirmation that root recovery access with MFA exists.
 
 - [ ] **6.3 Connect the exact Bedrock integration and test the preview runtime policy.**
   - **Depends on:** 1.2, 6.1, 6.2.

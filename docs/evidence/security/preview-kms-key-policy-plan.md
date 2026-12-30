@@ -18,7 +18,7 @@
 | `infra/iam/kms-key-policy-final.template.json` | Key policy after the vector: the bootstrap policy without `TemporaryVectorSigner` |
 | `lib/security/kms-key-policy.mjs` | Principal parameter contract, rendering, published hash, checks, transition check |
 | `lib/security/policy-normalizer.mjs` | Gains the `resource` kind (every statement has a principal and a resource) |
-| `tests/kms-key-policy.test.mjs` | 16 tests |
+| `tests/kms-key-policy.test.mjs` | 21 tests |
 | `tests/vectors/kms/preview-kms-vector-payload.template.json` | The fixed, non-production vector payload (its `key_id` is filled from the real SPKI fingerprint in Task 6.2) |
 
 ## Role and key dependency
@@ -73,9 +73,48 @@ Until Task 6.3 the role is inert: only `amplifygen3.amazonaws.com` can assume it
 - On this key, the key policy, not IAM, decides KMS access.
 - The simulator does not evaluate organization SCPs (open question Q4).
 
-**No account-root delegation.** The key policy names principals exactly and has no `arn:aws:iam::<account>:root` statement. IAM policies therefore cannot grant access to this key: the operator role's `PowerUserAccess` gives it no `Sign` once the temporary statement is removed.
+**No general account delegation.** The key policy names principals exactly. Its only account-root statements are the root-only recovery statements below, and they are not account delegation. IAM policies therefore cannot grant access to this key: the operator role's `PowerUserAccess` gives it no `Sign` once the temporary statement is removed.
 
-**Lockout trade-off.** If the named key-administrator role is deleted, nobody can change the key policy, and the key cannot be managed or scheduled for deletion without AWS Support. Before key creation, the execution step must confirm this role will exist for the whole hackathon period (Q1).
+## Root recovery path (Product Owner decision, resolves Q1)
+
+**Why the sandbox operator role alone is not durable enough.** The only operator role is assumed by an AWS service (the sandbox platform), not by a person. If it were deleted or its trust changed, a key policy that names only that role would leave the key without any administrator. Recovery would then need AWS Support. A second, human-controlled recovery path is required.
+
+**Mechanism.** Two statements, identical in the bootstrap and final policies:
+
+| Sid | Principal | Actions | Condition |
+|---|---|---|---|
+| `RootRecoveryAdministration` | `arn:aws:iam::<account>:root` | `DescribeKey`, `GetKeyPolicy`, `ListGrants`, `ListResourceTags`, `EnableKey`, `DisableKey`, `TagResource`, `UntagResource`, `CancelKeyDeletion` | `ArnEquals aws:PrincipalArn = arn:aws:iam::<account>:root` |
+| `RootRecoveryPolicyUpdate` | `arn:aws:iam::<account>:root` | `PutKeyPolicy` | `ArnEquals aws:PrincipalArn = arn:aws:iam::<account>:root` and `BoolIfExists kms:BypassPolicyLockoutSafetyCheck = false` |
+
+- The root ARN is **derived** by the renderer from the validated 12-digit `account` parameter (`accountRootArn`). It is not a caller-controlled parameter, and no real account ID is committed.
+- **Root may not:**
+  - use the key: no `Sign`, `Verify`, `GetPublicKey`, `Decrypt`, `Encrypt` or data-key actions;
+  - create or manage grants, or manage aliases;
+  - call `ScheduleKeyDeletion`, replicate the key, change its primary Region, or import key material;
+  - use `kms:*` or the lockout bypass.
+
+**Why ordinary account roles cannot use it** (official documentation, checked 2026-12-30):
+
+- In a key policy, the account principal `arn:aws:iam::<account>:root` "gives the AWS account permission to use IAM policies to delegate the permissions specified in the key policy" ([KMS key policy elements](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-overview.html)). Without a condition, this statement would let any IAM role whose IAM policy allows `kms:PutKeyPolicy` take over the key.
+- `aws:PrincipalArn` "is included in the request context for all signed requests":
+  - for an IAM role (including its sessions), it is the role ARN, "not the ARN of the user that assumed the role";
+  - for the AWS account root user, it is `arn:aws:iam::<account>:root`.
+- The IAM reference states that specifying the root ARN as the `aws:PrincipalArn` value "limits permissions only for the root user of the AWS account", which "is different from specifying the root user ARN in the principal element of a resource-based policy, which delegates authority to the AWS account" ([AWS global condition context keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-principalarn)).
+- The key's data type is ARN, and AWS recommends ARN operators, so `ArnEquals` is used.
+- KMS "supports all global condition keys" in key policies and gives `aws:PrincipalArn` as its example ([KMS global condition keys](https://docs.aws.amazon.com/kms/latest/developerguide/conditions-aws.html)).
+- A request from the operator role, the preview execution role or any other IAM role therefore carries its own role ARN. It fails the exact condition and gets nothing from these statements. Only requests signed with the root user's own credentials match.
+- IAM Access Analyzer `ValidatePolicy` accepts the structure with 0 findings (below).
+
+**Checks** (`checkKmsKeyPolicy`): a `:root` principal is accepted only in a statement whose Sid is one of the two reviewed root-recovery Sids, whose principal is exactly the derived root ARN, and whose condition is exactly the one above. Everything else is `ACCOUNT_ROOT_DELEGATION` or `ROOT_CONDITION_MISMATCH`:
+
+- no condition, another or wildcard `aws:PrincipalArn`, `ArnLike`, `IfExists`, a removed lockout refusal;
+- another account's root, an extra root statement under another Sid, a general account-delegation statement.
+
+Root key use is `ROOT_HAS_KEY_USE`. Root grants, aliases, deletion scheduling and `kms:*` are `ROOT_PROHIBITED_ACTION`. A missing root statement is `ROOT_RECOVERY_MISSING`. A bare 12-digit account principal is always rejected.
+
+**Emergency only.** The named key administrator stays the normal operator for inspection, the bootstrap-to-final transition and non-destructive management. Its statements and actions are unchanged. Root is used only if the named administrator is lost. Root credentials are never used for vector signing, and neither administrator path can `Sign`.
+
+**Lockout trade-off, revised.** Losing the named administrator role no longer loses the key. The root user can still inspect the key, read and replace its policy (with the lockout check enforced), disable or re-enable it, and cancel a pending deletion. Losing **both** the named role and root access would still require AWS Support.
 
 ## Key-policy statements
 
@@ -88,6 +127,8 @@ Until Task 6.3 the role is inert: only `amplifygen3.amazonaws.com` can assume it
 | `SetupPublicKeyRead` | setup reader | `GetPublicKey`, `DescribeKey` | — | yes | yes |
 | `TemporaryVectorSigner` | vector signer | `Sign` | `kms:SigningAlgorithm=ECDSA_SHA_256`, `kms:MessageType=RAW`, `kms:KeySpec=ECC_NIST_P256`, `kms:KeyUsage=SIGN_VERIFY` | **yes** | **no** |
 | `PreviewRuntimeSigner` | preview execution role | `Sign` | the same four conditions | yes | yes |
+| `RootRecoveryAdministration` | account root (derived) | the same nine actions as `KeyAdministration` | `ArnEquals aws:PrincipalArn` = root | yes | yes |
+| `RootRecoveryPolicyUpdate` | account root (derived) | `PutKeyPolicy` | `ArnEquals aws:PrincipalArn` = root, `BoolIfExists kms:BypassPolicyLockoutSafetyCheck = false` | yes | yes |
 
 **Administrator action rationale:**
 
@@ -126,12 +167,12 @@ Until Task 6.3 the role is inert: only `amplifygen3.amazonaws.com` can assume it
 
 `checkKmsTransition(bootstrap, final)` requires the final policy to be the bootstrap policy with exactly `TemporaryVectorSigner` removed and nothing added or changed.
 
-**Published hashes.** Each phase's template is rendered with category symbols (`<<KMS:KEY_ADMIN_PRINCIPAL>>` and so on) instead of ARNs, so the hash reveals no principal:
+**Published hashes.** Each phase's template is rendered with category symbols instead of ARNs, so the hash reveals no principal and no account ID. The symbols are `<<KMS:KEY_ADMIN_PRINCIPAL>>`, `<<KMS:SETUP_READER_PRINCIPAL>>`, `<<KMS:VECTOR_SIGNER_PRINCIPAL>>`, `<<KMS:PREVIEW_EXECUTION_ROLE_PRINCIPAL>>` and, for root recovery, `<<KMS:ACCOUNT_ROOT_PRINCIPAL>>`. The hashes changed when root recovery was added; the earlier `954f9e82…`/`6a72123d…` values are superseded.
 
 | Policy | Normalized SHA-256 (hex) |
 |---|---|
-| bootstrap key policy | `954f9e8231dc94b3bdb124e6e7572f4e0d32eab67f07c7a6576210af3f991311` |
-| final key policy | `6a72123d9488ace78d65d0ffe814d7c9a7028048a28abe2570f59524521e0336` |
+| bootstrap key policy | `45b1e6044a593485bd5ad03dd41bc841603d5427de575c5e1a5c5fcec0ada80d` |
+| final key policy | `15946394a1f53fa63130751211f453d9c15476bcdbade5a8f89dc6aa13c672fa` |
 | execution-role permissions (Task 6.1) | `bdb7e6ac4437101ae9a3ccacbf5e7f7a30ff9a523275840b29575fb37aca5111` |
 | execution-role trust (Task 6.1) | `52510448d7f8ac24299d2e24e191579dbd1041331eb4940a6c192a660d0b8cb4` |
 
@@ -220,11 +261,12 @@ The receipt payload contains `signing.key_id`, the SPKI fingerprint, so the publ
 | Preview runtime role `Sign` | yes | yes |
 | Setup reader `GetPublicKey`/`DescribeKey` | yes | yes |
 | Administrator | reviewed management actions only | unchanged |
+| Root recovery (`RootRecoveryAdministration`, `RootRecoveryPolicyUpdate`) | present | present, byte-identical |
 
 **Steps after the vector:**
 
 1. `put-key-policy --policy-name default --policy file://<private rendered final policy>`, without the bypass flag.
-2. `get-key-policy`: `checkKmsKeyPolicy(readBack, params, "final")` must be empty, and `checkKmsTransition(bootstrapReadBack, finalReadBack)` must report exactly `TemporaryVectorSigner` removed.
+2. `get-key-policy`: `checkKmsKeyPolicy(readBack, params, "final")` must be empty, and `checkKmsTransition(bootstrapReadBack, finalReadBack)` must report exactly `TemporaryVectorSigner` removed. No root-recovery statement may be added, removed or changed.
 3. **Denied `Sign` check:** the setup/vector identity calls `Sign` on a fixed non-sensitive message and must get `AccessDeniedException`.
    - Key-policy changes are eventually consistent, so retry with bounded backoff (at most 10 attempts, 30 seconds apart).
    - If `Sign` still succeeds after that, follow the failure plan.
@@ -245,7 +287,7 @@ The runtime role's own `Sign` cannot be called in Task 6.2, because only Amplify
 
 ## Tests
 
-`tests/kms-key-policy.test.mjs` has 16 tests. They cover:
+`tests/kms-key-policy.test.mjs` has 21 tests. They cover:
 
 - valid bootstrap and final policies, for a shared operator role and for three distinct roles;
 - stable, principal-independent and different phase hashes;
@@ -264,9 +306,16 @@ The runtime role's own `Sign` cannot be called in Task 6.2, because only Amplify
 - `Resource: "*"` accepted in key policies but still rejected in the execution role;
 - the exact administrator action set;
 - placeholders only in the templates;
-- the fixed vector payload: valid, at most 4,096 canonical bytes, non-production and content-free.
+- the fixed vector payload: valid, at most 4,096 canonical bytes, non-production and content-free;
+- **root recovery:**
+  - accepted exactly, with the root ARN derived from the account and no root parameter accepted;
+  - only the root ARN matches the root-only condition, while the operator role, runtime role, another role, an IAM user and another account's root do not (a model of the documented semantics);
+  - 21 rejected variants in both phases: no condition, another or wildcard `PrincipalArn`, `ArnLike` (wildcard and exact), `IfExists`, a removed lockout refusal, root `Sign`, `GetPublicKey`, `Decrypt`, `CreateGrant`, `ScheduleKeyDeletion`, `CreateAlias`, `kms:*`, an extra policy-update action, another account's root, an IAM user, a production principal, a wildcard principal, general account delegation, and a root statement under an unreviewed Sid;
+  - each root statement missing from either phase is rejected;
+  - root recovery is identical in both phases, and removing or changing it during the transition fails;
+  - the named administrator, setup reader and runtime signer are unchanged.
 
-**Full suite: 210 Node tests, all passing.** The existing normalizer test that used `"resource"` as an example of an invalid kind now uses `"bucket"`.
+**Full suite: 215 Node tests, all passing.** The existing normalizer test that used `"resource"` as an example of an invalid kind now uses `"bucket"`.
 
 ### Mutation checks
 
@@ -282,13 +331,20 @@ Each mutation was applied to `infra/iam/kms-key-policy-final.template.json`, the
 | setup identity given `Sign` | 7 |
 | runtime role given `GetPublicKey` | 5 |
 | runtime role replaced with a production role | 7 |
+| root `aws:PrincipalArn` condition removed | 9 |
+| root `aws:PrincipalArn` replaced with `arn:aws:iam::*:root` | 9 |
+| root given `Sign` | 10 |
+| root given `ScheduleKeyDeletion` | 9 |
+| account-wide delegation statement added | 8 |
+| root recovery removed from the final policy | 10 |
+| one root action removed in the final policy only | 7 |
 
 ## Read-only AWS validation
 
-- **Rendering:** the bootstrap and final policies were rendered privately, outside the repository. The privately resolved operator role filled the three operator categories, and the planned `sovereignty-receipt-preview-execution` ARN filled the runtime category (the role does not exist yet).
+- **Rendering:** the bootstrap and final policies were rendered privately, outside the repository, with the real account. The privately resolved operator role filled the three operator categories, the planned `sovereignty-receipt-preview-execution` ARN filled the runtime category (the role does not exist yet), and the derived account-root ARN filled root recovery.
 - **Model checks:** both renderings have an empty violation list, and the transition removes exactly `TemporaryVectorSigner`.
-- **Access Analyzer `ValidatePolicy`** (`RESOURCE_POLICY`): **0 findings** for both policies. Its service-specific resource-type option does not list `AWS::KMS::Key`, so this is the generic resource-policy validation. KMS's own validation, including the principal-existence and lockout checks, happens at `CreateKey` and `PutKeyPolicy` in Task 6.2.
-- **Sizes:** bootstrap 2,121 bytes (1,450 minified), final 1,657 bytes (1,135 minified), both well under KMS's 32,768-byte limit.
+- **Access Analyzer `ValidatePolicy`** (`RESOURCE_POLICY`): **0 findings** for both policies, including the root-recovery statements. There is no error, security warning, warning or suggestion. Its service-specific resource-type option does not list `AWS::KMS::Key`, so this is the generic resource-policy validation. KMS's own validation, including the principal-existence and lockout checks, happens at `CreateKey` and `PutKeyPolicy` in Task 6.2.
+- **Sizes:** bootstrap 3,141 bytes (2,125 minified), final 2,677 bytes (1,810 minified), both well under KMS's 32,768-byte limit.
 
 ## AWS commands executed
 
@@ -310,15 +366,23 @@ aws iam get-role --role-name sovereignty-receipt-preview-execution   (confirms i
 
 ## Open questions
 
-- **Q1. Durable key administrator.** The only operator role is assumed by an AWS service, the sandbox platform, not by a human identity. If it is deleted, the key loses its administrator; without root delegation, recovery needs AWS Support. Before Task 6.2 runs, approve one of these:
-  - accept this role;
-  - name another durable IAM role, which must already exist;
-  - separately approve an account-root delegation statement limited to administration.
+- **Q1. Durable key administrator — resolved.** The Product Owner chose the root-only recovery path above. The sandbox operator role stays the named administrator for normal work.
+- **Q7. Organization-managed root sessions.** In an AWS Organizations member account, a management-account `AssumeRoot` session acts as this account's root user. The documentation lists `aws:AssumedRoot` as a separate session key, but it does not say whether the session's `aws:PrincipalArn` is the root ARN. If it is, such a session can also use the recovery path. That is consistent with "root-equivalent recovery", but it is noted rather than assumed.
 - **Q2. Lockout condition.** `KeyPolicyUpdateWithLockoutSafetyCheck` uses `BoolIfExists kms:BypassPolicyLockoutSafetyCheck = false`. A normal `CreateKey` sets no bypass flag, so the safety check should see `PutKeyPolicy` as allowed. If `CreateKey` refuses the policy, stop under the failure plan and review; do not bypass.
 - **Q3. Access Analyzer coverage.** There is no KMS-specific resource type for `ValidatePolicy`. KMS validates principal existence and lockout at creation.
 - **Q4. Organization rules.** The account is in an AWS Organization with all features enabled. The IAM simulator does not evaluate SCPs, and SCPs were not listed. An SCP could still refuse `kms:CreateKey`, `iam:CreateRole` or `iam:PutRolePolicy`, or require a permissions boundary. Task 6.2 must stop if it does.
 - **Q5. Deletion path.** `ScheduleKeyDeletion` is deliberately absent. Deleting the preview key later needs an approved policy change first, then a 7–30-day waiting period. The key costs about $1/month until it is pending deletion.
 - **Q6. Separate vector identity.** One operator role signs the vector. A dedicated vector-signer role would make removing `Sign` independent of the administrator role, but would add an identity that has to exist before key creation. That is not needed while the statements stay separate.
+
+## Execution gate
+
+**No key may be created** until the Product Owner explicitly confirms, outside this repository and without recording any credential detail, that:
+
+1. root account recovery access exists for this account;
+2. root MFA is enabled;
+3. root credentials are stored securely.
+
+This confirmation is in addition to the explicit approval of Task 6.2 itself and the answers to Q2 and Q4.
 
 ## Task status
 

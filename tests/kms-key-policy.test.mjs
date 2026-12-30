@@ -6,6 +6,9 @@ import {
   KMS_ADMIN_ACTIONS,
   KMS_PHASES,
   PREVIEW_EXECUTION_ROLE_NAME,
+  ROOT_RECOVERY_SIDS,
+  accountRootArn,
+  rootConditionMatches,
   checkKmsKeyPolicy,
   checkKmsTransition,
   renderKmsKeyPolicy,
@@ -37,9 +40,9 @@ const TEMPLATES = Object.freeze({
 
 /** Published, principal-independent hashes of the two phases. */
 const EXPECTED_BOOTSTRAP_HASH =
-  "954f9e8231dc94b3bdb124e6e7572f4e0d32eab67f07c7a6576210af3f991311";
+  "45b1e6044a593485bd5ad03dd41bc841603d5427de575c5e1a5c5fcec0ada80d";
 const EXPECTED_FINAL_HASH =
-  "6a72123d9488ace78d65d0ffe814d7c9a7028048a28abe2570f59524521e0336";
+  "15946394a1f53fa63130751211f453d9c15476bcdbade5a8f89dc6aa13c672fa";
 
 const ACCOUNT = "1".repeat(12);
 const OTHER_ACCOUNT = "2".repeat(12);
@@ -657,4 +660,347 @@ test("the fixed KMS vector payload is valid, non-production and content-free", (
   const canonical = canonicalizeReceiptPayloadV1(payload);
   assert.equal(canonical.ok, true);
   assert.ok(canonical.value.bytes.length <= 4096);
+});
+
+// ---------------------------------------------------------------------------
+// Root recovery (Product Owner decision): an exact account-root principal
+// restricted by ArnEquals aws:PrincipalArn to the same root ARN.
+// ---------------------------------------------------------------------------
+
+const ROOT = `arn:aws:iam::${ACCOUNT}:root`;
+const ROOT_ADMIN_ACTIONS = [...KMS_ADMIN_ACTIONS].sort();
+
+test("root recovery is accepted exactly and the root ARN is derived from the account", () => {
+  assert.equal(accountRootArn(ACCOUNT), ROOT);
+  assert.throws(() => accountRootArn("123"), /INVALID_KMS_PARAMETERS/);
+  assert.throws(() => accountRootArn(undefined), /INVALID_KMS_PARAMETERS/);
+  for (const phase of KMS_PHASES) {
+    const doc = JSON.parse(render(phase));
+    const admin = sid(doc, "RootRecoveryAdministration");
+    const update = sid(doc, "RootRecoveryPolicyUpdate");
+    assert.deepEqual(admin.Principal, { AWS: ROOT });
+    assert.deepEqual(admin.Condition, {
+      ArnEquals: { "aws:PrincipalArn": ROOT },
+    });
+    assert.deepEqual([...admin.Action].sort(), ROOT_ADMIN_ACTIONS);
+    assert.equal(admin.Resource, "*");
+    assert.deepEqual(update.Principal, { AWS: ROOT });
+    assert.equal(update.Action, "kms:PutKeyPolicy");
+    assert.deepEqual(update.Condition, {
+      ArnEquals: { "aws:PrincipalArn": ROOT },
+      BoolIfExists: { "kms:BypassPolicyLockoutSafetyCheck": "false" },
+    });
+    assert.deepEqual(check(render(phase), phase), []);
+  }
+  // There is no caller-controlled root parameter.
+  assert.throws(
+    () => validateKmsParameters({ ...SHARED, account_root_principal: ROOT }),
+    /INVALID_KMS_PARAMETERS/,
+  );
+  for (const text of Object.values(TEMPLATES)) {
+    assert.ok(text.includes("{{account_root_principal}}"));
+    assert.ok(!/:root/.test(text));
+  }
+});
+
+test("only the root user's own requests match the root-only condition (documented semantics)", () => {
+  const n = (text) =>
+    normalizePolicy(text, { kind: POLICY_KINDS.RESOURCE }).value;
+  for (const phase of KMS_PHASES) {
+    const statements = n(render(phase)).Statement.filter((s) =>
+      ROOT_RECOVERY_SIDS.includes(s.Sid),
+    );
+    assert.equal(statements.length, 2);
+    for (const s of statements) {
+      assert.equal(rootConditionMatches(s, ROOT), true);
+      // aws:PrincipalArn of a role session is the role ARN, never the root ARN.
+      for (const other of [
+        SHARED.key_admin_principal,
+        RUNTIME,
+        role("any-other-role"),
+        `arn:aws:iam::${ACCOUNT}:user/someone`,
+        `arn:aws:iam::${OTHER_ACCOUNT}:root`,
+      ]) {
+        assert.equal(rootConditionMatches(s, other), false, other);
+      }
+    }
+  }
+  // The model refuses anything but one exact ArnEquals value.
+  assert.equal(
+    rootConditionMatches(
+      { Condition: { ArnLike: { "aws:PrincipalArn": [ROOT] } } },
+      ROOT,
+    ),
+    false,
+  );
+  assert.equal(
+    rootConditionMatches(
+      {
+        Condition: {
+          ArnEquals: { "aws:PrincipalArn": ["arn:aws:iam::*:root"] },
+        },
+      },
+      ROOT,
+    ),
+    false,
+  );
+  assert.equal(rootConditionMatches({}, ROOT), false);
+});
+
+test("broad or malformed root delegation is rejected", () => {
+  const cases = [
+    [
+      "no condition",
+      (d) => delete sid(d, "RootRecoveryAdministration").Condition,
+      ["ACCOUNT_ROOT_DELEGATION", "ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "another PrincipalArn",
+      (d) =>
+        (sid(d, "RootRecoveryAdministration").Condition.ArnEquals[
+          "aws:PrincipalArn"
+        ] = SHARED.key_admin_principal),
+      ["ACCOUNT_ROOT_DELEGATION", "ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "wildcard PrincipalArn",
+      (d) =>
+        (sid(d, "RootRecoveryAdministration").Condition.ArnEquals[
+          "aws:PrincipalArn"
+        ] = "arn:aws:iam::*:root"),
+      ["ACCOUNT_ROOT_DELEGATION", "ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "ArnLike wildcard",
+      (d) =>
+        (sid(d, "RootRecoveryPolicyUpdate").Condition = {
+          ArnLike: { "aws:PrincipalArn": `arn:aws:iam::${ACCOUNT}:*` },
+          BoolIfExists: { "kms:BypassPolicyLockoutSafetyCheck": "false" },
+        }),
+      ["ACCOUNT_ROOT_DELEGATION", "ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "ArnLike exact",
+      (d) =>
+        (sid(d, "RootRecoveryAdministration").Condition = {
+          ArnLike: { "aws:PrincipalArn": ROOT },
+        }),
+      ["ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "IfExists",
+      (d) =>
+        (sid(d, "RootRecoveryAdministration").Condition = {
+          ArnEqualsIfExists: { "aws:PrincipalArn": ROOT },
+        }),
+      ["ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "lockout refusal removed",
+      (d) => delete sid(d, "RootRecoveryPolicyUpdate").Condition.BoolIfExists,
+      ["ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "root Sign",
+      (d) => sid(d, "RootRecoveryAdministration").Action.push("kms:Sign"),
+      ["ROOT_HAS_KEY_USE", "UNEXPECTED_SIGNER"],
+    ],
+    [
+      "root GetPublicKey",
+      (d) =>
+        sid(d, "RootRecoveryAdministration").Action.push("kms:GetPublicKey"),
+      ["ROOT_HAS_KEY_USE"],
+    ],
+    [
+      "root Decrypt",
+      (d) => sid(d, "RootRecoveryAdministration").Action.push("kms:Decrypt"),
+      ["ROOT_HAS_KEY_USE"],
+    ],
+    [
+      "root CreateGrant",
+      (d) =>
+        sid(d, "RootRecoveryAdministration").Action.push("kms:CreateGrant"),
+      ["ROOT_PROHIBITED_ACTION", "PROHIBITED_GRANT"],
+    ],
+    [
+      "root ScheduleKeyDeletion",
+      (d) =>
+        sid(d, "RootRecoveryAdministration").Action.push(
+          "kms:ScheduleKeyDeletion",
+        ),
+      ["ROOT_PROHIBITED_ACTION"],
+    ],
+    [
+      "root CreateAlias",
+      (d) =>
+        sid(d, "RootRecoveryAdministration").Action.push("kms:CreateAlias"),
+      ["ROOT_PROHIBITED_ACTION"],
+    ],
+    [
+      "root kms:*",
+      (d) => (sid(d, "RootRecoveryAdministration").Action = "kms:*"),
+      ["ROOT_PROHIBITED_ACTION", "KMS_WILDCARD_ACTION", "UNEXPECTED_SIGNER"],
+    ],
+    [
+      "root extra action on policy update",
+      (d) =>
+        (sid(d, "RootRecoveryPolicyUpdate").Action = [
+          "kms:PutKeyPolicy",
+          "kms:DescribeKey",
+        ]),
+      [],
+    ],
+    [
+      "another account's root",
+      (d) => {
+        const other = `arn:aws:iam::${OTHER_ACCOUNT}:root`;
+        sid(d, "RootRecoveryAdministration").Principal.AWS = other;
+        sid(d, "RootRecoveryAdministration").Condition.ArnEquals[
+          "aws:PrincipalArn"
+        ] = other;
+      },
+      [
+        "ACCOUNT_MISMATCH",
+        "ACCOUNT_ROOT_DELEGATION",
+        "ROOT_CONDITION_MISMATCH",
+        "UNAPPROVED_PRINCIPAL",
+      ],
+    ],
+    [
+      "IAM user as recovery principal",
+      (d) =>
+        (sid(d, "RootRecoveryAdministration").Principal.AWS =
+          `arn:aws:iam::${ACCOUNT}:user/recovery`),
+      ["IAM_USER_PRINCIPAL", "ROOT_CONDITION_MISMATCH", "UNAPPROVED_PRINCIPAL"],
+    ],
+    [
+      "production principal",
+      (d) =>
+        (sid(d, "RootRecoveryAdministration").Principal.AWS = role(
+          "production-recovery",
+        )),
+      ["PRODUCTION_PRINCIPAL", "ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "wildcard principal",
+      (d) => (sid(d, "RootRecoveryAdministration").Principal = "*"),
+      ["WILDCARD_PRINCIPAL", "ROOT_CONDITION_MISMATCH"],
+    ],
+    [
+      "general account delegation",
+      (d) =>
+        d.Statement.push({
+          Sid: "EnableIamPolicies",
+          Effect: "Allow",
+          Principal: { AWS: ROOT },
+          Action: ["kms:DescribeKey", "kms:GetKeyPolicy"],
+          Resource: "*",
+        }),
+      ["ACCOUNT_ROOT_DELEGATION"],
+    ],
+    [
+      "root statement under an unreviewed Sid",
+      (d) =>
+        d.Statement.push({
+          ...structuredClone(sid(d, "RootRecoveryAdministration")),
+          Sid: "RootRecoveryExtra",
+        }),
+      ["ACCOUNT_ROOT_DELEGATION"],
+    ],
+  ];
+  for (const phase of KMS_PHASES) {
+    for (const [name, fn, codes] of cases) {
+      const result = check(edit(phase, fn), phase);
+      for (const code of [...codes, "STATEMENT_SET_MISMATCH"]) {
+        assert.ok(
+          result.includes(code),
+          `${phase} ${name}: missing ${code} in ${result}`,
+        );
+      }
+    }
+  }
+});
+
+test("root recovery must be present and identical in both phases", () => {
+  for (const name of ROOT_RECOVERY_SIDS) {
+    for (const phase of KMS_PHASES) {
+      const result = check(
+        edit(
+          phase,
+          (d) => (d.Statement = d.Statement.filter((s) => s.Sid !== name)),
+        ),
+        phase,
+      );
+      assert.ok(result.includes("ROOT_RECOVERY_MISSING"), `${phase} ${name}`);
+    }
+  }
+  const pick = (phase) =>
+    JSON.parse(render(phase)).Statement.filter((s) =>
+      ROOT_RECOVERY_SIDS.includes(s.Sid),
+    );
+  assert.deepEqual(pick("bootstrap"), pick("final"));
+  // Root recovery removed or changed during the transition fails it.
+  const removed = edit(
+    "final",
+    (d) =>
+      (d.Statement = d.Statement.filter(
+        (s) => s.Sid !== "RootRecoveryPolicyUpdate",
+      )),
+  );
+  assert.equal(checkKmsTransition(render("bootstrap"), removed).ok, false);
+  const changed = edit(
+    "final",
+    (d) =>
+      (sid(d, "RootRecoveryAdministration").Action = sid(
+        d,
+        "RootRecoveryAdministration",
+      ).Action.filter((a) => a !== "kms:DisableKey")),
+  );
+  const t = checkKmsTransition(render("bootstrap"), changed);
+  assert.equal(t.ok, false);
+  assert.ok(t.violations.includes("FINAL_ADDS_OR_CHANGES_STATEMENT"));
+  // The valid transition still removes only TemporaryVectorSigner.
+  assert.deepEqual(
+    checkKmsTransition(render("bootstrap"), render("final")).removed,
+    ["TemporaryVectorSigner"],
+  );
+});
+
+test("named administrator and runtime permissions are unchanged by root recovery", () => {
+  for (const phase of KMS_PHASES) {
+    const doc = JSON.parse(render(phase, DISTINCT));
+    assert.deepEqual(sid(doc, "KeyAdministration").Principal, {
+      AWS: DISTINCT.key_admin_principal,
+    });
+    assert.deepEqual(
+      [...sid(doc, "KeyAdministration").Action].sort(),
+      ROOT_ADMIN_ACTIONS,
+    );
+    assert.equal(sid(doc, "KeyAdministration").Condition, undefined);
+    assert.equal(
+      sid(doc, "KeyPolicyUpdateWithLockoutSafetyCheck").Action,
+      "kms:PutKeyPolicy",
+    );
+    assert.deepEqual(sid(doc, "PreviewRuntimeSigner").Principal, {
+      AWS: RUNTIME,
+    });
+    assert.equal(sid(doc, "PreviewRuntimeSigner").Action, "kms:Sign");
+    assert.deepEqual([...sid(doc, "SetupPublicKeyRead").Action].sort(), [
+      "kms:DescribeKey",
+      "kms:GetPublicKey",
+    ]);
+    // Root never signs; only the runtime role (and, in bootstrap, the vector signer) can.
+    const signers = doc.Statement.filter((s) =>
+      [].concat(s.Action).includes("kms:Sign"),
+    )
+      .map((s) => s.Sid)
+      .sort();
+    assert.deepEqual(
+      signers,
+      phase === "bootstrap"
+        ? ["PreviewRuntimeSigner", "TemporaryVectorSigner"]
+        : ["PreviewRuntimeSigner"],
+    );
+    assert.equal(doc.Statement.length, phase === "bootstrap" ? 7 : 6);
+  }
 });

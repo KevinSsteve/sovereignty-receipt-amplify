@@ -35,6 +35,47 @@
       }
     },
     {
+      "Sid": "RootRecoveryAdministration",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{account_root_principal}}"
+      },
+      "Action": [
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:ListGrants",
+        "kms:ListResourceTags",
+        "kms:EnableKey",
+        "kms:DisableKey",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:CancelKeyDeletion"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "aws:PrincipalArn": "{{account_root_principal}}"
+        }
+      }
+    },
+    {
+      "Sid": "RootRecoveryPolicyUpdate",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{account_root_principal}}"
+      },
+      "Action": "kms:PutKeyPolicy",
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "aws:PrincipalArn": "{{account_root_principal}}"
+        },
+        "BoolIfExists": {
+          "kms:BypassPolicyLockoutSafetyCheck": "false"
+        }
+      }
+    },
+    {
       "Sid": "SetupPublicKeyRead",
       "Effect": "Allow",
       "Principal": {
