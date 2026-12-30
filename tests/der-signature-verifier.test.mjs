@@ -5,7 +5,10 @@ import test from "node:test";
 import { p256 } from "@noble/curves/nist.js";
 
 import { decodeStrictBase64, encodeBase64 } from "../lib/crypto/base64.mjs";
-import { canonicalizeReceiptPayloadV1 } from "../lib/crypto/canonical-payload.mjs";
+import {
+  canonicalizeReceiptPayloadV1,
+  computePayloadHash,
+} from "../lib/crypto/canonical-payload.mjs";
 import {
   derBytesToP1363,
   derSignatureToP1363,
@@ -630,7 +633,7 @@ test("verification is pure: no input mutation, no console, no network", async ()
   try {
     await verifyReceipt(env, manifest);
     await verifyReceipt({ ...env, receipt_hash: "x" }, manifest);
-    await verifyChainLink(env, R.first.envelope, manifest);
+    await verifyChainLink(env, manifest, R.first.envelope);
   } finally {
     Object.assign(console, original);
     globalThis.fetch = originalFetch;
@@ -640,90 +643,273 @@ test("verification is pure: no input mutation, no console, no network", async ()
 });
 
 // ---------------- Chain ----------------
-test("chain verdicts for guest, first, later-without-predecessor and matching links", async () => {
-  assert.deepEqual(await verifyChainLink(R.guest.envelope), {
+const CLAIM = "single_supplied_link";
+const chainOf = async (current, manifest, predecessor) =>
+  (await verifyChainLink(current, manifest, predecessor)).chain;
+
+// Runtime TEST-ONLY signer: an ephemeral non-exportable key, discarded after the run.
+async function ephemeralSigner() {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign", "verify"],
+  );
+  const spki = new Uint8Array(
+    await crypto.subtle.exportKey("spki", pair.publicKey),
+  );
+  const keyId = await spkiFingerprint(spki);
+  const manifest = manifestFor(spki, { key_id: keyId });
+  const sign = async (overrides) => {
+    const payload = {
+      ...clone(R.first.envelope.payload),
+      signing: { algorithm: "ECDSA_SHA_256", key_id: keyId },
+      ...overrides,
+    };
+    const bytes = canonicalizeReceiptPayloadV1(payload).value.bytes;
+    const compact = new Uint8Array(
+      await crypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" },
+        pair.privateKey,
+        bytes,
+      ),
+    );
+    return {
+      payload,
+      receipt_hash: (await computePayloadHash(payload)).value,
+      signature: {
+        algorithm: "ECDSA_SHA_256",
+        encoding: "DER",
+        value: encodeBase64Url(
+          p256.Signature.fromBytes(compact, "compact").toBytes("der"),
+        ),
+        key_id: keyId,
+      },
+    };
+  };
+  return { manifest, sign };
+}
+
+test("chain: valid current receipts give not_applicable, first, not_supplied and match", async () => {
+  assert.deepEqual(await verifyChainLink(R.guest.envelope, MANIFEST), {
     chain: "not_applicable",
-    claim: "single_supplied_link",
+    claim: CLAIM,
   });
-  assert.deepEqual(await verifyChainLink(R.first.envelope), {
+  assert.deepEqual(await verifyChainLink(R.first.envelope, MANIFEST), {
     chain: "first",
-    claim: "single_supplied_link",
+    claim: CLAIM,
   });
-  assert.deepEqual(await verifyChainLink(R.second.envelope), {
+  assert.deepEqual(await verifyChainLink(R.second.envelope, MANIFEST), {
     chain: "not_supplied",
-    claim: "single_supplied_link",
+    claim: CLAIM,
   });
   assert.deepEqual(
-    await verifyChainLink(R.second.envelope, R.first.envelope, MANIFEST),
-    { chain: "match", claim: "single_supplied_link" },
+    await verifyChainLink(R.second.envelope, MANIFEST, R.first.envelope),
+    { chain: "match", claim: CLAIM },
   );
-  assert.deepEqual(
-    await verifyChainLink(
+  assert.equal(
+    await chainOf(
       JSON.stringify(R.second.envelope),
-      JSON.stringify(R.first.envelope),
       MANIFEST,
+      JSON.stringify(R.first.envelope),
     ),
-    { chain: "match", claim: "single_supplied_link" },
+    "match",
   );
-  assert.equal((await verifyChainLink({ bad: 1 })).chain, "current_invalid");
 });
 
-test("chain mismatches: wrong hash, wrong sequence, bad signature, guest or unrelated predecessor", async () => {
-  const mismatch = async (prior, current = R.second.envelope) =>
-    (await verifyChainLink(current, prior, MANIFEST)).chain;
-  // Predecessor signature invalid.
-  const badSig = clone(R.first.envelope);
-  badSig.signature.value = R.second.envelope.signature.value;
-  assert.equal(await mismatch(badSig), "mismatch");
-  // Predecessor tampered (hash and signature both fail).
-  const tampered = clone(R.first.envelope);
-  tampered.payload.usage.input_tokens = 7;
-  assert.equal(await mismatch(tampered), "mismatch");
-  // Guest predecessor (scope "none").
-  assert.equal(await mismatch(R.guest.envelope), "mismatch");
-  // The current receipt itself as its own predecessor: wrong sequence.
-  assert.equal(await mismatch(R.second.envelope), "mismatch");
-  // Unknown key for the predecessor.
-  const otherKey = await crypto.subtle.generateKey(
+test("chain: the current receipt is fully verified first (current_invalid)", async () => {
+  const withSig = (env, value) => ({
+    ...clone(env),
+    signature: { ...env.signature, value },
+  });
+  const badSig = R.second.envelope.signature.value;
+  assert.equal(
+    await chainOf(withSig(R.guest.envelope, badSig), MANIFEST),
+    "current_invalid",
+  );
+  assert.equal(
+    await chainOf(withSig(R.first.envelope, badSig), MANIFEST),
+    "current_invalid",
+  );
+  assert.equal(
+    await chainOf(
+      { ...clone(R.second.envelope), receipt_hash: "Z".repeat(42) + "A" },
+      MANIFEST,
+    ),
+    "current_invalid",
+  );
+  const other = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
     true,
     ["sign", "verify"],
   );
   const foreign = await manifestWithFingerprint(
-    new Uint8Array(await crypto.subtle.exportKey("spki", otherKey.publicKey)),
+    new Uint8Array(await crypto.subtle.exportKey("spki", other.publicKey)),
+  );
+  assert.equal(await chainOf(R.second.envelope, foreign), "current_invalid");
+  const malformedDer = encodeBase64Url(
+    Uint8Array.of(0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01),
   );
   assert.equal(
-    await mismatch(R.first.envelope, R.second.envelope)
-      .then(() => verifyChainLink(R.second.envelope, R.first.envelope, foreign))
-      .then((r) => r.chain),
-    "mismatch",
+    await chainOf(withSig(R.second.envelope, malformedDer), MANIFEST),
+    "current_invalid",
   );
-  // Current previous_receipt_hash altered (current is not re-verified; the link check fails).
-  const current = clone(R.second.envelope);
-  current.payload.previous_receipt_hash = "Q".repeat(42) + "A";
-  assert.equal(await mismatch(R.first.envelope, current), "mismatch");
-  // Current sequence altered.
-  const wrongSeq = clone(R.second.envelope);
-  wrongSeq.payload.sequence = 3;
-  assert.equal(await mismatch(R.first.envelope, wrongSeq), "mismatch");
-});
-
-test("an unrelated but valid predecessor with the right sequence and hash still matches; no completeness claim", async () => {
-  // The chain proves only that the supplied predecessor's payload hash is the
-  // one this receipt names. It does not prove ownership or completeness.
+  // An invalid current receipt is current_invalid even with a valid predecessor.
+  assert.equal(
+    await chainOf(
+      withSig(R.second.envelope, R.first.envelope.signature.value),
+      MANIFEST,
+      R.first.envelope,
+    ),
+    "current_invalid",
+  );
+  // Schema failure, invalid manifest and a missing manifest are current_invalid too.
+  assert.equal(await chainOf({ bad: 1 }, MANIFEST), "current_invalid");
+  assert.equal(
+    await chainOf(R.first.envelope, { schema_version: "1.0", keys: [] }),
+    "current_invalid",
+  );
+  assert.equal(await chainOf(R.first.envelope, undefined), "current_invalid");
+  // The result never says which sub-check failed.
   const result = await verifyChainLink(
-    R.second.envelope,
-    R.first.envelope,
+    withSig(R.first.envelope, badSig),
     MANIFEST,
   );
   assert.deepEqual(Object.keys(result).sort(), ["chain", "claim"]);
-  assert.equal(result.claim, "single_supplied_link");
+});
+
+test("chain: valid current with a bad predecessor is mismatch", async () => {
+  const badSig = clone(R.first.envelope);
+  badSig.signature.value = R.second.envelope.signature.value;
+  assert.equal(await chainOf(R.second.envelope, MANIFEST, badSig), "mismatch");
+  const tampered = clone(R.first.envelope);
+  tampered.payload.usage.input_tokens = 7;
+  assert.equal(
+    await chainOf(R.second.envelope, MANIFEST, tampered),
+    "mismatch",
+  );
+  assert.equal(
+    await chainOf(R.second.envelope, MANIFEST, R.guest.envelope),
+    "mismatch",
+  );
+  assert.equal(
+    await chainOf(R.second.envelope, MANIFEST, R.second.envelope),
+    "mismatch",
+  );
+  assert.equal(
+    await chainOf(R.second.envelope, MANIFEST, { bad: 1 }),
+    "mismatch",
+  );
+});
+
+test("chain: hash and sequence are each required (runtime-signed TEST vectors)", async () => {
+  const { manifest, sign } = await ephemeralSigner();
+  const first = await sign({
+    receipt_id: "00000000-0000-4000-8000-0000000000a1",
+    sequence: 1,
+    previous_receipt_hash: null,
+  });
+  const second = await sign({
+    receipt_id: "00000000-0000-4000-8000-0000000000a2",
+    sequence: 2,
+    previous_receipt_hash: first.receipt_hash,
+  });
+  // Valid signature, right hash, wrong sequence (3 after 1).
+  const skip = await sign({
+    receipt_id: "00000000-0000-4000-8000-0000000000a3",
+    sequence: 3,
+    previous_receipt_hash: first.receipt_hash,
+  });
+  // Valid signature, right sequence, wrong predecessor hash.
+  const wrongHash = await sign({
+    receipt_id: "00000000-0000-4000-8000-0000000000a4",
+    sequence: 2,
+    previous_receipt_hash: "Q".repeat(42) + "A",
+  });
+  for (const env of [first, second, skip, wrongHash])
+    assert.equal((await verifyReceipt(env, manifest)).verified, true);
+  assert.equal(await chainOf(second, manifest, first), "match");
+  assert.equal(await chainOf(skip, manifest, first), "mismatch");
+  assert.equal(await chainOf(wrongHash, manifest, first), "mismatch");
+  // The predecessor must verify against the same supplied manifest.
+  assert.equal(await chainOf(second, MANIFEST, first), "current_invalid");
+});
+
+test("chain: one supplied link only; no completeness or ownership claim", async () => {
+  const result = await verifyChainLink(
+    R.second.envelope,
+    MANIFEST,
+    R.first.envelope,
+  );
+  assert.deepEqual(Object.keys(result).sort(), ["chain", "claim"]);
+  assert.equal(result.claim, CLAIM);
   for (const forbidden of ["complete", "owner", "history", "transparen"]) {
     assert.equal(
       JSON.stringify(result).toLowerCase().includes(forbidden),
       false,
     );
   }
+});
+
+// ---------------- Manifest arrays (in-memory isolation) ----------------
+test("manifest keys must be an exact dense array with no extra own properties", () => {
+  const entry = MANIFEST.keys[0];
+  const ok = (keys) =>
+    validateKeyManifestV1({ schema_version: "1.0", keys }).ok;
+  assert.equal(ok([entry]), true);
+
+  const extraString = [entry];
+  extraString.extra = "x";
+  assert.equal(ok(extraString), false);
+
+  const extraSymbol = [entry];
+  extraSymbol[Symbol("x")] = 1;
+  assert.equal(ok(extraSymbol), false);
+
+  let invoked = false;
+  const accessorExtra = [entry];
+  Object.defineProperty(accessorExtra, "sneaky", {
+    enumerable: true,
+    get() {
+      invoked = true;
+      throw new Error("must not run");
+    },
+  });
+  assert.equal(ok(accessorExtra), false);
+  const accessorIndex = [];
+  Object.defineProperty(accessorIndex, "0", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      invoked = true;
+      throw new Error("must not run");
+    },
+  });
+  assert.equal(accessorIndex.length, 1);
+  assert.equal(ok(accessorIndex), false);
+  assert.equal(invoked, false);
+
+  const sparse = [entry, , entry];
+  assert.equal(ok(sparse), false);
+  const holeyLength = [entry];
+  holeyLength.length = 2;
+  assert.equal(ok(holeyLength), false);
+
+  class KeyList extends Array {}
+  assert.equal(ok(KeyList.from([entry])), false);
+  const nullProto = Object.setPrototypeOf([entry], null);
+  assert.equal(ok(nullProto), false);
+  assert.equal(ok({ 0: entry, length: 1 }), false);
+
+  const validated = validateKeyManifestV1({
+    schema_version: "1.0",
+    keys: [entry],
+  }).value;
+  assert.ok(
+    Object.isFrozen(validated) &&
+      Object.isFrozen(validated.keys) &&
+      Object.isFrozen(validated.keys[0]),
+  );
+  assert.deepEqual(Reflect.ownKeys(validated.keys), ["0", "length"]);
 });
 
 test("verifier modules are portable: no node: imports, I/O, logging, env or fetch", () => {

@@ -80,7 +80,7 @@ The encoder is checked against Node's `base64` for 1–40 bytes. It is separate 
 | Field | Rule |
 |---|---|
 | top level | exactly `schema_version = "1.0"` and `keys` |
-| `keys` | a plain array of 1–32 entries; duplicate `key_id`s are rejected |
+| `keys` | an exact array of 1–32 entries (see "Exact `keys` array"); duplicate `key_id`s are rejected |
 | `key_id` | strict 32-byte base64url |
 | `key_spec` | `ECC_NIST_P256` |
 | `key_usage` | `SIGN_VERIFY` |
@@ -99,6 +99,18 @@ The encoder is checked against Node's `base64` for 1–40 bytes. It is separate 
 
 Duplicate JSON keys and invalid Unicode are rejected before parsing.
 
+### Exact `keys` array
+
+An in-memory manifest can carry array shapes that JSON never produces. `validateKeyManifestV1` accepts `keys` only if all of these hold:
+
+- `Array.isArray(keys)` and its prototype is exactly `Array.prototype` (no subclass, no null prototype, no array-like object);
+- its own keys (`Reflect.ownKeys`) are exactly `"0"` … `String(length - 1)` plus `"length"`, so the count is `length + 1`;
+- every own key is a string; any symbol is rejected;
+- every index name is canonical (`/^(0|[1-9][0-9]*)$/`) and below `length`;
+- every index is a data property. Descriptors are read with `Object.getOwnPropertyDescriptor`, so an accessor is rejected **without its getter ever being invoked** (tested with a throwing getter).
+
+This rejects extra string properties, symbols, accessors, sparse arrays (holes or an enlarged `length`), noncanonical numeric names and array subclasses. Entries are then read from their data descriptors, and the result is still a new, deeply frozen copy whose `keys` has own keys `["0", …, "length"]` only.
+
 Manifest errors are `MALFORMED_JSON`, `DUPLICATE_KEY`, `INVALID_UNICODE`, `MANIFEST_TOO_LARGE` and `INVALID_MANIFEST`. The validated manifest is a new, deeply frozen copy.
 
 ## Fingerprint and import
@@ -111,11 +123,20 @@ Manifest errors are `MALFORMED_JSON`, `DUPLICATE_KEY`, `INVALID_UNICODE`, `MANIF
 2. **Decode** the SPKI.
 3. **Fingerprint:** a mismatch is refused before any import.
 4. **Import** with `importP256Spki`:
-   - import once as **extractable**, re-export the SPKI with Web Crypto's own encoder, and require byte equality;
-   - then import again: `spki`, `{ name: "ECDSA", namedCurve: "P-256" }`, `extractable: false`, `["verify"]`;
-   - finally check `type`, `extractable`, `namedCurve` and `usages`.
+   1. import the supplied public SPKI as an **extractable temporary probe** key (`["verify"]`);
+   2. export the probe as SPKI with Web Crypto's own encoder and require **byte-for-byte equality** with the supplied bytes;
+   3. discard the probe (it is a local variable, never returned, stored or used to verify);
+   4. import the final key: `spki`, `{ name: "ECDSA", namedCurve: "P-256" }`, `extractable: false`, `["verify"]`;
+   5. check the final key's `type`, `extractable`, `namedCurve` and `usages`.
 
-The byte-equality step was added after testing showed that **Node's Web Crypto accepts a P-256 SPKI followed by a trailing byte**. Web Crypto's own encoding rules are used, not hand-written ASN.1.
+**SPKI probe exception.** The verifier otherwise imports keys only as non-extractable. The temporary extractable probe is a deliberate, bounded exception, accepted because:
+
+- the SPKI is public key material, already published in the manifest, so exporting it reveals nothing;
+- no private key is involved at any point; only public SPKI is ever imported;
+- the re-export comparison detects noncanonical encodings and trailing bytes, using Web Crypto's own encoder instead of hand-written ASN.1. It was added after testing showed that **Node's Web Crypto accepts a P-256 SPKI followed by a trailing byte**;
+- the key that is returned and used for verification is always the final non-extractable, verify-only key (tested).
+
+The check is not weakened: any byte difference refuses the key with `INVALID_KEY`.
 
 P-384, RSA, Ed25519, truncated, trailing-byte, invalid-point and garbage SPKI are all refused. Key errors are `UNKNOWN_KEY`, `FINGERPRINT_MISMATCH` and `INVALID_KEY`. Private keys are never imported, and the imported key cannot be exported (tested).
 
@@ -156,16 +177,27 @@ No library error, receipt content or input value is returned or logged, and inpu
 
 ## Chain-link contract
 
-`verifyChainLink(current, predecessor?, manifest)` returns `{ chain, claim: "single_supplied_link" }`:
+`verifyChainLink(current, manifest, predecessor?)` returns `{ chain, claim: "single_supplied_link" }`. The manifest is required on every call, including guest and first receipts. The steps run in this order:
+
+1. **Fully verify the current receipt** with the same path as `verifyReceipt` (schema, payload hash, manifest, exact key lookup, fingerprint, import, DER, signature).
+2. If it is not `verified` → `current_invalid`. The result does not say which sub-check failed; call `verifyReceipt` for the separate verdicts.
+3. `chain_scope: "none"` → `not_applicable`.
+4. Sequence 1 → `first`.
+5. No predecessor supplied → `not_supplied`.
+6. Fully verify the predecessor with the same manifest.
+7. The predecessor must have `chain_scope: "user"`.
+8. The predecessor's sequence + 1 must equal the current sequence.
+9. The predecessor's **recomputed** payload hash must equal the current `previous_receipt_hash`.
+10. Steps 6–9 all pass → `match`; any failure → `mismatch`.
 
 | `chain` | When |
 |---|---|
-| `not_applicable` | guest receipt (`chain_scope: "none"`) |
-| `first` | user receipt with sequence 1 |
-| `not_supplied` | later user receipt, no predecessor given |
-| `match` | the predecessor fully verifies (schema, payload hash, key, signature), has `chain_scope: "user"`, its sequence + 1 equals the current sequence, and its **recomputed** payload hash equals the current `previous_receipt_hash` |
-| `mismatch` | a supplied predecessor fails any of those checks |
-| `current_invalid` | the current receipt is not a valid envelope |
+| `current_invalid` | the current receipt does not fully verify (malformed, wrong `receipt_hash`, unknown key, fingerprint mismatch, invalid manifest or missing manifest, malformed DER, invalid signature) |
+| `not_applicable` | verified guest receipt |
+| `first` | verified user receipt with sequence 1 |
+| `not_supplied` | verified later user receipt, no predecessor given |
+| `match` | verified current receipt and a predecessor passing steps 6–9 |
+| `mismatch` | verified current receipt and a supplied predecessor failing any of steps 6–9 |
 
 This proves **one supplied link only**. It does **not** prove:
 
@@ -174,7 +206,7 @@ This proves **one supplied link only**. It does **not** prove:
 - common ownership (`owner_id` is not in the signed payload);
 - any external transparency.
 
-An unrelated but valid predecessor that has the right sequence and hash matches by definition. The current receipt's own signature is checked separately with `verifyReceipt`.
+An unrelated but valid predecessor that has the right sequence and hash matches by definition. `match` is never returned for a current receipt that does not itself verify.
 
 ## Vector provenance
 
@@ -191,7 +223,7 @@ An unrelated but valid predecessor that has the right sequence and hash matches 
 
 ## Tests
 
-**Node.js 24** (`tests/der-signature-verifier.test.mjs`) has 22 tests. The suite is now **155 tests, all passing**. They cover:
+**Node.js 24** (`tests/der-signature-verifier.test.mjs`) has 25 tests. The suite is now **158 tests, all passing**. They cover:
 
 - the RFC 6979 vectors;
 - the high-S and low-S pair, with stored DER staying distinct and tampering failing both;
@@ -216,13 +248,17 @@ An unrelated but valid predecessor that has the right sequence and hash matches 
 - high-S counterparts;
 - canonical bytes versus `payload_hash` as the signed message;
 - purity (no mutation, console or network);
-- every chain verdict and mismatch path;
+- every chain verdict and mismatch path:
+  - `current_invalid` for a guest or first receipt with an invalid signature, a later receipt with a wrong `receipt_hash`, an unknown current key or malformed current DER, an invalid current receipt with a valid predecessor, a malformed receipt, an invalid manifest and a missing manifest; the result has only `chain` and `claim`;
+  - `mismatch` for a valid current receipt with a predecessor that has an invalid signature, a tampered payload (hash mismatch), guest scope or the wrong sequence;
+  - runtime-signed TEST receipts with valid signatures isolating the wrong-sequence and wrong-hash cases;
+- the exact `keys` array: extra string property, symbol, accessor with a throwing getter (never invoked, on an extra name and on an index), sparse array, enlarged `length`, subclass, null prototype, array-like object, and a valid array;
 - no completeness claim;
 - module portability.
 
 **Browser:** headless Chromium (`HeadlessChrome/151`) in a secure context, served by Playwright at `https://repo.test/` with an allow-list. Other requests are aborted.
 
-- `tests/browser/verifier-browser.html` passed **30 of 30** checks: manifest parse, fingerprint, three receipts and their counterparts, tampering, separate verdicts, canonical-bytes message, RFC high/low-S, DER rejects, P-384/RSA/Ed25519/trailing-SPKI refused, non-extractable key, unknown key, duplicate IDs, and the chain verdicts.
+- `tests/browser/verifier-browser.html` passed **40 of 40** checks: manifest parse, fingerprint, three receipts and their counterparts, tampering, separate verdicts, canonical-bytes message, RFC high/low-S, DER rejects, P-384/RSA/Ed25519/trailing-SPKI refused, non-extractable key, unknown key, duplicate IDs, the chain verdicts (including `current_invalid` for guest and first invalid signatures, wrong `receipt_hash`, unknown current key and malformed current DER, and `mismatch` for predecessor hash and sequence), and the exact `keys` array (extra property, accessor, sparse).
 - The Task 5.2 harness still passes **17 of 17**.
 - There were no page errors, console messages or external requests.
 
@@ -244,6 +280,12 @@ Every mutation was temporarily applied and restored before commit. Every require
 | omit the sequence check | 1 |
 | extra: skip the SPKI canonical re-export check | 1 |
 | extra: skip the DER re-encode equality guard | 0 (redundant with the library's strict parser; kept as defense in depth) |
+| bypass current-receipt verification in `verifyChainLink` (check only that an envelope parsed) | 2 |
+| skip predecessor full verification (re-checked after the reorder) | 1 |
+| accept a manifest `keys` array with extra properties (ignore non-index own keys and drop the count check) | 1 |
+| allow accessor properties in `keys` (drop both data-descriptor checks) | 1 |
+
+The exact-array rule has two overlapping layers: the own-key count and the per-key name check. Removing only one of them is masked by the other for extra properties, so the extra-property mutation removes both. Removing only the prototype check fails 1 test (subclass).
 
 ## KMS-vector completion gate
 

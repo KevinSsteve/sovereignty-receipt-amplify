@@ -217,32 +217,122 @@ async function run() {
 
   check(
     "chain:guest",
-    (await verifyChainLink(R.guest.envelope)).chain === "not_applicable",
+    (await verifyChainLink(R.guest.envelope, manifest.value)).chain ===
+      "not_applicable",
   );
   check(
     "chain:first",
-    (await verifyChainLink(R.first.envelope)).chain === "first",
+    (await verifyChainLink(R.first.envelope, manifest.value)).chain === "first",
   );
   check(
     "chain:not-supplied",
-    (await verifyChainLink(R.second.envelope)).chain === "not_supplied",
+    (await verifyChainLink(R.second.envelope, manifest.value)).chain ===
+      "not_supplied",
   );
   check(
     "chain:match",
-    (await verifyChainLink(R.second.envelope, R.first.envelope, manifest.value))
+    (await verifyChainLink(R.second.envelope, manifest.value, R.first.envelope))
       .chain === "match",
   );
   const badPrior = clone(R.first.envelope);
   badPrior.signature.value = R.second.envelope.signature.value;
   check(
     "chain:predecessor-signature",
-    (await verifyChainLink(R.second.envelope, badPrior, manifest.value))
+    (await verifyChainLink(R.second.envelope, manifest.value, badPrior))
       .chain === "mismatch",
   );
   check(
     "chain:guest-predecessor",
-    (await verifyChainLink(R.second.envelope, R.guest.envelope, manifest.value))
+    (await verifyChainLink(R.second.envelope, manifest.value, R.guest.envelope))
       .chain === "mismatch",
+  );
+
+  // Current receipt is fully verified before chain evaluation.
+  const sigOf = (env, value) => ({
+    ...clone(env),
+    signature: { ...env.signature, value },
+  });
+  const badSig = R.second.envelope.signature.value;
+  check(
+    "chain:guest-invalid-signature",
+    (await verifyChainLink(sigOf(R.guest.envelope, badSig), manifest.value))
+      .chain === "current_invalid",
+  );
+  check(
+    "chain:first-invalid-signature",
+    (await verifyChainLink(sigOf(R.first.envelope, badSig), manifest.value))
+      .chain === "current_invalid",
+  );
+  check(
+    "chain:wrong-receipt-hash",
+    (
+      await verifyChainLink(
+        { ...clone(R.second.envelope), receipt_hash: "Z".repeat(42) + "A" },
+        manifest.value,
+      )
+    ).chain === "current_invalid",
+  );
+  check(
+    "chain:unknown-current-key",
+    (await verifyChainLink(R.second.envelope, unknown)).chain ===
+      "current_invalid",
+  );
+  check(
+    "chain:malformed-current-der",
+    (
+      await verifyChainLink(
+        sigOf(R.second.envelope, "MAYCAQACAQE"),
+        manifest.value,
+      )
+    ).chain === "current_invalid",
+  );
+  const tamperedPrior = clone(R.first.envelope);
+  tamperedPrior.payload.usage.input_tokens = 9;
+  check(
+    "chain:predecessor-hash-mismatch",
+    (await verifyChainLink(R.second.envelope, manifest.value, tamperedPrior))
+      .chain === "mismatch",
+  );
+  check(
+    "chain:wrong-sequence",
+    (
+      await verifyChainLink(
+        R.second.envelope,
+        manifest.value,
+        R.second.envelope,
+      )
+    ).chain === "mismatch",
+  );
+
+  // Exact manifest arrays.
+  const extra = [local.manifest.keys[0]];
+  extra.extra = 1;
+  let invoked = false;
+  const accessor = [local.manifest.keys[0]];
+  Object.defineProperty(accessor, "x", {
+    enumerable: true,
+    get() {
+      invoked = true;
+      throw new Error("no");
+    },
+  });
+  const { validateKeyManifestV1 } =
+    await import("../../lib/crypto/key-manifest.mjs");
+  check(
+    "manifest-array:extra-property",
+    !validateKeyManifestV1({ schema_version: "1.0", keys: extra }).ok,
+  );
+  check(
+    "manifest-array:accessor",
+    !validateKeyManifestV1({ schema_version: "1.0", keys: accessor }).ok &&
+      !invoked,
+  );
+  check(
+    "manifest-array:sparse",
+    !validateKeyManifestV1({
+      schema_version: "1.0",
+      keys: [local.manifest.keys[0], , local.manifest.keys[0]],
+    }).ok,
   );
 }
 
