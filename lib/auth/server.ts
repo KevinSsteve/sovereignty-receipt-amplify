@@ -20,6 +20,24 @@ export async function getSessionCookies() {
 }
 
 /**
+ * Auth adapter for the pre-invocation pipeline (lib/inference/pipeline.mjs).
+ * `hasSessionCookie` only checks for a documented session cookie name; it
+ * performs no lookup. `lookupVerifiedUser` is the authoritative lookup below
+ * and exposes only the internal user ID, which stays in server memory.
+ */
+export function createSessionAuthAdapter() {
+  return Object.freeze({
+    async hasSessionCookie() {
+      return (await getSessionCookies()).length > 0;
+    },
+    async lookupVerifiedUser() {
+      const identity = await getAuthenticatedIdentity();
+      return identity ? { userId: identity.userId } : null;
+    },
+  });
+}
+
+/**
  * The single server-side identity boundary. The identity comes only from the
  * backend's authoritative session lookup (`getUser`, which calls
  * `GET /auth/get-session`) for the request's session cookie. Decoded token

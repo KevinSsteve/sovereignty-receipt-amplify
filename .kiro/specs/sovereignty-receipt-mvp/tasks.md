@@ -211,12 +211,17 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 7. Implement the fail-closed inference path
 
-- [ ] **7.1 Build the pre-invocation policy and request pipeline.**
+- [x] **7.1 Build the pre-invocation policy and request pipeline.**
   - **Depends on:** 3.3, 5.1, 6.3.
   - Enforce strict POST JSON, duplicate-key/Unicode-scalar checks, UTF-8 byte limit, authoritative verified/guest classification, exact server configuration, `eu.` prefix, exact profile/model/source/destinations, and 512-token cap before the Bedrock adapter can run.
   - Client model/profile/Region/owner overrides return 403. Invalid or uncertain server policy configuration returns 503 and fails closed.
   - Define a mandatory usage-admission interface that must succeed before the Bedrock adapter is callable.
   - **Validate:** A global/non-EU/model/Region/owner override returns 403, invalid server policy returns 503, and both record zero Bedrock calls. The application half of AT-4 passes.
+  - **Evidence:** `docs/evidence/inference/pre-invocation-pipeline.md` (2026-12-30).
+    - **Boundary:** a pure server module (`lib/inference/pipeline.mjs`) with injected Auth, configuration, admission and inference adapters. There is no public route; `POST /api/infer` is deferred to Task 7.3. No AWS SDK, database connector or real adapter exists.
+    - **Order:** method and content type, 32 KiB bounded read, strict parse, override 403, Auth (a present invalid session is 401, never guest), policy and config 503, guest `CloudFront-Viewer-Address` presence 503, mandatory admission, then inference only on `admitted`.
+    - **Tests:** 46 new (34 behavioral, 12 source guards); 271 total pass. All 13 mutations were caught.
+    - **AT-4:** the application half passes in local deterministic tests. Deployed application evidence is pending Task 7.3. The IAM half passed in preview (Task 6.3).
 
 - [ ] **7.2 Implement atomic fixed-window usage admission.**
   - **Depends on:** 3.3, 4.2, 7.1.

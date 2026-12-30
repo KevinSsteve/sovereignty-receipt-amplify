@@ -152,7 +152,7 @@ Success response:
 
 For guests, `persisted` is `false`. The answer and receipt are returned only after all required steps succeed.
 
-Stable errors include `INVALID_REQUEST`, `POLICY_DENIED`, `RATE_LIMITED`, `INFERENCE_FAILED`, `NO_RECEIPT`, and `RECEIPT_PERSISTENCE_FAILED`. They contain a generated application request ID but no content or provider payload.
+Stable errors include `INVALID_REQUEST`, `POLICY_DENIED`, `INVALID_SESSION`, `POLICY_UNAVAILABLE`, `GUEST_SOURCE_UNAVAILABLE`, `RATE_LIMITED`, `ADMISSION_UNAVAILABLE`, `INFERENCE_FAILED`, `NO_RECEIPT`, and `RECEIPT_PERSISTENCE_FAILED`. Non-POST methods return 405 `METHOD_NOT_ALLOWED` with `Allow: POST`. They contain a generated application request ID but no content or provider payload.
 
 #### `GET /api/health`
 
@@ -440,10 +440,12 @@ The runtime role needs `kms:Sign`, not `kms:GetPublicKey`. Public-key extraction
 
 1. Receive a POST body and assign a random application request ID.
 2. Reject duplicate object keys, strictly validate JSON fields/Unicode scalar values, and enforce the 4,000-byte prompt bound. Reject model/Region/profile/owner overrides.
-3. Validate the Amplify session with the authoritative Auth user lookup and take its subject as `owner_id`.
-4. Atomically increment the deployment's shared 100-attempt UTC-day counter before Bedrock.
-5. Load only server-managed configuration.
-6. Validate exact profile ID, `eu.` prefix, source Region, model, prevalidated destination set, output cap, and Bedrock retention-mode release assertion. **No Bedrock call occurs before this point.**
+3. Validate the Amplify session with the authoritative Auth user lookup and take its subject as `owner_id`. A request with no session cookie is a guest (section 7.2). A present session that does not resolve to a verified user returns 401 `INVALID_SESSION` and is never downgraded to guest.
+4. Load only server-managed configuration.
+5. Validate exact profile ID, `eu.` prefix, source Region, model, prevalidated destination set, output cap, and Bedrock retention-mode release assertion. Invalid or uncertain configuration returns 503 `POLICY_UNAVAILABLE` before any counter is touched.
+6. Atomically increment the deployment's shared 100-attempt UTC-day counter. **No Bedrock call occurs before this point**, and the Bedrock adapter runs only on an `admitted` result.
+
+Steps 1–6 are the Task 7.1 pre-invocation pipeline (`lib/inference/pipeline.mjs`, evidence `docs/evidence/inference/pre-invocation-pipeline.md`). The retention-mode release assertion belongs to Task 7.4 and the release gate. It is not part of the Task 7.1 code.
 7. Generate the server salt and input hash in memory.
 8. Invoke non-streaming Bedrock through the pinned `eu.*` profile with a 512-token output cap.
 9. Capture answer, provider request ID, and token counts in memory. Compute output hash.
@@ -581,9 +583,12 @@ CloudTrail is retained according to the account's existing security policy. Bedr
 |---|---|---|---|
 | Invalid/oversize body | 400 `INVALID_REQUEST` | None | Request ID, route, code. |
 | Profile/Region/model/owner override | 403 `POLICY_DENIED` | None; no Bedrock call | Policy ID and code only. |
-| EU policy configuration uncertain | 503 `POLICY_DENIED` | None; no Bedrock call | Configuration category only. |
+| Non-POST method | 405 `METHOD_NOT_ALLOWED`, `Allow: POST` | None | Code only. |
+| Present session not resolving to a verified user | 401 `INVALID_SESSION`; never downgraded to guest | None; no counter row | Code only. |
+| EU policy configuration uncertain | 503 `POLICY_UNAVAILABLE` | None; no counter row; no Bedrock call | Configuration category only. |
+| Guest `CloudFront-Viewer-Address` missing, repeated or structurally malformed, or refused by admission | 503 `GUEST_SOURCE_UNAVAILABLE`; no Bedrock call | None; no counter row | Fixed reason code only; no raw header or IP. |
 | Guest fixed-hour or deployment UTC-day limit | 429 `RATE_LIMITED` | Bounded counter rows only | No raw IP. |
-| Guest `CloudFront-Viewer-Address` missing, repeated or rejected | Generic fail-closed error before admission (exact status and code fixed in Task 7.2); no Bedrock call | None; no counter row | Fixed reason code only; no raw header or IP. |
+| Admission unavailable or unrecognized result | 503 `ADMISSION_UNAVAILABLE`; no Bedrock call | No partial counter change | Database category. |
 | Bedrock denied/unavailable | 502/503 `INFERENCE_FAILED` | No receipt | Sanitized Bedrock category. |
 | KMS unavailable/wrong algorithm/key | 503 `NO_RECEIPT`; no answer | No receipt | Sanitized KMS category. |
 | Chain insert conflict | Internal bounded retry with rebuilt payload and new signature | Only winning complete row | Conflict counter, no owner/content. |
