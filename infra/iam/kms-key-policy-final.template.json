@@ -1,0 +1,105 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "KeyAdministration",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{key_admin_principal}}"
+      },
+      "Action": [
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:ListGrants",
+        "kms:ListResourceTags",
+        "kms:EnableKey",
+        "kms:DisableKey",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:CancelKeyDeletion"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "KeyPolicyUpdateWithLockoutSafetyCheck",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{key_admin_principal}}"
+      },
+      "Action": "kms:PutKeyPolicy",
+      "Resource": "*",
+      "Condition": {
+        "BoolIfExists": {
+          "kms:BypassPolicyLockoutSafetyCheck": "false"
+        }
+      }
+    },
+    {
+      "Sid": "RootRecoveryAdministration",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{account_root_principal}}"
+      },
+      "Action": [
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:ListGrants",
+        "kms:ListResourceTags",
+        "kms:EnableKey",
+        "kms:DisableKey",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:CancelKeyDeletion"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "aws:PrincipalArn": "{{account_root_principal}}"
+        }
+      }
+    },
+    {
+      "Sid": "RootRecoveryPolicyUpdate",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{account_root_principal}}"
+      },
+      "Action": "kms:PutKeyPolicy",
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "aws:PrincipalArn": "{{account_root_principal}}"
+        },
+        "BoolIfExists": {
+          "kms:BypassPolicyLockoutSafetyCheck": "false"
+        }
+      }
+    },
+    {
+      "Sid": "SetupPublicKeyRead",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{setup_reader_principal}}"
+      },
+      "Action": ["kms:GetPublicKey", "kms:DescribeKey"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "PreviewRuntimeSigner",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "{{preview_execution_role_principal}}"
+      },
+      "Action": "kms:Sign",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "kms:SigningAlgorithm": "ECDSA_SHA_256",
+          "kms:MessageType": "RAW",
+          "kms:KeySpec": "ECC_NIST_P256",
+          "kms:KeyUsage": "SIGN_VERIFY"
+        }
+      }
+    }
+  ]
+}
