@@ -32,19 +32,68 @@ Open dependency risk, accepted for preview only and prohibited for production: [
 
 Client-IP source selection (U-4) remains open, so no guest rate limiting exists.
 
+## Prerequisites
+
+- Node.js 24 or later
+- npm 11 or later
+- AWS CLI v2 `2.43.0` or later from the official installer; `2.43.0` is the first official changelog release that includes `amplifygen3`
+- Docker or Finch, only to run a full local backend (Auth and PostgreSQL). The checks below need no container runtime.
+
+## Local dependency setup
+
+```bash
+npm ci --ignore-scripts
+```
+
+Lifecycle scripts are disabled by project security policy (see "Amplify configuration" below).
+
+## Validation
+
+```bash
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Run all checks together with:
+
+```bash
+npm run check
+```
+
+`npm audit` is not clean. It reports two known high findings from a transitive dependency of the official Amplify Auth package, accepted for `preview` only. See [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
+
 ## Local development
 
 ```bash
 npm run dev
 ```
 
-The development server is optional and is not started by the validation workflow.
+The development server is optional and is not started by the validation workflow. Without a backend, `/signin` reports that authentication is not configured, and the other pages work as normal.
+
+A full local Auth backend uses the official Amplify local workflow, `aws amplifygen3 local run`, which needs Docker or Finch. It runs entirely on your machine and creates no AWS resources. Ordinary setup never requires deploying anything to AWS.
 
 ## Amplify configuration
 
+The current `amplify.jsonc` on `main` has an **active** `backend.auth` block:
+
+- email-and-password sign-in with `requireEmailVerification: true`;
+- passwords of 12 to 128 characters;
+- no plugins.
+
+The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. No application table or migration exists yet (`migrations/` is empty or absent).
+
+`production` has no active deployment and no backend branch. **Deploying the current configuration to `production` is prohibited without explicit Product Owner approval**, because it would create a production backend.
+
+`amplify.jsonc` must stay strict JSONC (no trailing commas, which `aws amplifygen3 local run` rejects), so it is listed in `.prettierignore`.
+
+### Setup history
+
 The system AWS CLI `2.38.0` did not contain `amplifygen3`. An isolated, signature-verified official AWS CLI `2.44.10` was installed outside the repository without replacing the system CLI. See `docs/evidence/amplify-skill/aws-cli-update.md`.
 
-`amplify.jsonc` was first generated with the official frontend-only local command (the Task 4.1 branch later re-ran `local init --type fullstack --skip-install`, which made the `backend` block active):
+The original Task 3.1 scaffold was frontend-only, generated with this official local command, which created no AWS resource:
 
 ```bash
 AWS_AMPLIFY_TELEMETRY=0 <ISOLATED_AWS> amplifygen3 local init \
@@ -54,7 +103,9 @@ AWS_AMPLIFY_TELEMETRY=0 <ISOLATED_AWS> amplifygen3 local init \
   --output json
 ```
 
-The command created no AWS resource. On `main` the generated backend block is commented out, and the required Next.js adapter is pinned in `package-lock.json`. No machine-local Amplify state was generated.
+Task 4.1 then ran `aws amplifygen3 local init --type fullstack --skip-install`, which activated the `backend` block. That change was deployed to `preview` only. The required Next.js adapter is pinned in `package-lock.json`. Machine-local Amplify state (`.secrets/`, `amplify.local.json`) is gitignored and never committed.
+
+### Build security
 
 Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecycle scripts are disabled because Amplify install/build steps receive the environment execution role's attached permissions. This narrows the build-time supply-chain boundary. A dependency that requires a lifecycle script must not be added silently: it needs explicit review, a documented reason, and a narrowly scoped alternative. The current application installs and builds successfully with lifecycle scripts disabled.
 
