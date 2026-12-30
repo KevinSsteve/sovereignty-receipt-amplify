@@ -133,11 +133,12 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Validate:** Malformed, unknown-key, non-I-JSON, oversized, owner-controlled, and model/profile/Region-controlled fixtures fail deterministically.
   - **Evidence:** `docs/evidence/crypto/strict-schema-design.md`. Pure modules in `lib/schema/` with a bounded duplicate-key-aware scanner (no new dependency). Strict request, override, payload v1 and envelope v1 validation, plus Unicode, I-JSON, bound and base64url checks, covered by 56 tests (106 in the suite, all passing, mutation-checked).
 
-- [ ] **5.2 Implement content binding and RFC 8785 canonicalization.**
+- [x] **5.2 Implement content binding and RFC 8785 canonicalization.**
   - **Depends on:** 5.1.
   - Use a maintained RFC 8785 implementation, not a hand-rolled key sorter.
   - Implement exact domain-separated SHA-256 input/output hash functions and payload hash.
   - **Validate:** Official JCS vectors, Unicode/line-ending cases, safe-integer edges, and exact-text mismatch tests pass.
+  - **Evidence:** `docs/evidence/crypto/jcs-content-hashing.md`. Uses `canonicalize` 5.1.0 (exact pin, 0 dependencies). RFC 8785 reference vectors pass byte for byte. The 4,096-byte canonical limit holds at the boundaries. Domain-separated content hashes match independent vectors. Salts are random and testable, the payload hash covers exact canonical bytes, and the verification helper gives separate input/output verdicts. 27 Node tests (133 total) and 17 browser checks pass, and 11 mutations were caught.
 
 - [ ] **5.3 Select, pin, and test the KMS DER verification adapter.**
   - **Depends on:** 5.2.
