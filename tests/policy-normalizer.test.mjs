@@ -307,7 +307,7 @@ test("options are validated strictly", () => {
   for (const options of [
     undefined,
     {},
-    { kind: "resource" },
+    { kind: "bucket" },
     { kind: "identity", extra: 1 },
     { kind: "identity", substitutions: { a: "b" } },
     { kind: "identity", substitutions: new Map([["a", "not-a-symbol"]]) },

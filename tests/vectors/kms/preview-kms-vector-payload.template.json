@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "receipt_id": "00000000-0000-4000-8000-00000000c001",
+  "issued_at": "2030-01-01T00:00:00.000Z",
+  "chain_scope": "user",
+  "sequence": 1,
+  "previous_receipt_hash": null,
+  "application": {
+    "name": "Sovereignty Receipt",
+    "version": "0000000000000000000000000000000000000000",
+    "region": "eu-west-1"
+  },
+  "inference": {
+    "provider": "amazon-bedrock",
+    "profile_id": "eu.synthetic-kms-vector-not-production",
+    "model_id": "synthetic-kms-vector-not-production",
+    "requested_geography": "EU",
+    "provider_request_id": "synthetic-kms-vector-not-production"
+  },
+  "policy": {
+    "id": "eu-only-v1",
+    "decision": "allow"
+  },
+  "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+  },
+  "content_binding": {
+    "algorithm": "SHA-256",
+    "text_encoding": "UTF-8",
+    "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+    "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+    "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+  },
+  "signing": {
+    "algorithm": "ECDSA_SHA_256",
+    "key_id": "{{kms_spki_fingerprint}}"
+  }
+}
