@@ -1,7 +1,8 @@
 # Usage admission: local server code and live test plan (Task 7.2)
 
 - **Date:** 2026-12-30.
-- **Status: Task 7.2 is NOT complete.** The permanent server code is implemented and passes local tests with mocked drivers. **No live database execution has happened.** `private.admit_request` has never been called by this code, no counter row was written, and `SOVEREIGNTY_GUEST_HMAC_KEY` is not set anywhere. Task 7.2 stays incomplete until the live preview matrix below passes.
+- **Status update (2026-12-30):** the live preview gate passed, and **Task 7.2 is complete**. See [`preview-usage-admission.md`](preview-usage-admission.md). The text below is the local design as it was written before the live run.
+- **Original status (local design):** the permanent server code was implemented and tested with mocked drivers only, before any live execution.
 - **AWS activity:** none. No deployment, variable, database query, Bedrock, KMS, IAM, integration or permission-mode operation was run.
 
 ## Files
@@ -263,6 +264,9 @@ Each live step needs separate Product Owner authorization. Preview only; product
 3. **IPv6:** bracketed parsing only. IPv6 is a documented compatibility limitation and does not block Task 7.2. Any change requires an observed format and a reviewed parser update.
 4. **Concurrency sequence:** AT-5 runs in hour H and same-key concurrency in hour H+1, after database clock rollover, or with a second approved network. There is no manual reset, no key rotation and no test bypass.
 
-## Open question
+## Open question (resolved 2026-12-30)
+
+Resolved by the live `timeout_probe` in Window H: the relay enforces `statement_timeout=3000` (`statement_timeout` result after 3,209 ms), and the connection closed afterwards. See [`preview-usage-admission.md`](preview-usage-admission.md). The original question follows.
+
 
 1. **Relay timeouts:** `statement_timeout=3000` (and `application_name`) are sent as connection parameters through the `db-js` relay. The Task 6.3 diagnostic connected with them, but the following is **not proven**: that the statement timeout is enforced, how the 4-second `query_timeout` behaves, and that the connection closes after a timeout. Validation is L14. Permanent application code gets no deliberately slow or destructive SQL. Any probe is temporary, read-only and explicitly authorized.
