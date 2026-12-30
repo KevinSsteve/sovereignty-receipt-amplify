@@ -83,7 +83,7 @@ The current `amplify.jsonc` on `main` has an **active** `backend.auth` block:
 - passwords of 12 to 128 characters;
 - no plugins.
 
-The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. No application table or migration exists yet (`migrations/` is empty or absent).
+The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. No application table exists in any environment yet. One Task 4.2 migration (`migrations/20261230120000_create_receipts_and_usage_counters.sql`) is in the repository for review but has **not** been applied. The next `deploy` to an environment would apply it, so do not deploy until it is approved. See [`docs/evidence/database/receipt-and-counter-migration-design.md`](docs/evidence/database/receipt-and-counter-migration-design.md).
 
 `production` has no active deployment and no backend branch. **Deploying the current configuration to `production` is prohibited without explicit Product Owner approval**, because it would create a production backend.
 
