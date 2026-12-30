@@ -50,9 +50,10 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 - [x] **1.2 Establish the Bedrock retention evidence plan.**
   - **Depends on:** 1.1.
-  - Query and record the current account/project data-retention configuration and the model interface that exposes the selected model's `allowed_modes`; do not infer provider behavior from application behavior.
+  - Query and record the current account/project data-retention configuration and the model interface that exposes the selected model's `allowed_modes` (the `allowed_modes` part is superseded and not possible for Nova 2 Lite; see the note below); do not infer provider behavior from application behavior.
   - Identify the authoritative evidence required for cross-Region destinations and model invocation logging. Open an AWS Support question if current documentation is ambiguous.
   - **Validate:** The required evidence sources and preview verification procedure are documented. U-2/U-3 remain open until the real preview checks in Task 7.4; no provider-level zero-retention claim is made.
+  - **Superseded (2026-12-30):** querying Nova 2 Lite `allowed_modes` is not possible. The model is `bedrock-runtime`-only, and that control plane exposes no per-model signal. U-2 now closes on the cumulative evidence in design section 8.4, and U-3 on the G0 evidence in `docs/evidence/inference/task-7-4-live-validation-plan.md`.
 
 - [x] **1.3 Verify the Amplify Gen 3 runtime assumptions.**
   - **Depends on:** 0.2.
@@ -257,7 +258,10 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.
-  - Verify the selected model accepts the real preview invocation under the independently established retention configuration, confirm no model-body logging destination exists, and close U-2/U-3 only with the authoritative cross-Region evidence defined in Task 1.2.
+  - **Plan and gates:** `docs/evidence/inference/task-7-4-live-validation-plan.md`, gates G0–G7. Each gate needs explicit Product Owner authorization.
+  - **G0 first:** U-3 must first be resolved by explicit official documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + the system-defined EU profile. Prepared question, not sent: `docs/evidence/inference/aws-support-question-cross-region-retention.md`. **No deployment and no live invocation, even with a synthetic prompt, before G0.**
+  - **U-2 cumulative evidence (design section 8.4):** no `projectIdentifier` (default project); the account retention mode in `eu-west-1` read read-only (G1) and exactly `none` (`inherit` stops); Nova 2 Lite runtime-only with no per-model `allowed_modes`; a successful real invocation under `none` (G5); the documented rule that a model requiring retention is blocked. Never run `put-account-data-retention` in this task.
+  - **No content-capturing logging:** confirm (G2) that no model-invocation logging configuration can capture content in `eu-west-1` or the six destination Regions, and recheck the profile (G3).
   - Correlate real provider request IDs with source-Region CloudTrail `additionalEventData.inferenceRegion` and compare with the approved destination set.
   - Measure **preliminary** cold/warm latency of admission + Bedrock only. This does not close U-7, which needs the full Bedrock → KMS → required database persistence path (Task 8.3).
   - **Execution boundary:**
@@ -276,7 +280,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **CloudTrail:** the correlation is done separately by the authorized operator, using the returned provider request ID and timestamp. No CloudTrail permission is added to the runtime role.
     - **Permanent route:** `POST /api/infer` belongs to Task 8.2, after signing and persistence.
     - **Authorization:** any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.
-  - **Validate:** U-2, U-3 and U-5 close; U-7 stays open (preliminary latency recorded only); receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
+  - **Validate:** U-2 closes only on the complete cumulative evidence; U-3 closes only on G0 authoritative evidence; U-5 closes on the G6 CloudTrail correlation; U-7 stays open (preliminary latency recorded only); receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
 
 ## 8. Add signing, chain, and atomic persistence
 

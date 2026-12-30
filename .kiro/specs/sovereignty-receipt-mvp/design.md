@@ -545,14 +545,20 @@ The Amplify Bedrock integration is created with the exact system-defined inferen
 
 Before release:
 
-- query and record the effective account/project data-retention mode `none` through the current Bedrock retention API for the invocation scope;
-- query the current model interface that exposes the selected model's `allowed_modes` and confirm it includes `none`; do not infer this from a successful runtime call;
-- obtain authoritative AWS documentation or Support confirmation for how that source-scope setting applies to geographic cross-Region destinations;
-- verify an actual invocation succeeds under the independently established `none` configuration;
+- **U-2: cumulative evidence for Nova 2 Lite.** Nova 2 Lite supports `bedrock-runtime` but not `bedrock-mantle`. The `bedrock-runtime` control plane exposes the account and project retention modes but no per-model `allowed_modes`. So U-2 closes only when all of the following hold together:
+  - (a) the adapter sends no `projectIdentifier`, so requests run in the default project;
+  - (b) the account retention mode of `eu-west-1` is read with `GetAccountDataRetention`;
+  - (c) the effective mode is exactly `none` (`inherit` is not `none`);
+  - (d) Nova 2 Lite is confirmed runtime-only, with no per-model `allowed_modes` signal on that endpoint;
+  - (e) a real invocation succeeds under `none`;
+  - (f) the documented rule applies: a model that requires retention is blocked when the effective mode is `none`.
+
+  Compatibility is never inferred from the model ID, the profile or an invocation alone. No Bedrock project, `projectIdentifier` or new permission is added; that would be an architecture change outside the MVP.
+- **U-3: cross-Region behavior.** Obtain explicit official documentation, or an AWS Support answer, for exactly `bedrock-runtime` + `Converse` + a system-defined EU profile. It must say whether the source account/default-project `none` mode governs processing in every destination Region, and whether destination-Region settings are consulted. Until then no live Task 7.4 invocation occurs;
 - ensure model invocation logging is off and no destination S3/CloudWatch log group captures model bodies;
 - record sanitized command output in release evidence.
 
-If cross-Region inference applies the retention setting differently in destination Regions, implementation stops until AWS documentation or Support confirms the effective behavior. The design does not infer it.
+If cross-Region inference applies the retention setting differently in destination Regions, implementation stops until AWS documentation or Support confirms the effective behavior. The design does not infer it from the `eu.` prefix, the destination list, CloudTrail `inferenceRegion`, a successful invocation, or reading the settings in the destination Regions. Gates and commands: `docs/evidence/inference/task-7-4-live-validation-plan.md`.
 
 ## 9. Logging and privacy
 
@@ -685,8 +691,8 @@ These points must be verified during implementation. The Spec deliberately does 
 | ID | Assumption/question | Required resolution before dependent work |
 |---|---|---|
 | U-1 | Which exact active system-defined `eu.*` profile/model is available from `eu-west-1` on the implementation date? | Use `ListInferenceProfiles` and `GetInferenceProfile`; record exact profile ARN, model ID, and immutable EU destination set. Amend configuration/tests if unavailable; do not substitute global routing. |
-| U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Query current model/account/project retention data and run a real preview invocation. A retention-required model is rejected. |
-| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Obtain explicit current AWS documentation or AWS Support confirmation. Do not claim provider zero retention until resolved. |
+| U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Nova 2 Lite exposes no per-model `allowed_modes` on `bedrock-runtime`. Close only with the cumulative evidence of section 8.4: default project, account mode exactly `none`, the runtime-only model, a successful real invocation under `none`, and the documented blocking rule. A retention-required model is rejected. |
+| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Obtain explicit current AWS documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + a system-defined EU profile (prepared question: `docs/evidence/inference/aws-support-question-cross-region-retention.md`, not sent). Never infer it from the prefix, destination list, CloudTrail or a successful invocation. Do not claim provider zero retention until resolved; no live Task 7.4 invocation before it. |
 | U-4 | Which request property supplied to Amplify Gen 3 server code is the trustworthy viewer IP for guest limiting, and can clients spoof it? | Validate against current Amplify docs and a deployed request. If no trustworthy source exists, stop and revise the guest-limit architecture before release. **Resolved (2026-12-30) for the current Amplify-hosted architecture:** `CloudFront-Viewer-Address`, normalized and HMAC-pseudonymized per section 7.2; revalidate on any architecture change. Evidence: `docs/evidence/preview/client-ip-source-decision.md`. |
 | U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate real preview calls and document the query. If correlation differs, use the documented correlation field. |
 | U-6 | Does the Amplify Bedrock integration and custom full-mode role exactly permit the selected geography profile and destination models? | Inspect the integration, confirm full mode is active, and inspect the custom role and KMS key policy after deployment. Full mode has no limiting runtime session policy, so do not treat `SessionPolicy` as enforcement. |

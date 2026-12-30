@@ -45,11 +45,13 @@ This establishes that no account-level Bedrock model invocation logging configur
 
 ## Required evidence after preview exists
 
+> **Superseded (2026-12-30):** step 3 below, retrieving Nova 2 Lite `allowed_modes`, is not possible. Nova 2 Lite supports `bedrock-runtime` only, not `bedrock-mantle`, and the `bedrock-runtime` control plane exposes no per-model retention signal. U-2 now closes on the cumulative evidence in design section 8.4, and U-3 on the G0 evidence. See `docs/evidence/inference/task-7-4-live-validation-plan.md`. The 2026-12-29 observations above are unchanged.
+
 To close U-2:
 
 1. identify the exact runtime project scope used by the preview;
 2. read its project retention mode without changing it;
-3. retrieve Nova 2 Lite's authoritative `allowed_modes` through the currently supported AWS interface;
+3. ~~retrieve Nova 2 Lite's authoritative `allowed_modes` through the currently supported AWS interface;~~ (superseded: not possible, see the note above);
 4. establish the effective mode from project → account → model default;
 5. verify that the model is available under `none` only after explicit approval for any required configuration change or paid invocation;
 6. recheck that model invocation logging remains absent/disabled.
