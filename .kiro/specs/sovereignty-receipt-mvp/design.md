@@ -231,7 +231,7 @@ For a guest request, one transaction attempts two conditional upserts:
 
 For an authenticated request, the transaction increments only the shared deployment-day row. If any required upsert returns no row because its limit is reached, the transaction rolls back, so no counter is partially consumed. `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE count < limit RETURNING count` is the PostgreSQL mechanism, inside the private function `private.admit_request`, which the server calls through the relay in section 5.4. Advisory locks and attempt ledgers are not part of this design. If Amplify/PostgreSQL cannot provide atomic enforcement with bounded counter rows, implementation stops and this Spec must be amended before another mechanism is introduced.
 
-The guest `actor_key` is HMAC-SHA-256 of the normalized trusted client IP with a deployment secret. The raw IP is never stored by application code. Expired hourly rows and completed prior-day rows are deleted opportunistically during admission; the 100-attempt daily cap bounds row growth even before cleanup. Amplify platform access logs may record client IP under AWS's logging behavior; they remain outside the application table and are covered by explicit retention.
+The guest `actor_key` is the 32-byte HMAC-SHA-256 of the canonical client-IP bytes, keyed with an environment secret (separate for preview and production). The IP comes only from `CloudFront-Viewer-Address`, with the source port stripped and the address normalized as described in section 7.2. Neither the raw header nor the raw IP is ever stored by application code. Expired hourly rows and completed prior-day rows are deleted opportunistically during admission; the 100-attempt daily cap bounds row growth even before cleanup. Amplify platform access logs may record client IP under AWS's logging behavior; they remain outside the application table and are covered by explicit retention.
 
 ### 5.3 No content columns
 
@@ -460,14 +460,25 @@ The model can be billed even if signing or persistence fails. The application st
 
 The guest path performs the same strict parsing and server policy validation but has no owner or stored receipt. Before Bedrock:
 
-1. Derive the client IP only from the Amplify-documented trusted request source, normalize it, and HMAC it with a deployment secret.
+1. Derive the client IP only from `CloudFront-Viewer-Address`. Reject a missing, repeated or malformed value. Strip the source port, normalize the address to canonical bytes, and HMAC it with the environment secret (normalization contract below).
 2. Derive the fixed UTC hour window and current UTC day.
 3. In one transaction, conditionally increment the guest's hourly counter up to five and the deployment-wide daily counter up to 100. Roll back both increments if either limit is reached.
 4. Keep the admitted attempt counted even if a downstream dependency fails.
 5. Invoke Bedrock and sign a no-chain guest payload.
 6. Return answer and signed receipt without inserting a receipt row.
 
-The trusted client-IP source is an unresolved platform assumption and a ship blocker in Section 13.
+**Guest client-address source (U-4, resolved).** `CloudFront-Viewer-Address` is the approved source for the current Amplify-hosted deployment. Evidence: `docs/evidence/preview/client-ip-source-decision.md`.
+
+- **Trust:** the header is trusted only inside the Amplify-managed request path (managed firewall and CloudFront, then Amplify compute). It is a coarse rate-limit bucket key, not a user, person, account or device identity. Shared addresses (NAT, proxies, VPNs) and rotating IPv6 privacy addresses are accepted limitations.
+- **Rejected sources:** `X-Forwarded-For`, `True-Client-IP`, `Forwarded` and client-supplied `X-Real-IP` are never used. No cookie, fingerprint or user-agent key replaces the header.
+- **Normalization contract (implemented in Task 7.2):**
+  - accept only canonical IPv4 with a port, or bracketed IPv6 with a port;
+  - reject multiple values, a missing or invalid port, malformed addresses, and private, loopback, link-local and unspecified addresses;
+  - discard the port;
+  - normalize with a maintained parser, mapping IPv4-mapped IPv6 to one form;
+  - HMAC only the canonical IP bytes, and persist only the 32-byte pseudonym.
+- **Fail closed:** a missing or rejected header stops guest inference before admission and before Bedrock, with no fallback source. Authenticated requests do not use IP as identity.
+- **Revalidation:** changing hosting, adding custom proxying or a custom CDN, exposing an origin outside the managed path, or any other network-architecture change invalidates this decision and requires revalidation before guest inference relies on the header. A custom domain remains acceptable only when it terminates through the same managed Amplify/CloudFront path.
 
 ### 7.3 Verification
 
@@ -572,6 +583,7 @@ CloudTrail is retained according to the account's existing security policy. Bedr
 | Profile/Region/model/owner override | 403 `POLICY_DENIED` | None; no Bedrock call | Policy ID and code only. |
 | EU policy configuration uncertain | 503 `POLICY_DENIED` | None; no Bedrock call | Configuration category only. |
 | Guest fixed-hour or deployment UTC-day limit | 429 `RATE_LIMITED` | Bounded counter rows only | No raw IP. |
+| Guest `CloudFront-Viewer-Address` missing, repeated or rejected | Generic fail-closed error before admission (exact status and code fixed in Task 7.2); no Bedrock call | None; no counter row | Fixed reason code only; no raw header or IP. |
 | Bedrock denied/unavailable | 502/503 `INFERENCE_FAILED` | No receipt | Sanitized Bedrock category. |
 | KMS unavailable/wrong algorithm/key | 503 `NO_RECEIPT`; no answer | No receipt | Sanitized KMS category. |
 | Chain insert conflict | Internal bounded retry with rebuilt payload and new signature | Only winning complete row | Conflict counter, no owner/content. |
@@ -670,7 +682,7 @@ These points must be verified during implementation. The Spec deliberately does 
 | U-1 | Which exact active system-defined `eu.*` profile/model is available from `eu-west-1` on the implementation date? | Use `ListInferenceProfiles` and `GetInferenceProfile`; record exact profile ARN, model ID, and immutable EU destination set. Amend configuration/tests if unavailable; do not substitute global routing. |
 | U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Query current model/account/project retention data and run a real preview invocation. A retention-required model is rejected. |
 | U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Obtain explicit current AWS documentation or AWS Support confirmation. Do not claim provider zero retention until resolved. |
-| U-4 | Which request property supplied to Amplify Gen 3 server code is the trustworthy viewer IP for guest limiting, and can clients spoof it? | Validate against current Amplify docs and a deployed request. If no trustworthy source exists, stop and revise the guest-limit architecture before release. |
+| U-4 | Which request property supplied to Amplify Gen 3 server code is the trustworthy viewer IP for guest limiting, and can clients spoof it? | Validate against current Amplify docs and a deployed request. If no trustworthy source exists, stop and revise the guest-limit architecture before release. **Resolved (2026-12-30) for the current Amplify-hosted architecture:** `CloudFront-Viewer-Address`, normalized and HMAC-pseudonymized per section 7.2; revalidate on any architecture change. Evidence: `docs/evidence/preview/client-ip-source-decision.md`. |
 | U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate real preview calls and document the query. If correlation differs, use the documented correlation field. |
 | U-6 | Does the Amplify Bedrock integration and custom full-mode role exactly permit the selected geography profile and destination models? | Inspect the integration, confirm full mode is active, and inspect the custom role and KMS key policy after deployment. Full mode has no limiting runtime session policy, so do not treat `SessionPolicy` as enforcement. |
 | U-7 | Does KMS plus Bedrock plus database latency fit Amplify Gen 3 server execution limits under a cold backend? | Measure preview p95 and failure behavior. Keep non-streaming; do not release partial answers. |
