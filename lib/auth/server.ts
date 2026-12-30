@@ -1,3 +1,4 @@
+import { defaultStorageKey } from "@aws-amplifygen3/auth-js";
 import { createServerAuth } from "@aws-amplifygen3/auth-js/server";
 import { cookies } from "next/headers";
 
@@ -5,14 +6,16 @@ import { backendConfigFromEnv } from "./backend.mjs";
 import { isSessionCookieName, resolveAuthenticatedUser } from "./core.mjs";
 
 export function getBackendConfig() {
-  return backendConfigFromEnv(process.env);
+  return backendConfigFromEnv(process.env, defaultStorageKey);
 }
 
+/** Documented session cookies in the request, including every chunk. */
 export async function getSessionCookies() {
+  const policy = getBackendConfig()?.cookiePolicy;
   const jar = await cookies();
   return jar
     .getAll()
-    .filter((entry) => isSessionCookieName(entry.name))
+    .filter((entry) => isSessionCookieName(entry.name, policy))
     .map((entry) => ({ name: entry.name, value: entry.value }));
 }
 

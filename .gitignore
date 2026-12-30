@@ -44,6 +44,3 @@ yarn-error.log*
 # Editor and platform files
 .DS_Store
 .vercel/
-
-.secrets/
-/amplify.local.json

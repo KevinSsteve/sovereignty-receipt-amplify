@@ -8,7 +8,12 @@ import {
   signOutOnBackend,
   signUpOnBackend,
 } from "../../lib/auth/backend.mjs";
-import { isSessionCookieName, parseCredentials } from "../../lib/auth/core.mjs";
+import {
+  DEFAULT_COOKIE_POLICY,
+  parseCredentials,
+  planSignInCookieWrites,
+  planSignOutCookieRemoval,
+} from "../../lib/auth/core.mjs";
 import { getBackendConfig, getSessionCookies } from "../../lib/auth/server";
 
 function toSignIn(notice: string): never {
@@ -42,12 +47,22 @@ export async function signIn(formData: FormData) {
   }
 
   const result = await signInOnBackend(config, credentials);
-  if (!result.cookie) {
+  if (result.cookies.length === 0) {
     toSignIn(result.notice ?? "signin-failed");
   }
 
-  const { name, value, options } = result.cookie;
-  (await cookies()).set(name, value, options);
+  const jar = await cookies();
+  const writes = planSignInCookieWrites(
+    await getSessionCookies(),
+    result.cookies,
+    config.cookiePolicy,
+  );
+  for (const name of writes.remove) {
+    jar.delete(name);
+  }
+  for (const { name, value, options } of writes.set) {
+    jar.set(name, value, options);
+  }
   redirect("/signin");
 }
 
@@ -58,11 +73,11 @@ export async function signOut() {
     await signOutOnBackend(config, sessionCookies);
   }
 
+  // Delete only the documented session cookies, never unrelated ones.
   const jar = await cookies();
-  for (const entry of jar.getAll()) {
-    if (isSessionCookieName(entry.name)) {
-      jar.delete(entry.name);
-    }
+  const policy = config?.cookiePolicy ?? DEFAULT_COOKIE_POLICY;
+  for (const name of planSignOutCookieRemoval(sessionCookies, policy)) {
+    jar.delete(name);
   }
   toSignIn("signed-out");
 }

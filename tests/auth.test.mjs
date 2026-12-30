@@ -14,7 +14,6 @@ import {
   noticeForFailure,
   parseCredentials,
   resolveAuthenticatedUser,
-  selectSessionCookie,
   toPublicSessionView,
 } from "../lib/auth/core.mjs";
 
@@ -170,37 +169,6 @@ test("only known notice keys render", () => {
   }
 });
 
-test("session cookie selection skips empty stale variants and decodes the value", () => {
-  const cookie = selectSessionCookie([
-    "__Host-amplifygen3.session_token=; Max-Age=0; Path=/",
-    "__Secure-amplifygen3.session_token=; Max-Age=0; Path=/",
-    "unrelated=1; Path=/",
-    "__Host-amplifygen3.session_token=abc%2Bdef; Max-Age=604800; Path=/; HttpOnly",
-  ]);
-  assert.equal(cookie.name, "__Host-amplifygen3.session_token");
-  assert.equal(cookie.value, "abc+def");
-  assert.deepEqual(cookie.options, {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 604800,
-  });
-
-  const local = selectSessionCookie(["amplifygen3.session_token=v; Path=/"]);
-  assert.equal(local.options.secure, false);
-  assert.equal(local.options.httpOnly, true);
-  assert.equal(
-    selectSessionCookie(["amplifygen3.session_token=; Max-Age=0"]),
-    null,
-  );
-  assert.equal(selectSessionCookie(["other=1"]), null);
-  assert.equal(
-    selectSessionCookie(["amplifygen3.session_token=%E0%A4%A"]),
-    null,
-  );
-});
-
 test("identity is accepted only from a verified authoritative lookup", () => {
   const verified = {
     data: { user: { id: "u-1", email: "a@example.com", emailVerified: true } },
@@ -330,7 +298,8 @@ test("sign-in returns a session cookie only on success", async () => {
     }),
   );
   assert.equal(ok.notice, null);
-  assert.equal(ok.cookie.value, "abc");
+  assert.equal(ok.cookies.length, 1);
+  assert.equal(ok.cookies[0].value, "abc");
 
   const unverified = await signInOnBackend(
     config,
@@ -340,7 +309,7 @@ test("sign-in returns a session cookie only on success", async () => {
       cookies: ["amplifygen3.session_token=should-not-count; Path=/"],
     }),
   );
-  assert.deepEqual(unverified, { notice: "signin-failed", cookie: null });
+  assert.deepEqual(unverified, { notice: "signin-failed", cookies: [] });
 
   const wrong = await signInOnBackend(
     config,
@@ -354,7 +323,7 @@ test("sign-in returns a session cookie only on success", async () => {
     { email: "user@example.com", password: FAKE_PASSWORD },
     fakeFetch(200),
   );
-  assert.deepEqual(noCookie, { notice: "unavailable", cookie: null });
+  assert.deepEqual(noCookie, { notice: "unavailable", cookies: [] });
 });
 
 test("network failure and timeouts become the generic unavailable notice", async () => {
@@ -366,7 +335,7 @@ test("network failure and timeouts become the generic unavailable notice", async
     { email: "user@example.com", password: FAKE_PASSWORD },
     failing,
   );
-  assert.deepEqual(result, { notice: "unavailable", cookie: null });
+  assert.deepEqual(result, { notice: "unavailable", cookies: [] });
   assert.equal(JSON.stringify(result).includes("ECONNREFUSED"), false);
 });
 

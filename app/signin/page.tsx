@@ -98,8 +98,10 @@ export default async function SignInPage({
           <section aria-labelledby="signup-heading">
             <h2 id="signup-heading">Create an account</h2>
             <p>
-              Your email address must be verified before you can sign in. Use
-              the link in the verification email, then sign in here.
+              Your email address must be verified before you can sign in. Open
+              the link in the verification email. Opening it verifies the
+              address but does not sign you in, so return here afterwards and
+              sign in with your email and password.
             </p>
             <form action={signUp}>
               <p>
