@@ -96,10 +96,18 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Evidence:** `docs/evidence/preview/deployment.md`. For this preview gate, Basic is supported by AWS's documented default plus no paid-plan/overage acceptance; the inspected API did not return the actual account plan, so U-9 remains open for release. Manual `SOURCE_CLI` deployment did not return a Git SHA; provenance is the recorded clean `main` commit, validation, exact command, AWS upload/deployment ID, and clean post-deploy tree, not AWS-native source attestation.
   - **Validate:** Preview is public, `/api/health` responds, plan/no-overage status is recorded, and no legacy Amplify workflow was used.
 
-- [ ] **3.3 Complete deployed checks for client IP and platform limits.**
+- [x] **3.3 Complete deployed checks for client IP and platform limits.**
   - **Depends on:** 3.2.
   - Finish Tasks 1.4 and the measured portions of U-7/U-8 that require a real preview.
   - **Validate:** Trusted-IP behavior and basic public reachability are recorded before guest or inference work proceeds.
+  - **Evidence:**
+    - diagnostic results: `docs/evidence/preview/client-ip-diagnostic-results.md` (2026-12-29);
+    - client-IP source decision: `docs/evidence/preview/client-ip-source-decision.md` (2026-12-30).
+  - **Status:**
+    - **Reachability:** basic public reachability of preview was proven without a session (`/`, `/api/health`, `/signin`, `/receipts`, `/verify` returned 200).
+    - **Header behavior:** tested in preview. `CloudFront-Viewer-Address` was replaced by infrastructure and unaffected by spoofed `X-Forwarded-For` prefixes. `X-Forwarded-For`, `True-Client-IP` and `Forwarded` keep caller values.
+    - **U-4:** closed for the current Amplify architecture by Product Owner decision. `CloudFront-Viewer-Address` is the approved guest source. It is normalized and HMAC-pseudonymized in Task 7.2, and any architecture change requires revalidation.
+    - **U-7:** open. Bedrock, KMS and database latency are measured in Task 7.4.
 
 ## 4. Add authentication and the secure database foundation
 

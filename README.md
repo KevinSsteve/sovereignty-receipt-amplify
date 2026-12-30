@@ -30,7 +30,7 @@ The preview evidence, including the verification-link and natural-expiry limits,
 
 Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
-Client-IP source selection (U-4) remains open, so no guest rate limiting exists.
+Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest rate limiting is not implemented yet, and guest inference does not exist. Task 7.2 will normalize the header and HMAC-pseudonymize the address, and the raw IP will not be stored. Any change to hosting, proxying, CDN or origin exposure requires revalidation. Evidence: [`docs/evidence/preview/client-ip-source-decision.md`](docs/evidence/preview/client-ip-source-decision.md).
 
 ## Prerequisites
 

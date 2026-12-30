@@ -1,5 +1,7 @@
 # Preview client-IP diagnostic results (Task 3.3)
 
+> **Decision note (2026-12-30):** the Product Owner later closed U-4 for the current Amplify-hosted architecture by combining these observations with official AWS documentation. `CloudFront-Viewer-Address` is the approved guest source. See [`client-ip-source-decision.md`](client-ip-source-decision.md). The historical observations and conclusion below are unchanged.
+
 **Conclusion: the evidence is not sufficient to close U-4. Task 3.3 remains incomplete.** No client-IP source is trusted yet. One candidate looks promising and needs a small amount of further evidence (see "Decision").
 
 All values below are sanitized. No raw IP, forwarding header, token, HMAC key, expiry timestamp, account identifier, ARN, private console URL, production reserved URL or complete raw response was recorded. Digest labels (`D1`, `D2`, …) are per-run aliases for HMAC digests and carry no address information.
