@@ -76,10 +76,13 @@ Amplify Gen 3 Next.js app, eu-west-1
   |
   +--> Amplify Auth (email verification and sessions)
   |
-  +--> Amplify Data API / managed PostgreSQL, eu-west-1
-  |      |-- receipts: owner SELECT through RLS
-  |      |-- server inserts through service_role
-  |      `-- bounded usage counters, no client grants
+  +--> Amplify Data API, eu-west-1 (browser reads only)
+  |      `-- receipts: owner SELECT through RLS as `authenticated`
+  |
+  +--> Amplify PostgreSQL relay via @aws-amplifygen3/db-js (server only)
+  |      |-- receipt chain reads and complete signed inserts
+  |      |-- private.admit_request (bounded counters, one transaction)
+  |      `-- privileged: bypasses RLS; narrow typed server module only
   |
   +--> Amazon Bedrock Runtime, eu-west-1 source endpoint
   |      `-- exact geography-scoped eu.* inference profile
@@ -103,7 +106,7 @@ Public repository and /keys/v1.json
 | TB-1 Browser to Amplify | Server route handler | All browser input, uploaded receipts, optional text, extra JSON fields | Strict schemas, size limits, no owner/model/Region control, generic errors. |
 | TB-2 Edge to EU server | Amplify server runtime in `eu-west-1` | Global CDN/TLS edge and public internet | Do not claim EU-only network termination; POST content; HTTPS. |
 | TB-3 Session to owner | Verified Amplify Auth session | Request-supplied IDs and bearer strings not verified by Auth | Server extracts verified subject; no `owner_id` input. |
-| TB-4 Server to database | Dedicated environment role/service path | Browser Data API callers | RLS for reads; no client writes; service code rechecks ownership before bypassing RLS. |
+| TB-4 Server to database | Server-only `db-js` relay module authenticated by the environment execution identity | Browser Data API callers | Browser: Data API reads under RLS, no client writes. Server: privileged relay that bypasses RLS, so the server module is the authorization boundary (section 5.4). |
 | TB-5 Server to Bedrock | Exact policy allowlist and IAM role | Client overrides, changed configuration, non-EU/global profiles | Pre-invocation application gate plus exact-resource IAM allowlist. |
 | TB-6 Server to KMS | Exact key ARN and key policy | Browser, other keys/algorithms, and unrelated AWS principals | `kms:Sign` only; expected key/algorithm validation; no private-key export. |
 | TB-6A Amplify build to production role | Reviewed source, lockfile, and approved production commit | Package lifecycle/build scripts and compromised dependencies | Amplify gives build steps the environment role's permissions. Minimize scripts/dependencies, review lockfile changes, deploy only the approved public commit, and disclose that the receipt does not attest build integrity. |
@@ -192,9 +195,10 @@ Constraints:
 - payload/signature/hash/key fields non-empty;
 - sequence greater than zero;
 - first sequence requires null predecessor; later sequences require non-null predecessor;
-- an append-only trigger rejects UPDATE and DELETE;
-- index `(owner_id, sequence desc)`;
+- an append-only trigger rejects UPDATE and DELETE (a statement trigger also rejects TRUNCATE);
 - index `(owner_id, receipt_id)`.
+
+Index decision: owner-scoped reads in reverse sequence order use the unique btree index on `(owner_id, sequence)`, which PostgreSQL scans backwards for `order by sequence desc`. A separate `(owner_id, sequence desc)` index is intentionally omitted. A later migration may add an index only if a real preview query plan shows a need.
 
 Before every insert, server code recomputes and compares the duplicated `receipt_id`, `sequence`, `previous_receipt_hash`, `payload_hash`, and `key_id` columns against the canonical signed payload/envelope. Export repeats this check and fails closed on a mismatch, preventing database metadata from diverging from signed metadata.
 
@@ -206,7 +210,7 @@ RLS/grants:
 - No INSERT/UPDATE/DELETE grants to `authenticated`.
 - No grants or policies for `anon`.
 
-The server's SigV4 `service_role` bypasses RLS, as documented by [Amplify API keys and roles](https://docs.aws.amazon.com/amplify/latest/userguide/backend-keys.html). This is why owner derivation and narrow route code are separate mandatory controls.
+Server writes do not use the Data API. They go through the privileged server database path in section 5.4, which bypasses RLS. This is why owner derivation and narrow route code are separate mandatory controls.
 
 ### 5.2 `usage_counters`
 
@@ -225,13 +229,54 @@ For a guest request, one transaction attempts two conditional upserts:
 1. increment the guest's `guest_hour` row only while `count < 5`;
 2. increment the shared `deployment_day` row only while `count < 100`.
 
-For an authenticated request, the transaction increments only the shared deployment-day row. If any required upsert returns no row because its limit is reached, the transaction rolls back, so no counter is partially consumed. `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE count < limit RETURNING count` is the intended PostgreSQL mechanism; an equivalent single-statement/function transaction is acceptable if Amplify's Data API requires it. Advisory locks and attempt ledgers are not part of this design. If Amplify/PostgreSQL cannot provide atomic enforcement with bounded counter rows, implementation stops and this Spec must be amended before another mechanism is introduced.
+For an authenticated request, the transaction increments only the shared deployment-day row. If any required upsert returns no row because its limit is reached, the transaction rolls back, so no counter is partially consumed. `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE count < limit RETURNING count` is the PostgreSQL mechanism, inside the private function `private.admit_request`, which the server calls through the relay in section 5.4. Advisory locks and attempt ledgers are not part of this design. If Amplify/PostgreSQL cannot provide atomic enforcement with bounded counter rows, implementation stops and this Spec must be amended before another mechanism is introduced.
 
 The guest `actor_key` is HMAC-SHA-256 of the normalized trusted client IP with a deployment secret. The raw IP is never stored by application code. Expired hourly rows and completed prior-day rows are deleted opportunistically during admission; the 100-attempt daily cap bounds row growth even before cleanup. Amplify platform access logs may record client IP under AWS's logging behavior; they remain outside the application table and are covered by explicit retention.
 
 ### 5.3 No content columns
 
 No table, view, materialized view, audit table, error table, analytics event, or rate-limit table has a prompt or response column. Database migration review and `aws amplifygen3 db lint --fail-on error` are release gates.
+
+### 5.4 Database access paths
+
+**Browser data path.**
+
+- The authenticated browser reads `receipts` through the Amplify Data API as the `authenticated` role.
+- PostgreSQL RLS limits rows by `(select auth.uid()) = owner_id`.
+- Browser roles have no receipt write permission, and `anon` has no receipt access.
+- `usage_counters` and the `private` schema are not exposed through the Data API: the Data API serves only `public`, and neither has a grant for browser roles.
+
+**Server database path.**
+
+- Deployed Next.js server code uses the official Amplify PostgreSQL relay through `@aws-amplifygen3/db-js`.
+- The relay authenticates with the Amplify environment execution identity. No static database credential is stored in code or environment variables.
+- The connection reaches PostgreSQL as the documented server/admin database role (`amplify_admin`). That role owns the migrated objects and bypasses RLS, so application code is the authorization boundary.
+- Before every receipt operation, the server calls the authoritative Auth lookup and derives `owner_id` from it. Request-controlled owner IDs never enter a database query.
+- This path is used for:
+  - reading the owner's latest sequence and payload hash;
+  - inserting a complete signed receipt;
+  - retrying chain conflicts in a bounded workflow;
+  - calling `private.admit_request`;
+  - other transactions that separate Data API requests cannot express safely.
+- `private.admit_request` stays in the private schema as `SECURITY INVOKER`. It has no grant to `anon` or `authenticated`, no public wrapper and no `SECURITY DEFINER`, so no browser caller can execute it.
+
+**Trust boundary.** The direct server database path is privileged: it can bypass RLS. Therefore:
+
+- it exists only in server-only modules and is never imported into browser code;
+- it exposes narrowly typed operations, never arbitrary SQL, and request text never becomes SQL;
+- every value is passed as a query parameter;
+- runtime code performs no DDL, never disables triggers or RLS, and never updates, deletes or truncates receipts;
+- transaction and statement timeouts are bounded;
+- the connection pool is conservative for Amplify hosting compute, and connection cleanup or reuse follows the official `db-js` guidance;
+- errors map to fixed, content-free categories.
+
+**Why the Data API is not used for admission.**
+
+- `private` is not served by the Data API.
+- Guest admission needs two conditional counter increments in one all-or-nothing transaction. Separate Data API calls cannot provide that.
+- A public RPC would add browser-visible attack surface for no benefit.
+
+The private PostgreSQL function called through the server relay is therefore the smallest supported design.
 
 ## 6. Receipt contract and cryptography
 
@@ -505,7 +550,7 @@ No fallback changes model, profile, geography, key, algorithm, or persistence be
 ### 11.1 Automated layers
 
 - Unit: strict request/receipt schemas, UTF-8 byte bounds, policy gate order, domain-separated hashes, RFC 8785 vectors, pinned DER-conversion library vectors, key fingerprint, error sanitizer, and conditional counter upserts.
-- Database integration: migrations, constraints, append-only trigger, RLS as User A/User B/anon, service insert, chain conflict.
+- Database integration: migrations, constraints, append-only trigger, RLS as User A/User B/anon, server-path (`db-js`) insert, `private.admit_request`, chain conflict.
 - AWS integration in preview: exact `eu.*` invocation, IAM denial, KMS Sign/GetPublicKey vectors, retention mode, CloudTrail correlation.
 - Browser: anonymous verifier on mobile/desktop, tampering, text mismatch, export round trip.
 - Privacy: unique canary search across all configured stores/logs/evidence.

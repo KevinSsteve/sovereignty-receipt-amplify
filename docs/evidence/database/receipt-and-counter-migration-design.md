@@ -34,7 +34,7 @@ Source: the installed `aws-amplify` v3 skill (backend migration, grants/RLS, Pos
 | checks | constraints | See "Counter constraints" |
 | `private.admit_request(text, bytea)` | function | The only admission path |
 
-**No `(owner_id, sequence desc)` index:** the design lists one, but the unique btree index on `(owner_id, sequence)` already serves `order by sequence desc` by reading backwards. A second index would only slow inserts. If a deployed query plan shows otherwise, a later migration adds it.
+**Index decision (approved, recorded in `design.md` 5.1):** the unique btree index on `(owner_id, sequence)` supports an owner filter and reverse sequence ordering, because PostgreSQL scans it backwards for `order by sequence desc`. A separate `(owner_id, sequence desc)` index is intentionally omitted. A later migration may add an index only if a real preview query plan shows a need.
 
 **Not created:** no extension (no database UUID generation is needed, so no `pgcrypto`), no test rows, no users, no event or attempt table, no view, no `public` function.
 
@@ -49,11 +49,11 @@ Source: the installed `aws-amplify` v3 skill (backend migration, grants/RLS, Pos
 
 RLS is enabled explicitly on both tables (Amplify also enables it by default). No `USING (true)`, no RLS disable and no `SECURITY DEFINER` appears. There is no anonymous receipt lookup: `/verify` works on receipt JSON in the browser.
 
-Explicit `revoke all` comes before the single grant, so the result does not depend on platform defaults. The migration does not name `service_role`, because the documentation does not say that it exists as a Postgres role. Revoking from it could fail the migration.
+Explicit `revoke all` comes before the single grant, so the result does not depend on platform defaults. The migration does not name `service_role`: the approved server path does not use it (see below), so no grant to it is needed.
 
 ## Append-only mechanism
 
-A row trigger rejects every `UPDATE` and `DELETE`, and a statement trigger rejects `TRUNCATE`. Triggers fire for every role in normal execution, including the server's database connection and `service_role`. Only `INSERT` is possible. The error is the fixed SQLSTATE `SRA01` with no row data.
+A row trigger rejects every `UPDATE` and `DELETE`, and a statement trigger rejects `TRUNCATE`. Triggers fire for every role in normal execution, including the server's `db-js` connection as the owner role `amplify_admin`. Only `INSERT` is possible. The error is the fixed SQLSTATE `SRA01` with no row data.
 
 Consequences:
 
@@ -103,16 +103,20 @@ There is no raw IP, user ID, prompt or response column.
 - **Advisory locks:** the approved design excludes them. They add a second locking protocol outside the rows they protect, and they need careful key management.
 - **Event ledger:** one row per attempt grows without bound and stores more than the design needs. The fixed-window counters cap growth at one row per guest-hour and one per day.
 
-## Function schema and exposure decision
+## Server database path and exposure decision (approved)
 
-Both functions are in `private`, a schema the Data API does not serve, so `/rest/rpc` cannot reach them. `EXECUTE` is revoked from `public`, `anon` and `authenticated`.
+The Product Owner selected the official Amplify PostgreSQL relay, `@aws-amplifygen3/db-js`, for future server-only writes and admission. The full architecture and the controls on the privileged path are in `design.md` section 5.4.
 
-**Supported caller:** the Amplify documentation names `@aws-amplifygen3/db-js` (`createDatabaseConnector().pgConfig()`) as the way deployed server code connects to Postgres. It connects through the branch's Postgres relay as `amplify_admin`, the role that owns migrated objects. As owner, it can execute the private function and write the counter table without any grant. That is why both functions are `SECURITY INVOKER` and **no `SECURITY DEFINER` is used.**
-
-**Needs a design decision before the admission route is built:**
-
-- **New dependency:** this path adds `@aws-amplifygen3/db-js` and a direct database connection to the inference route. The current Spec names the SigV4 `service_role` Data API path for server writes.
-- **The alternative also needs one:** exposing the function to `service_role` instead would mean a `public` function at `/rest/rpc` with a grant to a role this migration cannot name safely. Neither is applied silently.
+- **Selected path:** `db-js` connects deployed server code to Postgres through the branch relay with the environment execution identity. It reaches PostgreSQL as `amplify_admin`, which owns the migrated objects. The server will use it to:
+  - read the owner's latest sequence and payload hash;
+  - insert complete signed receipts;
+  - retry chain conflicts;
+  - call `private.admit_request`.
+- **Dependency not added yet:** the dependency is **not** added by this PR. The package version, connection lifecycle and server integration belong to the later server-path task.
+- **The function stays private:** `private.admit_request` remains in `private`, `SECURITY INVOKER`, with `EXECUTE` revoked from `public`, `anon` and `authenticated`. No public RPC, no `SECURITY DEFINER` wrapper and no grant to `service_role` is needed or created. The owner role executes it directly.
+- **Browser reads:** the Data API remains the browser read path for `receipts` only, as `authenticated` under the owner RLS policy.
+- **Accepted trust boundary:** `amplify_admin` bypasses RLS. That broad boundary is accepted only together with the narrow server-module controls in `design.md` 5.4: server-only imports, typed operations, parameterized queries, no DDL or trigger/RLS changes, no receipt update, delete or truncate, bounded timeouts, a conservative pool, and content-free errors.
+- **Testing:** the server path must be tested after the migration is applied (see below).
 
 ## Test plan for a real preview database (Task 4.2 and 4.3)
 
@@ -126,7 +130,18 @@ Both functions are in `private`, a schema the Data API does not serve, so `/rest
 | Admission | Five guest admissions pass and the sixth returns `guest_limit`. At deployment count 100, guest and authenticated calls return `deployment_limit`, and the guest row is unchanged |
 | Concurrency | Parallel calls (for example 50 concurrent guest calls with one key, and mixed calls near 100) never exceed either cap, and no deadlock is reported |
 | Window rollover | Behavior at an hour or day boundary, and cleanup of expired rows |
-| Server path | `db-js` can call `private.admit_request` from a preview deployment under `SCOPED` mode |
+
+
+### Server path (later server-path task, after the migration is applied)
+
+1. Install and exactly pin the official `@aws-amplifygen3/db-js`, with lifecycle scripts disabled. Review its licence and its `npm audit` result.
+2. Confirm it is imported only by server-only modules, and that the browser bundles contain no database connector.
+3. Connect through the documented branch relay from a preview deployment under `SCOPED` mode. Confirm the effective database role without printing credentials.
+4. Call `private.admit_request` and check the guest, authenticated and limit results.
+5. Insert a synthetic receipt through the server path. Prove the append-only triggers reject `UPDATE`, `DELETE` and `TRUNCATE`.
+6. Prove there is no arbitrary-SQL endpoint, and that `/rest/rpc` does not serve the private function.
+7. Measure connection acquisition and query latency.
+8. Test bounded concurrency and pool behavior, and confirm every connection is closed or safely reused.
 
 Fixtures must be synthetic and must account for the append-only rule: receipt rows written during testing stay in preview.
 
@@ -142,6 +157,10 @@ aws amplifygen3 db lint --app sovereignty-receipt --env preview --schema public,
 ```
 
 `db lint` and `local migration apply` need a container runtime or a local `psql` 16+, and none is available in this session. **No migration was applied, and no lint was run.**
+
+## Optional read-only capability probe: not run
+
+The probe (PostgreSQL major version, current role, whether `service_role` and `amplify_admin` exist, whether `private` exists, schema-creation privilege) was skipped. `aws amplifygen3 db query` runs `psql`, either in a local container or from a local `psql`. This session has neither, and installing one is out of scope. The decision does not depend on the probe: it follows the current Amplify documentation.
 
 ## Static tests
 
