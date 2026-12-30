@@ -67,7 +67,10 @@ test("temporary code is imported only by temporary code and is never linked in t
 
 test("phases are fixed: no client count, key, address, SQL or window", () => {
   const phases = code("lib/diagnostics/usage-admission/phases.mjs");
-  assert.match(phases, /export const GUEST_BURST_SIZE = 20;/);
+  // Exactly 10: larger reopens the relay-capacity risk, below 6 cannot show
+  // the sixth-request denial, and anything but a literal is not fixed.
+  assert.match(phases, /export const GUEST_BURST_SIZE = 10;/);
+  assert.equal((phases.match(/GUEST_BURST_SIZE/g) ?? []).length, 2);
   assert.match(phases, /export const AUTHENTICATED_BATCH_SIZE = 20;/);
   assert.match(phases, /Array\.from\(\{ length: GUEST_BURST_SIZE \}/);
   assert.match(phases, /index < AUTHENTICATED_BATCH_SIZE;/);

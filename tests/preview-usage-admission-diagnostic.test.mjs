@@ -431,7 +431,7 @@ test("the real adapter is built once and opens and closes one pg.Client per admi
     ).json();
     assert.deepEqual(burst.counts, {
       admitted: 5,
-      rate_limited: 15,
+      rate_limited: 5,
       unavailable: 0,
       invalid_guest_source: 0,
     });
@@ -453,7 +453,7 @@ test("the real adapter is built once and opens and closes one pg.Client per admi
   }
   assert.equal(builds, 1);
   assert.equal(log.connectors, 1);
-  assert.equal(log.clients.length, 22);
+  assert.equal(log.clients.length, 12, "10 burst + 1 guest + 1 authenticated");
   assert.ok(log.clients.every((client) => client.ended));
   assert.equal(day, 6);
   assert.equal(counters.size, 1, "one pseudonym for the one viewer");
@@ -461,8 +461,10 @@ test("the real adapter is built once and opens and closes one pg.Client per admi
 
 // ---------------------------------------------------------------- phases
 
-test("guest_burst runs exactly 20 concurrent admissions with the same request", async () => {
-  assert.equal(GUEST_BURST_SIZE, 20);
+test("guest_burst runs exactly 10 concurrent admissions with the same request", async () => {
+  assert.equal(GUEST_BURST_SIZE, 10);
+  // Above 5 so the sixth request is always shown refused.
+  assert.ok(GUEST_BURST_SIZE >= 6);
   const admission = mockAdmission();
   const d = deps({ admission });
   const response = await call(request({ body: body("guest_burst") }).req, d);
@@ -470,13 +472,13 @@ test("guest_burst runs exactly 20 concurrent admissions with the same request", 
   const result = await response.json();
   assert.deepEqual(result.counts, {
     admitted: 5,
-    rate_limited: 15,
+    rate_limited: 5,
     unavailable: 0,
     invalid_guest_source: 0,
   });
   assert.equal(result.status, "completed");
-  assert.equal(result.latency.calls, 20);
-  assert.equal(admission.state.calls.length, 20);
+  assert.equal(result.latency.calls, 10);
+  assert.equal(admission.state.calls.length, 10);
   assert.ok(
     admission.state.calls.every((req) => req === admission.state.calls[0]),
   );
@@ -484,6 +486,41 @@ test("guest_burst runs exactly 20 concurrent admissions with the same request", 
     actorType: "guest",
     cloudFrontViewerAddress: VIEWER,
   });
+});
+
+test("no client value can change the burst count", async () => {
+  // Extra fields are refused by the gate; the count is the server constant.
+  for (const extra of [
+    { count: 100 },
+    { burst: 1 },
+    { size: "20" },
+    { n: 6 },
+  ]) {
+    const admission = mockAdmission();
+    const d = deps({ admission });
+    await expect404(
+      await call(
+        request({
+          body: JSON.stringify({
+            nonce: NONCE,
+            phase: "guest_burst",
+            ...extra,
+          }),
+        }).req,
+        d,
+      ),
+    );
+    assert.equal(admission.state.calls.length, 0);
+  }
+  for (const headers of [{ "x-burst-count": "100" }, { "x-count": "1" }]) {
+    const admission = mockAdmission();
+    const response = await call(
+      request({ body: body("guest_burst"), extraHeaders: headers }).req,
+      deps({ admission }),
+    );
+    assert.equal((await response.json()).latency.calls, 10);
+    assert.equal(admission.state.calls.length, 10);
+  }
 });
 
 test("guest_once after a burst is rate limited; guest_at_daily_limit is refused at the cap", async () => {

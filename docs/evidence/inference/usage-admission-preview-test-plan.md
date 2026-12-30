@@ -20,8 +20,8 @@
 
 | Phase | Server-side action | Expected from a clean actor-hour window |
 | --- | --- | --- |
-| `guest_burst` | 20 concurrent guest admissions, each with the request's own `CloudFront-Viewer-Address` | 5 `admitted`, 15 `rate_limited`, 0 `unavailable`, 0 `invalid_guest_source` |
-| `guest_once` | 1 guest admission | after a burst: 1 `rate_limited` |
+| `guest_burst` | 10 concurrent guest admissions (a fixed constant; at most 10 simultaneous guest relay connections), each with the request's own `CloudFront-Viewer-Address` | 10 calls: 5 `admitted`, 5 `rate_limited`, 0 `unavailable`, 0 `invalid_guest_source` |
+| `guest_once` | 1 guest admission | immediately after a burst: 0 `admitted`, 1 `rate_limited` |
 | `authenticated_once` | 1 authenticated admission (`NULL` key, no user) | 1 `admitted`; only `deployment_day` changes |
 | `authenticated_batch` | at most 20 sequential authenticated admissions (a fixed constant); stops at the first non-`admitted` result | `admitted` up to the remaining daily budget |
 | `guest_at_daily_limit` | 1 guest admission | at the daily cap: 1 `rate_limited`, and no guest-hour increment |
@@ -68,8 +68,8 @@ select count(*) as rows from public.usage_counters;
 2. Set `SOVEREIGNTY_GUEST_HMAC_KEY` with `--secret --scope ALL --env preview`, then the three diagnostic variables.
 3. Deploy the reviewed harness commit from a clean `git archive` export, and record the deployment ID.
 4. Check the route: no token gives 404; `/api/infer` gives 404.
-5. `guest_burst` once: **5 `admitted`, 15 `rate_limited`**.
-6. `guest_once`: **`rate_limited`**. Another request is refused.
+5. `guest_burst` once: **10 calls: 5 `admitted`, 5 `rate_limited`**, 0 `unavailable`, 0 `invalid_guest_source`.
+6. `guest_once`: **0 `admitted`, 1 `rate_limited`**. Another request is refused.
 7. `authenticated_once`: **`admitted`**.
 8. Read-only inspection:
    - one `guest_hour` row with count **5**, a 32-byte key, not the sentinel, the current window and a 1-hour length;
@@ -84,7 +84,7 @@ select count(*) as rows from public.usage_counters;
 
 1. Set fresh diagnostic variables (a new token and expiry), with the **same** HMAC key.
 2. Deploy the **same** reviewed harness commit, and record the deployment ID.
-3. `guest_burst` once: **exactly 5 `admitted`, 15 `rate_limited`**. This shows same-key concurrency.
+3. `guest_burst` once: **exactly 5 `admitted`, 5 `rate_limited`** (10 calls). This shows same-key concurrency.
 4. Read-only inspection:
    - a new `guest_hour` row for H+1 with count 5;
    - P's hour-H row is **gone**, removed by the opportunistic cleanup (at most 50 rows per call);
@@ -101,10 +101,10 @@ This phase uses up the preview deployment-day budget for the rest of that UTC da
 
 1. **Window X** (a guest hour where P has not been used yet): set fresh variables and deploy the same harness commit.
 2. `authenticated_batch` four times: about 11 → 91, each call 20 `admitted` and `completed`.
-3. **Mixed concurrency:** start `guest_burst` and `authenticated_batch` at the same time, as two concurrent requests. Demand is up to 5 + 20 against 9 remaining.
+3. **Mixed concurrency:** start `guest_burst` and `authenticated_batch` at the same time, as two concurrent requests. `guest_burst` contributes at most 5 admitted requests and `authenticated_batch` up to 20. A demand of up to 25 is well above the 9 remaining, so the remaining capacity is fully tested.
 4. Read-only inspection:
    - `deployment_day` = **exactly 100**, never more;
-   - the admitted counts across both responses sum to **9**;
+   - the admitted counts across both responses sum to **exactly the remaining deployment budget** (9, if the count was 91);
    - P's X row is at most 5.
 5. Unset the variables and restore `main`.
 6. **Window X+1** (a fresh guest hour): set the variables, deploy, run `guest_at_daily_limit`, and expect **`rate_limited`**.
@@ -161,6 +161,6 @@ Live IPv6 and day rollover may stay open as documented.
 
 ## Open live-test questions
 
-1. **Relay connection capacity:** `guest_burst` opens 20 concurrent relay connections. If the relay or the branch database has a lower connection limit, some calls return `unavailable`. That is a test failure to investigate, not a pass. Should the burst size be lowered (for example to 10) before execution?
+1. **Relay connection capacity:** `guest_burst` is fixed at 10 (Product Owner decision; previously 20), so at most 10 simultaneous guest relay connections. In the mixed phase, one more connection from `authenticated_batch` may be open at the same time. If the relay or branch database still refuses connections, some calls return `unavailable`. That is a test failure to investigate, not a pass.
 2. **Relay timeouts:** whether the relay enforces `statement_timeout`, how the query timeout behaves, and whether the connection closes afterwards. This is the `timeout_probe`, which still needs authorization.
 3. **Per-instance singleton:** Amplify may serve requests from several server instances. Each creates its own adapter once. Responses cannot show which instance served them, and that does not affect the correctness of the counters.
