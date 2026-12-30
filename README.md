@@ -32,7 +32,7 @@ The preview evidence, including the verification-link and natural-expiry limits,
 
 Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
-Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest rate limiting is not implemented yet, and guest inference does not exist. Task 7.2 will normalize the header and HMAC-pseudonymize the address, and the raw IP will not be stored. Any change to hosting, proxying, CDN or origin exposure requires revalidation. Evidence: [`docs/evidence/preview/client-ip-source-decision.md`](docs/evidence/preview/client-ip-source-decision.md).
+Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist, and no counter row has been written. The Task 7.2 server code is local only and has never run against `preview`. It normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes with `SOVEREIGNTY_GUEST_HMAC_KEY`, and calls `private.admit_request` through `db-js`. The raw IP is never stored. The live preview counter, concurrency and AT-5 checks are still pending, so Task 7.2 is incomplete. Evidence: [`docs/evidence/inference/usage-admission-local-design.md`](docs/evidence/inference/usage-admission-local-design.md). Any change to hosting, proxying, CDN or origin exposure requires revalidation. Evidence: [`docs/evidence/preview/client-ip-source-decision.md`](docs/evidence/preview/client-ip-source-decision.md).
 
 ## Prerequisites
 
@@ -65,7 +65,7 @@ Run all checks together with:
 npm run check
 ```
 
-`npm audit` is not clean. It reports two known high findings from a transitive dependency of the official Amplify Auth package, accepted for `preview` only. See [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
+`npm audit` is not clean. It reports three high entries for one known advisory (GHSA-q747-mqgr-4gh7) in a transitive dependency of the official Amplify Auth package: `better-auth`, `@aws-amplifygen3/auth-js`, and `@aws-amplifygen3/db-js`, which depends on `auth-js`. They are accepted for `preview` development only, and production stays blocked. See [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
 ## Local development
 
