@@ -1004,3 +1004,34 @@ test("named administrator and runtime permissions are unchanged by root recovery
     assert.equal(doc.Statement.length, phase === "bootstrap" ? 7 : 6);
   }
 });
+
+test("the transition ignores object key order (KMS read-back reorders condition keys)", () => {
+  // Reverse the key order of every object in the bootstrap read-back.
+  const reorder = (v) =>
+    Array.isArray(v)
+      ? v.map(reorder)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v)
+              .reverse()
+              .map(([k, x]) => [k, reorder(x)]),
+          )
+        : v;
+  const readBack = JSON.stringify(reorder(JSON.parse(render("bootstrap"))));
+  assert.notEqual(readBack, JSON.stringify(JSON.parse(render("bootstrap"))));
+  assert.deepEqual(checkKmsTransition(readBack, render("final")), {
+    ok: true,
+    violations: [],
+    removed: ["TemporaryVectorSigner"],
+  });
+  assert.deepEqual(check(readBack, "bootstrap"), []);
+  // A real change is still caught after reordering.
+  const changed = edit(
+    "final",
+    (d) =>
+      (sid(d, "RootRecoveryPolicyUpdate").Condition.BoolIfExists[
+        "kms:BypassPolicyLockoutSafetyCheck"
+      ] = "true"),
+  );
+  assert.equal(checkKmsTransition(readBack, changed).ok, false);
+});

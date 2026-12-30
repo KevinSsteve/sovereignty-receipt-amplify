@@ -140,14 +140,14 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Validate:** Official JCS vectors, Unicode/line-ending cases, safe-integer edges, and exact-text mismatch tests pass.
   - **Evidence:** `docs/evidence/crypto/jcs-content-hashing.md`. Uses `canonicalize` 5.1.0 (exact pin, 0 dependencies). RFC 8785 reference vectors pass byte for byte. The 4,096-byte canonical limit holds at the boundaries. Domain-separated content hashes match independent vectors. Salts are random and testable, the payload hash covers exact canonical bytes, and the verification helper gives separate input/output verdicts. 27 Node tests (133 total) and 17 browser checks pass, and 11 mutations were caught.
 
-- [ ] **5.3 Select, pin, and test the KMS DER verification adapter.**
+- [x] **5.3 Select, pin, and test the KMS DER verification adapter.**
   - **Depends on:** 5.2.
   - Select a small maintained and reviewed library for DER-to-WebCrypto signature conversion, pin its exact version, and document the review rationale.
   - Implement SPKI fingerprinting, library-backed DER conversion, browser P-256/SHA-256 verification, manifest lookup, and chain-link verification. Preserve KMS DER signatures unchanged and implement no custom elliptic-curve arithmetic or low-S normalization.
   - **Validate:** Fixed KMS-generated positive and negative vectors pass; malformed DER and signatures that do not verify are rejected; an otherwise valid high-S KMS signature is not rejected solely for its representation; changing a signed semantic payload value fails while JSON whitespace/key order alone does not.
   - **Gates:** this task has a local implementation gate and a real KMS vector gate. The checkbox is marked only when both pass.
   - **Local implementation gate: complete** (PR #14). Evidence: `docs/evidence/crypto/der-signature-verifier.md`. Implemented with `@noble/curves` 2.5.2: DER-to-P1363 adapter, strict DER handling, manifest schema, SPKI fingerprint/import, browser signature verification, high-S behavior, chain-link verification, local/public test vectors, and Node.js 24 and Chromium tests.
-  - **Real KMS vector gate: open, owned by Task 6.2.** This task remains incomplete only because fixed real preview-KMS vectors are missing. Task 6.2 creates the preview key and runs this gate; Task 5.3 and Task 6.2 are marked complete together when those vectors pass.
+  - **Real KMS vector gate: complete** (run by Task 6.2 on 2026-12-30). Evidence: `docs/evidence/security/preview-kms-key-and-vector.md`. A real preview-KMS signature (high-S, DER unchanged) over the fixed synthetic canonical payload verifies in Node.js and Chromium against `public/keys/v1.json`. The semantic-change, wrong-hash, wrong-key, malformed-DER and changed-signature variants fail as expected, and the high-S/low-S counterpart verifies. Tasks 5.3 and 6.2 are complete together.
 
 ## 6. Establish least-privilege AWS boundaries
 
@@ -160,7 +160,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Validate:** Policy lint/review passes, every action/resource maps to a requirement, normalization is deterministic, and the build-role risk is present in the threat model and README plan.
   - **Evidence:** `docs/evidence/security/execution-role-policy-design.md`. Templates are in `infra/iam/`; the normalizer is `lib/security/policy-normalizer.mjs`. Preview and production normalize to the same hashes (permissions `bdb7e6ac…5111`, trust `52510448…b8cb4`). IAM Access Analyzer `ValidatePolicy` returned 0 findings for all four documents. 35 new tests pass (194 total), and 8 required mutations were caught. Nothing was created or attached; Task 6.3 applies the role.
 
-- [ ] **6.2 Create the preview KMS signing key and public manifest after explicit approval.**
+- [x] **6.2 Create the preview KMS signing key and public manifest after explicit approval.**
   - **Depends on:** 6.1, and the Task 5.3 **local implementation gate** documented in `docs/evidence/crypto/der-signature-verifier.md`. It does **not** depend on the Task 5.3 checkbox or its real KMS vector gate, because this task performs that gate.
   - Create `ECC_NIST_P256`/`SIGN_VERIFY` in `eu-west-1`, with preview-only signing access.
   - Fetch public key through the setup identity, verify key spec/usage/algorithm, compute its fingerprint, and commit only the public manifest/public key.
@@ -175,7 +175,14 @@ A task may perform local work in parallel only when its declared dependencies ar
     8. Commit only public material (canonical test payload, DER signature, SPKI, fingerprint, manifest).
     9. Mark Task 5.3 and Task 6.2 complete together, and only if all vector checks pass.
   - **Validate:** Private key is not exportable or present; runtime identity has `kms:Sign` only on the preview key; the real KMS vector gate above passes.
-  - **Plan evidence (task not executed, still incomplete):** `docs/evidence/security/preview-kms-key-policy-plan.md`. The role and key creation sequence, the bootstrap and final key-policy templates (`infra/iam/kms-key-policy-*.template.json`, hashes `45b1e604…a80d` and `15946394…72fa`, including the root-only recovery path), the vector procedure, the bootstrap-to-final transition and the failure plan are reviewed. Nothing was created. Execution needs explicit approval and the Product Owner's confirmation that root recovery access with MFA exists.
+  - **Plan evidence:** `docs/evidence/security/preview-kms-key-policy-plan.md`. The role and key creation sequence, the bootstrap and final key-policy templates (`infra/iam/kms-key-policy-*.template.json`, hashes `45b1e604…a80d` and `15946394…72fa`, including the root-only recovery path), the vector procedure, the bootstrap-to-final transition and the failure plan are reviewed. Nothing was created. Execution needs explicit approval and the Product Owner's confirmation that root recovery access with MFA exists.
+  - **Evidence:** `docs/evidence/security/preview-kms-key-and-vector.md` (executed 2026-12-30 with explicit approval):
+    - the unattached role `sovereignty-receipt-preview-execution`, with trust hash `52510448…` and its one inline policy at hash `bdb7e6ac…`;
+    - one `ECC_NIST_P256`/`SIGN_VERIFY` single-Region key in `eu-west-1`, created with the bootstrap policy (`45b1e604…`);
+    - the public manifest `public/keys/v1.json` (`key_id` `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4`) and the vector `tests/vectors/kms/preview-kms-vector-v1.json`;
+    - the final key policy (`15946394…`) applied, after which the operator's `Sign` is denied, `GetPublicKey` still works, and there are 0 grants and 0 aliases.
+
+    The role is not attached to Amplify (Task 6.3).
 
 - [ ] **6.3 Connect the exact Bedrock integration and test the preview runtime policy.**
   - **Depends on:** 1.2, 6.1, 6.2.

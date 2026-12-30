@@ -1,6 +1,14 @@
 # Preview KMS key and role plan (Task 6.2, design only)
 
-**Status: design only. Task 6.2 is not executed and remains incomplete pending explicit authorization.**
+> **Execution status (added after execution):** this plan was executed on 2026-12-30 under the Product Owner's explicit authorization. Tasks 5.3 and 6.2 completed successfully.
+>
+> - The final key policy is active, and the temporary signer no longer has `Sign`.
+> - The custom preview role remains unattached to Amplify. Task 6.3 has not started.
+> - During execution, the transition check needed a key-order fix before the final policy was applied. The reviewed policies and hashes did not change. See [Policy tool fix during execution](preview-kms-key-and-vector.md#policy-tool-fix-during-execution).
+>
+> The authoritative execution evidence is `docs/evidence/security/preview-kms-key-and-vector.md`. The rest of this document is the reviewed pre-execution plan and describes the state at review time.
+
+**Status at review time: design only. Task 6.2 was not executed and remained incomplete pending explicit authorization.**
 
 - **Nothing was created, attached or changed.** No IAM role, IAM policy, KMS key, key policy, alias or grant was created or changed. Nothing was signed, and Amplify was not modified or deployed.
 - **Read-only checks:**
@@ -18,7 +26,7 @@
 | `infra/iam/kms-key-policy-final.template.json` | Key policy after the vector: the bootstrap policy without `TemporaryVectorSigner` |
 | `lib/security/kms-key-policy.mjs` | Principal parameter contract, rendering, published hash, checks, transition check |
 | `lib/security/policy-normalizer.mjs` | Gains the `resource` kind (every statement has a principal and a resource) |
-| `tests/kms-key-policy.test.mjs` | 21 tests |
+| `tests/kms-key-policy.test.mjs` | 22 tests |
 | `tests/vectors/kms/preview-kms-vector-payload.template.json` | The fixed, non-production vector payload (its `key_id` is filled from the real SPKI fingerprint in Task 6.2) |
 
 ## Role and key dependency
@@ -287,7 +295,7 @@ The runtime role's own `Sign` cannot be called in Task 6.2, because only Amplify
 
 ## Tests
 
-`tests/kms-key-policy.test.mjs` has 21 tests. They cover:
+`tests/kms-key-policy.test.mjs` has 22 tests. The 22nd test was added during execution: it reorders every object key, as KMS does on read-back, and checks that the bootstrap-to-final transition check still passes. The other 21 cover:
 
 - valid bootstrap and final policies, for a shared operator role and for three distinct roles;
 - stable, principal-independent and different phase hashes;

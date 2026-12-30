@@ -20,7 +20,7 @@ The current app contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference or receipt application logic, Bedrock integration, KMS key, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
+The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference or receipt application logic, Bedrock integration, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists.
 
 ## Email authentication (Task 4.1, complete in preview)
 
@@ -109,9 +109,17 @@ Task 4.1 then ran `aws amplifygen3 local init --type fullstack --skip-install`, 
 
 Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecycle scripts are disabled because Amplify install/build steps receive the environment execution role's attached permissions. This narrows the build-time supply-chain boundary. A dependency that requires a lifecycle script must not be added silently: it needs explicit review, a documented reason, and a narrowly scoped alternative. The current application installs and builds successfully with lifecycle scripts disabled.
 
-### Execution-role design (Task 6.1, not applied)
+### Preview KMS key and custom role (Task 6.2)
 
-The least-privilege execution-role design is reviewed and committed, but **nothing has been applied**. The `preview` and `production` environments still use their Amplify-created roles in `scoped` mode.
+- **Preview KMS signing key:** one `ECC_NIST_P256`/`SIGN_VERIFY` single-Region key exists in `eu-west-1` for `preview` only. It costs about **US$1.05/month**: $1.00 per key-month plus $0.15 per 10,000 signatures, which are excluded from the free tier.
+- **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
+- **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
+- **Custom preview role:** `sovereignty-receipt-preview-execution` exists with its reviewed inline policy, but is **not attached** to Amplify. The current `preview` environment still uses its Amplify-created role in `scoped` mode.
+- **Not yet in place:** there is no Bedrock integration, and there is no production key or role.
+
+### Execution-role design (Task 6.1)
+
+The least-privilege execution-role design is reviewed and committed. Only the preview role has been created (Task 6.2). Attaching it and switching `preview` to `full` mode is Task 6.3. The `preview` and `production` environments still use their Amplify-created roles in `scoped` mode.
 
 - `infra/iam/` holds one permissions template and one trust template for both environments, with named placeholders only.
 - `lib/security/policy-normalizer.mjs` normalizes and hashes the rendered policies. Preview and production must produce the same hash.
