@@ -3,7 +3,7 @@
 **Status: Task 5.2 is complete.**
 
 - **Implemented:** RFC 8785 (JCS) canonicalization of payload v1 with the 4,096-byte KMS limit, portable SHA-256, salted domain-separated content binding, the payload hash, a content-binding verification helper, and the unsigned-receipt preparation boundary.
-- **Not implemented:** DER parsing, signing, KMS calls, signature verification and signed-envelope construction. These belong to Task 5.3 and later.
+- **Not implemented:** DER and SPKI conversion and browser signature verification (Task 5.3), and real AWS KMS signing with live response validation and signed-envelope construction (Task 8.1).
 - **No AWS or database activity:** no AWS command, database operation, deployment, real receipt or customer content was involved. All test data is synthetic.
 
 ## Modules
@@ -139,7 +139,11 @@ The same value later becomes the envelope `receipt_hash` and the next receipt's 
 
 It never returns a prompt, response, private key, signature, fake signature, KMS response or envelope.
 
-I kept creating the binding separate from preparing the receipt. The server will build the payload metadata (receipt ID, time, chain fields, usage) between those two steps, and it is cleaner to check the finished payload once than to make this helper construct payloads. Signing the hash is Task 5.3.
+I kept creating the binding separate from preparing the receipt. The server will build the payload metadata (receipt ID, time, chain fields, usage) between those two steps, and it is cleaner to check the finished payload once than to make this helper construct payloads.
+
+**What gets signed.** The later KMS signing call (Task 8.1) receives the **exact canonical payload bytes** (`canonical_payload_bytes`), with `MessageType=RAW` and `SigningAlgorithm=ECDSA_SHA_256`. KMS applies SHA-256 itself as part of that algorithm. So the application must **not** pass `payload_hash` as the RAW message, and must not hash the canonical bytes a second time before the RAW call. The signature authenticates the canonical payload bytes.
+
+`payload_hash` is recorded separately: it is stored in the envelope as `receipt_hash` and becomes the next receipt's `previous_receipt_hash`, for chaining and integrity comparison. It is not the signed message.
 
 ## Official vectors and test coverage
 
@@ -192,6 +196,14 @@ Each mutation was applied temporarily and restored before commit. Every one made
 | canonical byte limit disabled (exact check, and both checks) | 1 each |
 | Unicode NFC normalization added before encoding | 2 |
 | CRLF normalized to LF before encoding | 5 |
+
+## Task ownership
+
+| Task | Scope |
+|---|---|
+| 5.2 (this PR) | Canonical payload bytes, content binding and `payload_hash` |
+| 5.3 | Local DER/SPKI conversion and browser signature-verification behavior, using test vectors |
+| 8.1 | Real AWS KMS signing of the canonical payload bytes (`RAW`, `ECDSA_SHA_256`) and live response validation |
 
 ## Open questions
 
