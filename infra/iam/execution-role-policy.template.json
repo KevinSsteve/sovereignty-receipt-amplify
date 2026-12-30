@@ -1,0 +1,101 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BackendConnectExactBranch",
+      "Effect": "Allow",
+      "Action": "amplifygen3:Connect",
+      "Resource": "{{backend_branch_arn}}",
+      "Condition": {
+        "StringEquals": { "aws:ResourceAccount": "{{account}}" }
+      }
+    },
+    {
+      "Sid": "BackendDatabaseToken",
+      "Effect": "Allow",
+      "Action": "signin:CreateOAuth2Token",
+      "Resource": "{{signin_service_principal_arn}}"
+    },
+    {
+      "Sid": "BedrockInvokeApprovedProfile",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": "{{bedrock_profile_arn}}"
+    },
+    {
+      "Sid": "BedrockInvokeDestinationModelsViaProfile",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": ["{{bedrock_destination_model_arns}}"],
+      "Condition": {
+        "StringEquals": {
+          "bedrock:InferenceProfileArn": "{{bedrock_profile_arn}}"
+        }
+      }
+    },
+    {
+      "Sid": "KmsSignEnvironmentKey",
+      "Effect": "Allow",
+      "Action": "kms:Sign",
+      "Resource": "{{kms_key_arn}}",
+      "Condition": {
+        "StringEquals": {
+          "kms:SigningAlgorithm": "ECDSA_SHA_256",
+          "kms:MessageType": "RAW",
+          "kms:KeySpec": "ECC_NIST_P256",
+          "kms:KeyUsage": "SIGN_VERIFY"
+        }
+      }
+    },
+    {
+      "Sid": "PushLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": [
+        "{{build_log_group_arn}}:log-stream:*",
+        "{{runtime_log_group_arn}}:log-stream:*"
+      ]
+    },
+    {
+      "Sid": "CreateLogGroups",
+      "Effect": "Allow",
+      "Action": "logs:CreateLogGroup",
+      "Resource": ["{{build_log_group_arn}}:*", "{{runtime_log_group_arn}}:*"]
+    },
+    {
+      "Sid": "CacheRevalidationOwnEnvironment",
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:StartCacheRevalidation",
+        "amplifygen3:ResetCache"
+      ],
+      "Resource": "{{environment_arn}}/deployment/*"
+    },
+    {
+      "Sid": "DenyBedrockOutsideApprovedRoute",
+      "Effect": "Deny",
+      "Action": "bedrock:InvokeModel*",
+      "NotResource": [
+        "{{bedrock_profile_arn}}",
+        "{{bedrock_destination_model_arns}}"
+      ]
+    },
+    {
+      "Sid": "DenyFoundationModelWithoutApprovedProfile",
+      "Effect": "Deny",
+      "Action": "bedrock:InvokeModel*",
+      "Resource": "arn:aws:bedrock:*::foundation-model/*",
+      "Condition": {
+        "StringNotEquals": {
+          "bedrock:InferenceProfileArn": "{{bedrock_profile_arn}}"
+        }
+      }
+    },
+    {
+      "Sid": "DenyKmsSignOtherKeys",
+      "Effect": "Deny",
+      "Action": "kms:Sign",
+      "NotResource": "{{kms_key_arn}}"
+    }
+  ]
+}

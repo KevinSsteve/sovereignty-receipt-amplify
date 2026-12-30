@@ -109,4 +109,22 @@ Task 4.1 then ran `aws amplifygen3 local init --type fullstack --skip-install`, 
 
 Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecycle scripts are disabled because Amplify install/build steps receive the environment execution role's attached permissions. This narrows the build-time supply-chain boundary. A dependency that requires a lifecycle script must not be added silently: it needs explicit review, a documented reason, and a narrowly scoped alternative. The current application installs and builds successfully with lifecycle scripts disabled.
 
+### Execution-role design (Task 6.1, not applied)
+
+The least-privilege execution-role design is reviewed and committed, but **nothing has been applied**. The `preview` and `production` environments still use their Amplify-created roles in `scoped` mode.
+
+- `infra/iam/` holds one permissions template and one trust template for both environments, with named placeholders only.
+- `lib/security/policy-normalizer.mjs` normalizes and hashes the rendered policies. Preview and production must produce the same hash.
+- Details: [`docs/evidence/security/execution-role-policy-design.md`](docs/evidence/security/execution-role-policy-design.md).
+
+**Build-role threat boundary:**
+
+- `deploy.install` and `deploy.build` receive all permissions of the environment role, in either permission mode.
+- `full` mode, which KMS signing will need, also removes the runtime session-policy restriction.
+- The build can therefore reach the backend, Bedrock and KMS `Sign`. **The signing key is not isolated from the build, and a receipt is not a build-proven attestation.**
+- Production deploys only from an approved public commit.
+- Lifecycle scripts stay disabled, lockfile changes are reviewed, and dependencies stay minimized and audited.
+- Arbitrary build scripts are prohibited.
+- No pull request from an untrusted contributor is deployed with the privileged role without review.
+
 Do not run `aws amplifygen3 create` or `aws amplifygen3 deploy` without the approval required by the Feature Spec.
