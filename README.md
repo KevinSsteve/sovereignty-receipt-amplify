@@ -20,7 +20,9 @@ The current app contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference or receipt application logic, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists. A preview-only Bedrock integration is connected but not yet used by the app.
+The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference route, model invocation, receipt application logic, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists. A preview-only Bedrock integration is connected but not yet used by the app.
+
+The fail-closed pre-invocation pipeline (Task 7.1) exists as a server module with no route and no real adapters: strict request parsing, override 403, authoritative session classification, exact EU policy validation, the guest-source presence check and a mandatory admission gate before any inference call. It is not reachable from the deployed app. Evidence: [`docs/evidence/inference/pre-invocation-pipeline.md`](docs/evidence/inference/pre-invocation-pipeline.md).
 
 ## Email authentication (Task 4.1, complete in preview)
 

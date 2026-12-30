@@ -87,7 +87,7 @@ Test fixtures must use documentation ranges only (RFC 5737 for IPv4, RFC 3849 fo
 
 ## Fail-closed behavior
 
-- **Missing or malformed header:** if `CloudFront-Viewer-Address` is missing, repeated or malformed, or the address is rejected, guest inference fails closed. It returns a generic error before admission and before Bedrock. Task 7.2 fixes the exact status and code (design section 10). No counter row is written, and no fallback header or identifier is tried.
+- **Missing or malformed header:** if `CloudFront-Viewer-Address` is missing, repeated or malformed, or the address is rejected, guest inference fails closed. It returns a generic error before admission and before Bedrock. Task 7.1 fixed this as HTTP 503 `{"error":"GUEST_SOURCE_UNAVAILABLE"}` (design section 10). No counter row is written, and no fallback header or identifier is tried.
 - **Authenticated requests:** unaffected, because they do not use IP as identity.
 - **Logging:** application code never logs or persists raw IP values, the raw header, or the HMAC key. Errors carry only a fixed reason code.
 
