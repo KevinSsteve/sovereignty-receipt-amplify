@@ -145,6 +145,9 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Select a small maintained and reviewed library for DER-to-WebCrypto signature conversion, pin its exact version, and document the review rationale.
   - Implement SPKI fingerprinting, library-backed DER conversion, browser P-256/SHA-256 verification, manifest lookup, and chain-link verification. Preserve KMS DER signatures unchanged and implement no custom elliptic-curve arithmetic or low-S normalization.
   - **Validate:** Fixed KMS-generated positive and negative vectors pass; malformed DER and signatures that do not verify are rejected; an otherwise valid high-S KMS signature is not rejected solely for its representation; changing a signed semantic payload value fails while JSON whitespace/key order alone does not.
+  - **Gates:** this task has a local implementation gate and a real KMS vector gate. The checkbox is marked only when both pass.
+  - **Local implementation gate: complete** (PR #14). Evidence: `docs/evidence/crypto/der-signature-verifier.md`. Implemented with `@noble/curves` 2.5.2: DER-to-P1363 adapter, strict DER handling, manifest schema, SPKI fingerprint/import, browser signature verification, high-S behavior, chain-link verification, local/public test vectors, and Node.js 24 and Chromium tests.
+  - **Real KMS vector gate: open, owned by Task 6.2.** This task remains incomplete only because fixed real preview-KMS vectors are missing. Task 6.2 creates the preview key and runs this gate; Task 5.3 and Task 6.2 are marked complete together when those vectors pass.
 
 ## 6. Establish least-privilege AWS boundaries
 
@@ -157,10 +160,20 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Validate:** Policy lint/review passes, every action/resource maps to a requirement, normalization is deterministic, and the build-role risk is present in the threat model and README plan.
 
 - [ ] **6.2 Create the preview KMS signing key and public manifest after explicit approval.**
-  - **Depends on:** 5.3, 6.1.
+  - **Depends on:** 6.1, and the Task 5.3 **local implementation gate** documented in `docs/evidence/crypto/der-signature-verifier.md`. It does **not** depend on the Task 5.3 checkbox or its real KMS vector gate, because this task performs that gate.
   - Create `ECC_NIST_P256`/`SIGN_VERIFY` in `eu-west-1`, with preview-only signing access.
   - Fetch public key through the setup identity, verify key spec/usage/algorithm, compute its fingerprint, and commit only the public manifest/public key.
-  - **Validate:** Private key is not exportable or present; runtime identity has `kms:Sign` only on the preview key.
+  - **Task 5.3 real KMS vector gate (performed here):**
+    1. After explicit approval, create the preview `ECC_NIST_P256`/`SIGN_VERIFY` key.
+    2. Fetch the public SPKI and validate it (key spec, usage, algorithm, P-256 import, fingerprint).
+    3. Create the public key-manifest entry.
+    4. Sign fixed, non-sensitive canonical payload bytes with `MessageType=RAW` and `SigningAlgorithm=ECDSA_SHA_256`.
+    5. Preserve the returned DER signature unchanged.
+    6. Run Node and browser verification through the Task 5.3 implementation.
+    7. Run negative variants (tampered payload, wrong key, malformed DER, the high-S/low-S counterpart).
+    8. Commit only public material (canonical test payload, DER signature, SPKI, fingerprint, manifest).
+    9. Mark Task 5.3 and Task 6.2 complete together, and only if all vector checks pass.
+  - **Validate:** Private key is not exportable or present; runtime identity has `kms:Sign` only on the preview key; the real KMS vector gate above passes.
 
 - [ ] **6.3 Connect the exact Bedrock integration and test the preview runtime policy.**
   - **Depends on:** 1.2, 6.1, 6.2.
