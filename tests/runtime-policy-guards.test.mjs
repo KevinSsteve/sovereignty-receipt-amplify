@@ -106,7 +106,15 @@ test("request input cannot select an action, resource, Region or model", () => {
     route,
     /handleDiagnosticRequest\(request, \{\s*env: process\.env,/,
   );
-  assert.match(handler, /runMatrix\(clients, deps\.env\)/);
+  assert.match(
+    handler,
+    /\(deps\.runMatrix \?\? runMatrix\)\(clients, deps\.env\)/,
+  );
+  // The test seams are never wired by the route: production uses the real matrix and builder.
+  assert.ok(
+    !/runMatrix|responseBody/.test(route),
+    "the route passes no matrix or response seam",
+  );
   for (const [name, text] of [
     ["route", route],
     ["handler", handler],
@@ -299,4 +307,63 @@ test("the temporary nature is stated in every diagnostic source file", () => {
       /test\/preview-runtime-policy|must never be merged|MUST NOT be merged/,
     );
   }
+});
+
+test("post-gate boundary: one fixed 503, no rethrow, no error logging, no partial results", () => {
+  const handler = read(`${DIAG_DIR}handler.mjs`);
+  const code = handler
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  // The fixed body, used only by the one unavailable response.
+  assert.match(
+    code,
+    /export const UNAVAILABLE_BODY = '\{"error":"diagnostic_unavailable"\}';/,
+  );
+  assert.match(
+    code,
+    /new Response\(UNAVAILABLE_BODY, \{ status: 503, headers: NO_STORE \}\)/,
+  );
+  assert.equal((code.match(/status: 503/g) || []).length, 1);
+  // No rethrow anywhere; every catch is binding-free, so no thrown value is read.
+  assert.ok(!/\bthrow\b/.test(code), "the handler never throws or rethrows");
+  assert.ok(!/catch\s*\(/.test(code), "catch blocks bind no error value");
+  // The post-gate try covers every stage and its catch returns only the 503.
+  const post = code.slice(
+    code.lastIndexOf("try {", code.indexOf("deps.loadClients()")),
+  );
+  const tryAt = 0;
+  const catchAt = post.indexOf("} catch {");
+  const tryBody = post.slice(tryAt, catchAt);
+  for (const stage of [
+    "deps.loadClients()",
+    "runMatrix)(clients, deps.env)",
+    "deps.log(logEvent(results))",
+    "responseBody)(body.nonce, results)",
+    "status: 200",
+  ]) {
+    assert.ok(
+      tryBody.includes(stage),
+      `${stage} is inside the post-gate boundary`,
+    );
+  }
+  assert.match(
+    post.slice(catchAt),
+    /^\} catch \{\s*return unavailableResponse\(\);\s*\}/,
+  );
+  // The success response exists only inside that boundary, after the log.
+  assert.equal((code.match(/status: 200/g) || []).length, 1);
+  assert.ok(tryBody.indexOf("deps.log(") < tryBody.indexOf("status: 200"));
+});
+
+test("only one console call exists in diagnostic code, and it is the fixed info event", () => {
+  for (const file of DIAG_SOURCE) {
+    const text = read(file);
+    assert.ok(
+      !/console\.(error|warn|debug|trace|log|dir|table)\b/.test(text),
+      `${file} uses a forbidden console method`,
+    );
+  }
+  const all = DIAG_SOURCE.map(read).join("\n");
+  assert.equal((all.match(/console\./g) || []).length, 1);
+  assert.match(read(ROUTE), /log: \(line: string\) => console\.info\(line\)/);
 });

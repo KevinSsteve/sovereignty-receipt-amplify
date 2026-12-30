@@ -13,8 +13,10 @@ import {
   readBoundedBytes,
 } from "../lib/diagnostics/runtime-policy/gate.mjs";
 import {
+  UNAVAILABLE_BODY,
   handleDiagnosticRequest,
   notFoundResponse,
+  unavailableResponse,
 } from "../lib/diagnostics/runtime-policy/handler.mjs";
 import { APPROVED_PROFILE_ID } from "../lib/diagnostics/runtime-policy/matrix.mjs";
 
@@ -448,4 +450,213 @@ test("notFoundResponse is the one generic refusal", async () => {
     notFoundResponse().headers.get("x-content-type-options"),
     "nosniff",
   );
+});
+
+// ---------------------------------------------------------------------------
+// Post-gate error boundary: one fixed 503, nothing about the failure.
+// ---------------------------------------------------------------------------
+
+const FAKE_ARN =
+  "arn:aws:kms:eu-west-1:synthetic-account:key/fake-diagnostic-key";
+const FAKE_SECRET = "synthetic-secret-text-do-not-leak";
+const leakyError = () =>
+  Object.assign(new Error(`${FAKE_SECRET} ${FAKE_ARN}`), {
+    name: "SyntheticHarnessError",
+    requestId: "synthetic-request-id",
+    $metadata: { requestId: "synthetic-request-id" },
+  });
+
+/** Replace every console method with a recorder for the duration of fn. */
+async function withCapturedConsole(fn) {
+  const calls = [];
+  const methods = ["log", "info", "warn", "error", "debug", "trace"];
+  const saved = Object.fromEntries(methods.map((m) => [m, console[m]]));
+  for (const m of methods) console[m] = (...args) => calls.push([m, args]);
+  try {
+    return { value: await fn(), calls };
+  } finally {
+    Object.assign(console, saved);
+  }
+}
+
+async function assertFixed503(response) {
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("content-type"), "application/json");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  const text = await response.text();
+  assert.equal(text, '{"error":"diagnostic_unavailable"}');
+  assert.equal(text, UNAVAILABLE_BODY);
+  for (const leak of [
+    FAKE_SECRET,
+    FAKE_ARN,
+    "synthetic-account",
+    "synthetic-request-id",
+    "SyntheticHarnessError",
+    "at ",
+    "Error",
+    "abcdefghijklmnop",
+    "kms",
+    "bedrock",
+    "db_relay",
+  ]) {
+    assert.ok(!text.includes(leak), `${leak} leaked`);
+  }
+}
+
+/** Deps with counters for every post-gate stage. */
+function boundaryDeps(overrides = {}) {
+  const counts = { loadClients: 0, runMatrix: 0, log: 0, responseBody: 0 };
+  const base = deps();
+  const d = {
+    counts,
+    env: base.env,
+    now: base.now,
+    loadClients: async () => {
+      counts.loadClients += 1;
+      if (overrides.loadClientsThrows) throw overrides.loadClientsThrows;
+      return base.loadClients();
+    },
+    runMatrix: async () => {
+      counts.runMatrix += 1;
+      if (overrides.runMatrixThrows) throw overrides.runMatrixThrows;
+      return [{ test: "db_relay_select_one", result: "allowed", reason: "ok" }];
+    },
+    log: (line) => {
+      counts.log += 1;
+      if (overrides.logThrows) throw overrides.logThrows;
+      assert.equal(typeof line, "string");
+    },
+    responseBody: (nonce, results) => {
+      counts.responseBody += 1;
+      if (overrides.responseBodyThrows) throw overrides.responseBodyThrows;
+      return JSON.stringify({ schema_version: "1.0", nonce, results });
+    },
+  };
+  return d;
+}
+
+test("post-gate boundary: client-load failure is the fixed 503, nothing logged, no retry", async () => {
+  for (const thrown of [
+    leakyError(),
+    `${FAKE_SECRET} ${FAKE_ARN}`,
+    { message: FAKE_SECRET, stack: "at x" },
+    null,
+    undefined,
+  ]) {
+    const d = boundaryDeps({ loadClientsThrows: thrown ?? leakyError() });
+    if (thrown === null || thrown === undefined) {
+      d.loadClients = async () => {
+        d.counts.loadClients += 1;
+        throw thrown;
+      };
+    }
+    const { request } = mockRequest();
+    const { value, calls } = await withCapturedConsole(() =>
+      handleDiagnosticRequest(request, d),
+    );
+    await assertFixed503(value);
+    assert.deepEqual(d.counts, {
+      loadClients: 1,
+      runMatrix: 0,
+      log: 0,
+      responseBody: 0,
+    });
+    assert.deepEqual(calls, [], "no console output");
+  }
+});
+
+test("post-gate boundary: an unexpected matrix failure is the fixed 503 with no log and no partial result", async () => {
+  const d = boundaryDeps({ runMatrixThrows: leakyError() });
+  const { request } = mockRequest();
+  const { value, calls } = await withCapturedConsole(() =>
+    handleDiagnosticRequest(request, d),
+  );
+  await assertFixed503(value);
+  assert.deepEqual(d.counts, {
+    loadClients: 1,
+    runMatrix: 1,
+    log: 0,
+    responseBody: 0,
+  });
+  assert.deepEqual(calls, []);
+});
+
+test("post-gate boundary: a logger failure is the fixed 503 and is not itself logged", async () => {
+  const d = boundaryDeps({ logThrows: leakyError() });
+  const { request } = mockRequest();
+  const { value, calls } = await withCapturedConsole(() =>
+    handleDiagnosticRequest(request, d),
+  );
+  await assertFixed503(value);
+  assert.deepEqual(
+    d.counts,
+    { loadClients: 1, runMatrix: 1, log: 1, responseBody: 0 },
+    "no results returned after the logger failed",
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("post-gate boundary: a response-building failure is the fixed 503", async () => {
+  const d = boundaryDeps({ responseBodyThrows: leakyError() });
+  const { request } = mockRequest();
+  const { value, calls } = await withCapturedConsole(() =>
+    handleDiagnosticRequest(request, d),
+  );
+  await assertFixed503(value);
+  assert.deepEqual(d.counts, {
+    loadClients: 1,
+    runMatrix: 1,
+    log: 1,
+    responseBody: 1,
+  });
+  assert.deepEqual(calls, []);
+});
+
+test("post-gate boundary: expected denials stay matrix rows, success is 200 with one log", async () => {
+  // The real matrix with denying clients: AccessDenied is a row, not a 503.
+  const d = deps();
+  const { request } = mockRequest();
+  const response = await handleDiagnosticRequest(request, d);
+  assert.equal(response.status, 200);
+  const json = JSON.parse(await response.text());
+  assert.ok(
+    json.results.some(
+      (r) => r.result === "denied" && r.reason === "access_denied",
+    ),
+  );
+  assert.deepEqual(d.events, ["loadClients", "log:true"]);
+  // With seams that succeed: 200, each stage exactly once.
+  const b = boundaryDeps();
+  const ok = await handleDiagnosticRequest(mockRequest().request, b);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(b.counts, {
+    loadClients: 1,
+    runMatrix: 1,
+    log: 1,
+    responseBody: 1,
+  });
+});
+
+test("post-gate boundary: gate and body refusals are still the generic 404", async () => {
+  const preFail = boundaryDeps({ loadClientsThrows: leakyError() });
+  preFail.env = { ...ENV, [DIAGNOSTIC_ENV.ENABLED]: "false" };
+  await assertGeneric404(
+    await handleDiagnosticRequest(mockRequest().request, preFail),
+  );
+  const bodyFail = boundaryDeps({ loadClientsThrows: leakyError() });
+  await assertGeneric404(
+    await handleDiagnosticRequest(
+      mockRequest({ body: chunks(enc("{}")).stream }).request,
+      bodyFail,
+    ),
+  );
+  for (const d of [preFail, bodyFail])
+    assert.deepEqual(d.counts, {
+      loadClients: 0,
+      runMatrix: 0,
+      log: 0,
+      responseBody: 0,
+    });
+  await assertFixed503(unavailableResponse());
 });

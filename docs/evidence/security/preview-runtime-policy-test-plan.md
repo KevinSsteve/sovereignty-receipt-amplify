@@ -18,9 +18,9 @@ During preparation no role was attached, no environment was edited, no mode was 
 | `lib/diagnostics/runtime-policy/handler.mjs` | Request handler: pre-body gate → bounded body → client load → matrix → one log event → response |
 | `lib/diagnostics/runtime-policy/matrix.mjs` | The fixed test matrix, classification, response and log event |
 | `lib/diagnostics/runtime-policy/aws-clients.mjs` | Server-only SDK wrappers, loaded only after the gate passes |
-| `tests/runtime-policy-gate.test.mjs` | 13 tests: two-phase gate, bounded body, handler ordering |
+| `tests/runtime-policy-gate.test.mjs` | 19 tests: two-phase gate, bounded body, handler ordering, post-gate error boundary |
 | `tests/runtime-policy-diagnostic.test.mjs` | 9 tests: matrix and client wrappers, with mocked clients |
-| `tests/runtime-policy-guards.test.mjs` | 13 source and dependency guards |
+| `tests/runtime-policy-guards.test.mjs` | 15 source and dependency guards |
 | `package.json`, `package-lock.json` | Temporary dependencies (below) |
 
 ## Route: `POST /api/diagnostics/runtime-policy`
@@ -49,6 +49,11 @@ The AWS client module is imported dynamically only after both phases pass.
 **Response:**
 
 - Every refusal, at any step and for any other method, is the same `404 {"error":"not_found"}` with `Cache-Control: no-store`.
+- **Post-gate failures** are the one fixed `503`:
+  - body exactly `{"error":"diagnostic_unavailable"}`, with `Cache-Control: no-store`, `Content-Type: application/json` and `X-Content-Type-Options: nosniff`;
+  - triggers: any unexpected failure after both gate phases pass, namely the dynamic client import or its initialization, an unexpected matrix error, the logger, or response building;
+  - the thrown value is never inspected, logged, serialized or rethrown, with no retry and no partial results;
+  - expected service denials are still fixed matrix rows inside a `200`. The one log event is written only after a complete result set.
 - A passing request runs the fixed matrix and returns `200` with `Cache-Control: no-store`:
 
 ```json
@@ -229,7 +234,7 @@ The cost is negligible but not zero.
 
 ## Local tests and guards
 
-- **`tests/runtime-policy-gate.test.mjs` (13 tests).** It uses a synthetic `ReadableStream` that counts pulls and cancellation, and a request whose `body` getter counts or throws. It covers:
+- **`tests/runtime-policy-gate.test.mjs` (19 tests).** It uses a synthetic `ReadableStream` that counts pulls and cancellation, and a request whose `body` getter counts or throws. It covers:
   - the pre-body gate: method, enablement, the exact branch boundary (11 rejected shapes, including production), expiry before any header read, token before content type, content type;
   - bodies: exactly 256 bytes accepted; byte 257 cancels and refuses, including byte-by-byte delivery (refused on pull 257);
   - an endless lazy stream cancelled after at most 5 pulls (320 bytes) without buffering;
@@ -238,13 +243,20 @@ The cost is negligible but not zero.
   - reader errors, missing bodies and non-byte chunks refused;
   - disabled, expired, far-future, wrong or missing token, wrong content type, production branch and `GET`: none touches `request.body` (a throwing getter stays untouched) or loads clients;
   - a valid request reads the body, then loads clients, then logs once;
-  - body failures and a getter that throws after the gate become the generic 404 without loading clients.
+  - body failures and a getter that throws after the gate become the generic 404 without loading clients;
+  - post-gate boundary:
+    - a failure in client loading (an `Error`, a string, a plain object, `null` or `undefined`), the matrix, the logger or response building is exactly the fixed 503, with no synthetic secret, ARN, request ID, error name or stack in it;
+    - console output is captured and is empty;
+    - nothing escapes the handler;
+    - nothing is logged after a client-load or matrix failure, and there is no second load or matrix call;
+    - expected denials stay rows in a `200` that logs exactly once;
+    - gate and body refusals are still 404.
 - **`tests/runtime-policy-diagnostic.test.mjs` (9 tests, all mocked):**
   - matrix: fixed results under the reviewed policy; exact KMS, Bedrock, signed-query and database requests;
   - classification: `unexpected` vs `denied` vs `not_found` vs `unsupported`; timeout, invalid-response and misconfiguration categories; a db-js `AccessDeniedException` becomes a sanitized category;
   - output: no identifier, raw error, prompt or output in the results or the log event; the log event has fixed counts and no nonce;
   - wrappers: the database connection is closed after success, a query failure and a connect failure; the KMS, Converse and signed-query wrappers send exactly the fixed requests and keep no model output; the unrelated calls are read-only `GET`s.
-- **`tests/runtime-policy-guards.test.mjs` (13 guards).** They fail if:
+- **`tests/runtime-policy-guards.test.mjs` (15 guards).** They fail if:
   - the route appears in app pages or navigation;
   - diagnostic modules are imported elsewhere;
   - a client component or other file imports AWS packages;
@@ -255,6 +267,8 @@ The cost is negligible but not zero.
   - a raw error, request ID or model output is read, or anything other than the one event is logged;
   - any AWS command other than `Sign`, `Converse` and `ConverseStream`, or any destructive action, appears;
   - role, mode or integration commands appear in code;
+  - the handler throws or rethrows, a `catch` binds the error, the post-gate `try` does not cover the client load, matrix, log, response body and `200`, its `catch` does anything but return the fixed 503, the 503 body changes, or a second `200` path exists;
+  - any console method other than the single `console.info` in the route appears;
   - Task 6.3 is checked;
   - a file lacks the "temporary" marker.
 
