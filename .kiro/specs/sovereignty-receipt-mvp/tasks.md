@@ -127,10 +127,11 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 5. Define and test the receipt cryptographic core without AWS calls
 
-- [ ] **5.1 Implement strict v1 receipt/request schemas.**
+- [x] **5.1 Implement strict v1 receipt/request schemas.**
   - **Depends on:** 0.1.
   - Define exact fields, null behavior, duplicate-key rejection before ordinary parsing, Unicode-scalar/lone-surrogate rules, I-JSON/safe-integer rules, size/depth limits, base64url rules, and forbidden API override fields.
   - **Validate:** Malformed, unknown-key, non-I-JSON, oversized, owner-controlled, and model/profile/Region-controlled fixtures fail deterministically.
+  - **Evidence:** `docs/evidence/crypto/strict-schema-design.md`. Pure modules in `lib/schema/` with a bounded duplicate-key-aware scanner (no new dependency). Strict request, override, payload v1 and envelope v1 validation, plus Unicode, I-JSON, bound and base64url checks, covered by 56 tests (106 in the suite, all passing, mutation-checked).
 
 - [ ] **5.2 Implement content binding and RFC 8785 canonicalization.**
   - **Depends on:** 5.1.
