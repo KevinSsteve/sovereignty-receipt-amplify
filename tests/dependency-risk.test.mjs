@@ -43,6 +43,28 @@ function collectStrings(value, found = []) {
 
 const PHONE = /phone|sms|otp|msisdn|mobile[-_ ]?number/i;
 
+// "NotPrincipal" is a fixed IAM policy element name and contains "otP". Only
+// that exact token is ignored, and only in the IAM policy modules.
+const IAM_ELEMENT = /\bNotPrincipal\b/g;
+const scannedText = (file, text) =>
+  file.startsWith("lib/security/") ? text.replace(IAM_ELEMENT, "") : text;
+
+test("the IAM element exemption is exact and does not hide a real match", () => {
+  assert.equal(
+    PHONE.test(scannedText("lib/security/x.mjs", "NotPrincipal")),
+    false,
+  );
+  assert.equal(
+    PHONE.test(scannedText("lib/security/x.mjs", "NotPrincipal otp")),
+    true,
+  );
+  assert.equal(
+    PHONE.test(scannedText("lib/security/x.mjs", "NotPrincipals")),
+    true,
+  );
+  assert.equal(PHONE.test(scannedText("lib/auth/x.mjs", "NotPrincipal")), true);
+});
+
 test("amplify.jsonc configures no phone, SMS, OTP or plugin", () => {
   const config = JSON.parse(strippedJsonc(read("amplify.jsonc")));
   const auth = config.backend.auth;
@@ -63,7 +85,11 @@ test("no application form has a phone-number field and no route implements one",
     const text = read(file);
     assert.equal(/type=["']tel["']/i.test(text), false, file);
     assert.equal(/autoComplete=["']tel/i.test(text), false, file);
-    assert.equal(PHONE.test(text), false, `content: ${file}`);
+    assert.equal(
+      PHONE.test(scannedText(file, text)),
+      false,
+      `content: ${file}`,
+    );
   }
   assert.equal(
     walk("app").some(

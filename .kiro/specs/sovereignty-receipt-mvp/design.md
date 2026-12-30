@@ -109,7 +109,7 @@ Public repository and /keys/v1.json
 | TB-4 Server to database | Server-only `db-js` relay module authenticated by the environment execution identity | Browser Data API callers | Browser: Data API reads under RLS, no client writes. Server: privileged relay that bypasses RLS, so the server module is the authorization boundary (section 5.4). |
 | TB-5 Server to Bedrock | Exact policy allowlist and IAM role | Client overrides, changed configuration, non-EU/global profiles | Pre-invocation application gate plus exact-resource IAM allowlist. |
 | TB-6 Server to KMS | Exact key ARN and key policy | Browser, other keys/algorithms, and unrelated AWS principals | `kms:Sign` only; expected key/algorithm validation; no private-key export. |
-| TB-6A Amplify build to production role | Reviewed source, lockfile, and approved production commit | Package lifecycle/build scripts and compromised dependencies | Amplify gives build steps the environment role's permissions. Minimize scripts/dependencies, review lockfile changes, deploy only the approved public commit, and disclose that the receipt does not attest build integrity. |
+| TB-6A Amplify build to production role | Reviewed source, lockfile, and approved production commit | Package lifecycle/build scripts and compromised dependencies | Amplify gives `deploy.install` and `deploy.build` all permissions of the environment role, in either permission mode, so the build can reach the backend, Bedrock and KMS `Sign`; the signing key is not isolated from the build. Disable lifecycle scripts, minimize and audit dependencies, review lockfile changes, prohibit arbitrary build scripts, deploy only the approved public commit, never deploy an untrusted contributor's pull request with the privileged role without review, and disclose that the receipt does not attest build integrity. Evidence: `docs/evidence/security/execution-role-policy-design.md`. |
 | TB-7 Receipt to verifier | Canonical payload, signature, independently trusted fingerprint | Uploaded JSON, key manifest fetched from same operator, supplied text | Strict receipt schema, JCS, signature check, explicit key-binding limitation. |
 | TB-8 Runtime to logs | Allowlisted metadata logger | Prompt/response, identity, raw dependency errors | Structured logger and canary search test. |
 | TB-9 AWS evidence | CloudTrail event | Application's own region declaration | Correlate request ID; check `inferenceRegion`; do not fold delayed evidence into immediate claim. |
@@ -495,10 +495,11 @@ Production and preview use separate custom roles. Production uses full permissio
 - `amplifygen3:Connect` to that environment's exact backend branch ARN;
 - `signin:CreateOAuth2Token` for the Amplify service principal;
 - Bedrock invoke permissions described below;
-- `bedrock:GetInferenceProfile` for the exact approved profile if runtime validation needs it;
-- `kms:Sign` for the exact production signing-key ARN;
-- only platform logging permissions proven necessary by the Amplify deployment;
+- `kms:Sign` for the exact environment signing-key ARN;
+- only platform logging and cache-revalidation permissions documented for an Amplify custom role;
 - no IAM mutation, role assumption, secret listing, database administration, KMS administration, S3, or unrelated Bedrock actions.
+
+`bedrock:GetInferenceProfile` is not included: runtime validation does not need it. The reviewed templates, the explicit denies, the trust policy, the normalizer and the published hashes are in `infra/iam/` and `docs/evidence/security/execution-role-policy-design.md` (Task 6.1).
 
 The default Amplify-created `PowerUserAccess` role is not accepted for production. Preview cannot sign with the production key or connect to the production backend.
 
@@ -521,8 +522,9 @@ The Amplify Bedrock integration is created with the exact system-defined inferen
 
 - Region `eu-west-1`.
 - Asymmetric `ECC_NIST_P256`, `SIGN_VERIFY`.
-- Runtime role: `kms:Sign` only.
+- Runtime role: `kms:Sign` only, conditioned on `kms:SigningAlgorithm` = `ECDSA_SHA_256`, `kms:MessageType` = `RAW`, `kms:KeySpec` = `ECC_NIST_P256` and `kms:KeyUsage` = `SIGN_VERIFY`, with an explicit deny of `kms:Sign` on any other key.
 - Setup identity: `kms:GetPublicKey` and narrowly required describe operations.
+- The key policy itself is written in Task 6.2; its requirements are in `docs/evidence/security/execution-role-policy-design.md`.
 - No browser, Data API role, or guest identity has KMS permission.
 - No private key can be exported.
 

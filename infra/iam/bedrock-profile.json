@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "observed_at": "2026-12-30",
+  "source": "aws bedrock get-inference-profile --region eu-west-1 --inference-profile-identifier eu.amazon.nova-2-lite-v1:0 (read-only)",
+  "profile_id": "eu.amazon.nova-2-lite-v1:0",
+  "profile_type": "SYSTEM_DEFINED",
+  "source_region": "eu-west-1",
+  "foundation_model_id": "amazon.nova-2-lite-v1:0",
+  "destination_regions": [
+    "eu-central-1",
+    "eu-north-1",
+    "eu-south-1",
+    "eu-south-2",
+    "eu-west-1",
+    "eu-west-3"
+  ]
+}

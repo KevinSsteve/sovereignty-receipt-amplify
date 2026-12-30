@@ -151,13 +151,14 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 6. Establish least-privilege AWS boundaries
 
-- [ ] **6.1 Create and review one environment-parameterized execution-role policy.**
+- [x] **6.1 Create and review one environment-parameterized execution-role policy.**
   - **Depends on:** 1.1, 1.2, 4.2.
   - Define one policy template for preview and production with exact Amplify backend connection, sign-in token, Bedrock profile/model, KMS, and necessary logging permissions.
   - Exclude `PowerUserAccess`, wildcard Bedrock models/profiles, IAM mutation, role assumption, unrelated storage, and KMS administration.
   - Define the policy normalizer, SHA-256 hashing procedure, and explicit allowlist of environment-specific ARN substitutions. Any broader action, resource pattern, principal, or condition must fail semantic comparison.
   - Document that Amplify build/install steps also receive the environment role's permissions. Accept this MVP trust boundary only with an approved public source commit, minimized dependencies/scripts, lockfile review, and explicit claim disclosure; do not describe the key as isolated from the build.
   - **Validate:** Policy lint/review passes, every action/resource maps to a requirement, normalization is deterministic, and the build-role risk is present in the threat model and README plan.
+  - **Evidence:** `docs/evidence/security/execution-role-policy-design.md`. Templates are in `infra/iam/`; the normalizer is `lib/security/policy-normalizer.mjs`. Preview and production normalize to the same hashes (permissions `bdb7e6ac…5111`, trust `52510448…b8cb4`). IAM Access Analyzer `ValidatePolicy` returned 0 findings for all four documents. 35 new tests pass (194 total), and 8 required mutations were caught. Nothing was created or attached; Task 6.3 applies the role.
 
 - [ ] **6.2 Create the preview KMS signing key and public manifest after explicit approval.**
   - **Depends on:** 6.1, and the Task 5.3 **local implementation gate** documented in `docs/evidence/crypto/der-signature-verifier.md`. It does **not** depend on the Task 5.3 checkbox or its real KMS vector gate, because this task performs that gate.

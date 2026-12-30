@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "note": "Exact whole-string substitutions only. ENV symbols are the only values allowed to differ between preview and production. ACCOUNT symbols are identical in both environments and are abstracted so the published hash reveals no account ID; the account match is checked separately.",
+  "substitutions": [
+    { "symbol": "<<ENV:ENVIRONMENT_ARN>>", "template": "{{environment_arn}}" },
+    {
+      "symbol": "<<ENV:DEPLOYMENT_ARNS>>",
+      "template": "{{environment_arn}}/deployment/*"
+    },
+    {
+      "symbol": "<<ENV:BACKEND_BRANCH_ARN>>",
+      "template": "{{backend_branch_arn}}"
+    },
+    { "symbol": "<<ENV:KMS_KEY_ARN>>", "template": "{{kms_key_arn}}" },
+    {
+      "symbol": "<<ENV:RUNTIME_LOG_GROUP>>",
+      "template": "{{runtime_log_group_arn}}:*"
+    },
+    {
+      "symbol": "<<ENV:RUNTIME_LOG_STREAMS>>",
+      "template": "{{runtime_log_group_arn}}:log-stream:*"
+    },
+    { "symbol": "<<ACCOUNT:ID>>", "template": "{{account}}" },
+    {
+      "symbol": "<<ACCOUNT:BEDROCK_PROFILE_ARN>>",
+      "template": "{{bedrock_profile_arn}}"
+    },
+    {
+      "symbol": "<<ACCOUNT:BUILD_LOG_GROUP>>",
+      "template": "{{build_log_group_arn}}:*"
+    },
+    {
+      "symbol": "<<ACCOUNT:BUILD_LOG_STREAMS>>",
+      "template": "{{build_log_group_arn}}:log-stream:*"
+    },
+    {
+      "symbol": "<<ACCOUNT:SIGNIN_SERVICE_PRINCIPAL_ARN>>",
+      "template": "{{signin_service_principal_arn}}"
+    }
+  ]
+}
