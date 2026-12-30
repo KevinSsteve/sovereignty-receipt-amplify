@@ -189,6 +189,39 @@ test("the HMAC key has no default, no fallback and no public variant", () => {
   }
 });
 
+test("the build cannot print the HMAC key, and the live plan uses scope ALL", () => {
+  // The key has scope ALL, so the build receives it (accepted under TB-6A).
+  // The build and npm scripts must stay fixed and never print environment.
+  const config = JSON.parse(
+    read("amplify.jsonc")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n"),
+  );
+  assert.equal(config.deploy.install, "npm ci --ignore-scripts");
+  assert.equal(config.deploy.build, "npx @aws-amplifygen3/adapter-nextjs");
+  const scripts = Object.values(JSON.parse(read("package.json")).scripts);
+  for (const command of [
+    config.deploy.install,
+    config.deploy.build,
+    ...scripts,
+  ]) {
+    assert.doesNotMatch(
+      command,
+      /printenv|\benv\b|\bset\s+-x|\becho\b|\$\{?[A-Z_]+|process\.env|SOVEREIGNTY_GUEST_HMAC_KEY/,
+      command,
+    );
+  }
+  const plan = read("docs/evidence/inference/usage-admission-local-design.md");
+  const commands =
+    plan.match(/aws amplifygen3 var set SOVEREIGNTY_GUEST_HMAC_KEY[^`|]*/g) ??
+    [];
+  assert.equal(commands.length, 1);
+  assert.match(commands[0], /--secret --scope ALL --env preview/);
+  assert.doesNotMatch(plan, /--scope BACKEND/);
+  assert.doesNotMatch(plan, /NEXT_PUBLIC_SOVEREIGNTY/);
+});
+
 test("every opened client is closed in finally, with no retry or refund", () => {
   const admission = code("lib/server/usage-admission.mjs");
   assert.match(

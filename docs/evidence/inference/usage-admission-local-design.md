@@ -49,7 +49,13 @@ All three are exact pins, installed with `--ignore-scripts`, with no install scr
 - IPv6: unique-local, 6to4, Teredo, NAT64 (`rfc6052`/`rfc6145`), discard, benchmarking, ORCHID, segment routing, reserved;
 - **documentation ranges:** RFC 5737 and RFC 3849 are classified `reserved`, so they are refused.
 
-**IPv6 limitation:** live IPv6 `CloudFront-Viewer-Address` values were never observed. Only the reviewed bracketed form is parsed. If CloudFront sends another form, those guests fail closed (`invalid_guest_source`, HTTP 503) until live evidence justifies a change. Parsing was not broadened by guesswork.
+**IPv6 decision (2026-12-30):**
+- **Implemented:** bracketed IPv6 parsing is implemented and unit-tested.
+- **Unobserved:** the live Amplify IPv6 `CloudFront-Viewer-Address` format has not been observed.
+- **Fail closed:** if the actual format differs, IPv6 guests fail closed (`invalid_guest_source`, HTTP 503).
+- **Not a Task 7.2 blocker:** Task 7.2 can complete for the observed current architecture without live IPv6 evidence, provided IPv4 admission, the limits, concurrency and the database behavior pass the live gate.
+- **Compatibility limitation:** IPv6 remains a documented compatibility limitation. It is not a reason to weaken parsing, so the accepted forms are not broadened.
+- **Format change:** a future observed format change requires a reviewed parser update.
 
 **Raw value:** the raw header is never returned, logged or stored. After the pseudonym is computed, the adapter zeroes the canonical byte copy. JavaScript strings cannot be erased, so the header string is simply dropped when the call returns.
 
@@ -65,6 +71,23 @@ actor_key = HMAC-SHA-256(key, "sovereignty-receipt:v1:guest-ip" || 0x00 || canon
 - **Key handling:** the key is copied into a Node `KeyObject` and the decoded buffer is zeroed. It is never logged or returned.
 - **Input:** only the 4 or 16 canonical address bytes go into the HMAC, never the port or the header text. The two input lengths keep IPv4 and IPv6 separate.
 - **Output:** 32 bytes, which go to the function as `bytea`.
+
+**Secret scope decision (2026-12-30).** Amplify variables have two scopes:
+- `ALL`: build and application runtime;
+- `BACKEND`: the Amplify backend only, not the Next.js application runtime.
+
+The Next.js server runtime needs the key, so the approved scope is **`ALL`**. `BACKEND` is not used, because the application runtime would not receive the key. No other storage service or permission is added.
+
+- **Storage:** stored as a sensitive variable (`--secret`).
+- **Preview:** set only in `preview`, for the live Task 7.2 gate.
+- **Production:** later receives a different, independently generated value.
+- **Build exposure:** the build receives the secret, because no runtime-only scope exists. This is accepted under the documented build-role trust boundary (design TB-6A), where the build already holds every permission of the environment role.
+- **Build-boundary controls:**
+  - lifecycle scripts stay disabled (`npm ci --ignore-scripts`);
+  - only approved source commits may build;
+  - build scripts must never print environment variables (`deploy.build` is the fixed `npx @aws-amplifygen3/adapter-nextjs`);
+  - the build and runtime logs are searched for the exact test secret during the live gate (L16).
+- **Browser:** the value never enters browser code, and no `NEXT_PUBLIC_` variant exists.
 
 ## Database adapter contract
 
@@ -108,7 +131,15 @@ SQLSTATE codes and raw errors are never exposed.
   - the connector's `host`, `port`, `user`, `database`, password callback and `ssl` (certificate verification on);
   - `connectionTimeoutMillis: 5000`, `statement_timeout: 3000`, `query_timeout: 4000`;
   - `application_name: "sovereignty-receipt-admission"`.
-- **Precedent:** the same connection-option shape worked against the preview relay in the Task 6.3 diagnostic (`docs/evidence/security/preview-runtime-policy.md`).
+- **Precedent:** the same connection-option shape worked against the preview relay in the Task 6.3 diagnostic (`docs/evidence/security/preview-runtime-policy.md`). That run did not show whether the relay enforces the timeouts (see "Open question").
+
+**Approved Task 7.3 composition (decision, 2026-12-30).** The factory API stays as it is. The future route must use it as follows:
+
+- **One instance per server:** `createPreInvocationDeps(inferenceAdapter)` is called once per server instance, either at module scope or through one module-level lazy singleton.
+- **Reuse:** the resulting admission adapter, and therefore its `db-js` connector and cached relay token, is reused across requests in that instance.
+- **Per-request work:** each admission still opens exactly one `pg.Client` and closes it in `finally`. No global database client or pool stays open between requests.
+- **Nothing at build or import:** no connector is created at build time or module import, before the lazy factory is first used.
+- **Task 7.3 enforcement:** Task 7.3 must add tests and source guards that fail if the dependencies are rebuilt on every request.
 
 ## Pipeline integration
 
@@ -142,7 +173,7 @@ The pipeline interface is unchanged. The raw header still goes only to admission
 - **Pipeline integration:** a valid guest reaches the function and inference once; an invalid or ineligible guest gets no query and no inference; guest and deployment limits give 429; authenticated gets a NULL key; a missing secret fails guests and keeps authenticated working; an unavailable database gives 503 with the client closed. There is no prompt in the database calls and no address in inference.
 - **Side effects:** zero console calls and zero `fetch` calls.
 
-**`tests/usage-admission-guards.test.mjs` (11 source guards).** Each fails if:
+**`tests/usage-admission-guards.test.mjs` (12 source guards).** Each fails if:
 - client or `app/` code imports `lib/server/`, `db-js`, `pg` or `ipaddr.js`;
 - any SQL other than the one statement appears;
 - more than one `.query(` call exists, or the call is not parameterized;
@@ -150,6 +181,7 @@ The pipeline interface is unchanged. The raw header still goes only to admission
 - server modules log or read headers, or the prompt, a user ID or `process.env` appears in them;
 - the address flows anywhere but the parser, or the port reaches the HMAC;
 - the key gets a default, `NEXT_PUBLIC_` appears, or the key is read outside `lib/server/`;
+- the build or npm scripts stop being fixed or could print environment variables or the key, or the live-plan command stops using `--secret --scope ALL --env preview` (or mentions `BACKEND`);
 - the client is not closed in `finally`, or retry, refund or a pool appears;
 - an unknown result maps to `admitted`;
 - the composition does work at import or adds a model adapter;
@@ -183,36 +215,54 @@ Each live step needs separate Product Owner authorization. Preview only; product
 
 **Preconditions:**
 - this code is merged;
-- a reviewed preview-only harness exists on a separate branch that is never merged, gated like the Task 6.3 diagnostic (token and absolute expiry). It calls only `createUsageAdmissionAdapter(...).admit(...)` and returns the fixed result string. It has no inference and no prompt.
+- a reviewed preview-only harness exists on a separate branch that is never merged, gated like the Task 6.3 diagnostic (token and absolute expiry).
+  - It calls only `createUsageAdmissionAdapter(...).admit(...)`, through one module-level adapter instance, and returns the fixed result string.
+  - It has no inference and no prompt.
+  - It adds no test-only bypass to `private.admit_request`.
+- The guest steps use the real `CloudFront-Viewer-Address` of the approved client network, so they produce a real viewer pseudonym.
 
-| # | Step | Pass condition |
-| --- | --- | --- |
-| L1 | Generate 32 random bytes as base64url. `printf %s "$KEY" \| aws amplifygen3 var set SOVEREIGNTY_GUEST_HMAC_KEY --secret --env preview` (the value is read from standard input) | Variable present as a secret in preview only; the value appears in no output, history or file |
-| L2 | Deploy the reviewed harness from a clean `git archive` export | Deployment succeeds; `/api/infer` does not exist |
-| L3 | Five guest admissions from one client | All `admitted` |
-| L4 | Sixth guest admission in the same UTC hour (**AT-5**) | `rate_limited`, and the guest-hour row count stays 5 |
-| L5 | One authenticated admission | `admitted`; only the `deployment_day` row increments; no new `guest_hour` row |
-| L6 | 20 concurrent guest admissions with one pseudonym (fresh hour) | Exactly 5 `admitted`; the guest-hour count is 5 |
-| L7 | Mixed concurrent guest and authenticated admissions near the daily limit (for example from 95) | The `deployment_day` count never exceeds 100; excess calls are `rate_limited` |
-| L8 | A guest rejected by `guest_limit` | Neither counter changes (the deployment-day count is unchanged) |
-| L9 | A guest rejected by `deployment_limit` | That guest's `guest_hour` row is unchanged |
-| L10 | Compare `window_start` and `expires_at` with database `now()` | Windows follow the database UTC clock, not the app clock |
-| L11 | Calls on both sides of an hour boundary (and a day boundary, if scheduled) | A new window row starts; the old row expires |
-| L12 | After expiry, one admission | Expired rows are removed opportunistically (at most 50 per call) |
-| L13 | Measure relay connect plus function latency (p50 and p95, cold and warm); check the client closes | Within Amplify request limits; no leaked sessions (to the extent observable) |
-| L14 | Read `usage_counters` through read-only `db query` | `actor_key` is 32 bytes and never the raw address; `deployment_day` uses the sentinel; there is no content column |
-| L15 | Search the repository, the browser bundle, runtime logs and build logs for the key value | Absent everywhere |
-| L16 | Unset the harness variables, redeploy approved `main`, retire the harness deployment | The harness route is 404 |
+**Sequencing rules:**
+- **No manual counter changes:** counter rows are never reset or deleted by hand.
+- **No key rotation for fresh pseudonyms:** the HMAC key is not changed between steps to manufacture a new pseudonym.
+- **Windows:** a fresh guest window comes only from the database clock rolling into the next UTC hour.
+
+| # | Window | Step | Pass condition |
+| --- | --- | --- | --- |
+| L1 | before | Confirm the flag spelling with local `aws amplifygen3 var set help`. Generate 32 random bytes as base64url, then run `printf %s "$KEY" \| aws amplifygen3 var set SOVEREIGNTY_GUEST_HMAC_KEY --secret --scope ALL --env preview` (the value is read from standard input) | The variable is present as a sensitive `ALL`-scope variable in `preview` only; the value appears in no output, history or file |
+| L2 | before | Deploy the reviewed harness from a clean `git archive` export | The deployment succeeds; `/api/infer` does not exist |
+| L3 | hour H | Five sequential guest admissions (pseudonym P) | All `admitted` |
+| L4 | hour H | Sixth guest admission, P (**AT-5**) | `rate_limited`; the guest-hour row for P stays at 5 |
+| L5 | hour H | Seventh guest admission, P | `rate_limited`; **neither** counter changes, so the deployment-day count is unchanged |
+| L6 | hour H | One authenticated admission, then a read-only `db query` of the counter rows before the hour ends | `admitted`; only the `deployment_day` row increments; no new `guest_hour` row. P's hour-H row has `window_start` = start of H and `expires_at` = start of H+1 |
+| L7 | hour H+1 | After the database clock rolls into the next UTC hour, 20 concurrent guest admissions with the same P | Exactly 5 `admitted` and 15 `rate_limited`; a new `guest_hour` row for H+1 at 5 (hour rollover); P's expired hour-H row is gone, removed by the opportunistic cleanup (at most 50 rows per call) |
+| L8 | H+1 or later | Compare `window_start` and `expires_at` with database `now()` | Windows follow the database UTC clock, not the app clock |
+| L9 | hour H+2 | Sequential authenticated admissions until the deployment-day count is about 95 | Every call `admitted`; only `deployment_day` increments; P's expired H+1 row is removed by the cleanup |
+| L10 | hour H+2 | A concurrent mix of at most 3 guest admissions (P, with a fresh hour budget) and about 10 authenticated admissions | The `deployment_day` count never exceeds 100; the excess calls are `rate_limited` |
+| L11 | hour H+2 | With the day at 100 and P still under 5 this hour, one more guest admission | `rate_limited` (`deployment_limit`); P's H+2 `guest_hour` row is unchanged |
+| L12 | day boundary | Only if an approved window crosses 00:00 UTC: one admission before and one after | A new `deployment_day` row starts. **If midnight cannot be observed in the approved window, this evidence stays open.** The database clock and rows are never changed to simulate it |
+| L13 | any | Measure relay connect plus function latency (p50 and p95, cold and warm); confirm each client closes | Within Amplify request limits; no leaked sessions, to the extent observable |
+| L14 | any | Timeout validation (the open question below): only with explicit authorization, through a temporary read-only probe outside permanent code | `statement_timeout=3000` is enforced through the relay; the query timeout fires; the connection closes afterwards |
+| L15 | after | Read `usage_counters` through a read-only `db query` | `actor_key` is 32 bytes and never the raw address; `deployment_day` uses the sentinel; there is no content column |
+| L16 | after | Search the repository, the browser bundle, the **build logs** and the runtime logs for the exact test key value | Absent everywhere |
+| L17 | after | Unset the harness variables, redeploy approved `main`, retire the harness deployment | The harness route is 404 |
+
+**Alternative, when a second independent approved network is available:** use pseudonym P from network 1 for the sequential L3–L5 (AT-5), and pseudonym Q from network 2 for the L7 concurrency. Then L7 can run in hour H. All other rules stay the same.
 
 **Restore:**
 - Counter rows written by the test are left to expire, and they are cleaned up by later admissions.
 - No counter row is deleted by hand unless the Product Owner separately approves it.
 - `SOVEREIGNTY_GUEST_HMAC_KEY` stays set only if the Product Owner keeps it for Task 7.3; otherwise it is unset.
-- L7 uses up the preview deployment-day budget for that UTC day.
+- L9–L11 use up the preview deployment-day budget for that UTC day.
 
-## Open questions
+**Completion rule:** Task 7.2 completes when L1–L11 and L13–L17 pass for IPv4. Live IPv6 evidence is not required (see the IPv6 decision). L12 may stay open if midnight is not observed, but that must be recorded as open, not inferred. L14 must pass or be explicitly accepted by the Product Owner.
 
-1. **Variable scope:** new Amplify variables default to scope `ALL`, so the build would also see `SOVEREIGNTY_GUEST_HMAC_KEY`. Should L1 restrict it to runtime if the CLI supports that?
-2. **Connector reuse:** `createPreInvocationDeps` builds a new adapter, and therefore a new `db-js` connector, each time it is called. Task 7.3 should create it once per server instance so that one relay token is reused. Per-request creation would mint a token per request.
-3. **Relay startup parameters:** `statement_timeout` and `application_name` are sent as connection parameters. The Task 6.3 diagnostic used them successfully, but the live run should confirm that a slow function is actually cut off at 3 s.
-4. **IPv6 format:** the bracketed form is unverified live. If no IPv6 client is available for L3, IPv6 guests remain fail-closed.
+## Decisions (2026-12-30)
+
+1. **Variable scope:** `ALL` (build and runtime), stored with `--secret`, set only in `preview` for the live gate. Production later gets an independent value. Build exposure is accepted under TB-6A with the controls above. `BACKEND` is not used.
+2. **Connector reuse:** the Task 7.3 route builds the dependencies once per server instance (at module scope or through one lazy module-level singleton). The adapter and its `db-js` connector are reused, and each admission opens and closes one `pg.Client`. Task 7.3 guards must fail on per-request rebuilding.
+3. **IPv6:** bracketed parsing only. IPv6 is a documented compatibility limitation and does not block Task 7.2. Any change requires an observed format and a reviewed parser update.
+4. **Concurrency sequence:** AT-5 runs in hour H and same-key concurrency in hour H+1, after database clock rollover, or with a second approved network. There is no manual reset, no key rotation and no test bypass.
+
+## Open question
+
+1. **Relay timeouts:** `statement_timeout=3000` (and `application_name`) are sent as connection parameters through the `db-js` relay. The Task 6.3 diagnostic connected with them, but the following is **not proven**: that the statement timeout is enforced, how the 4-second `query_timeout` behaves, and that the connection closes after a timeout. Validation is L14. Permanent application code gets no deliberately slow or destructive SQL. Any probe is temporary, read-only and explicitly authorized.

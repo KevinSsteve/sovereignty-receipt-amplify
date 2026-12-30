@@ -69,6 +69,11 @@ Recorded server database path: @aws-amplifygen3/db-js=1.0.0; pg=8.23.1; ipaddr.j
 - No `app/` file or client module imports them or `lib/server/` (`tests/usage-admission-guards.test.mjs`).
 - No route uses the adapter yet, so the browser bundle and the deployed preview are unchanged.
 
+**Build exposure of the guest HMAC key:** `SOVEREIGNTY_GUEST_HMAC_KEY` uses Amplify scope `ALL`, because the Next.js runtime needs it. The build therefore receives it too, so code that runs during the build could read it.
+- **Accepted boundary:** this is accepted under the build-role trust boundary (design TB-6A), the same one that already gives the build every environment-role permission.
+- **Controls:** the same controls apply: `npm ci --ignore-scripts`, exact pins, lockfile review, approved commits only, and a fixed `deploy.build` command that prints no environment variables.
+- **Live gate:** the build logs are searched for the exact test secret during the live Task 7.2 gate.
+
 **Scope:** this extension is accepted for **preview development only**. **Production remains blocked** until either an official Amplify Auth/db-js release adopts `better-auth` `1.7.16` or later, or a separate production review accepts the path.
 
 **Guards** (`tests/dependency-risk.test.mjs`):
