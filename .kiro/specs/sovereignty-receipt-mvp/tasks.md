@@ -103,7 +103,7 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 4. Add authentication and the secure database foundation
 
-- [ ] **4.1 Configure verified email authentication.**
+- [x] **4.1 Configure verified email authentication.**
   - **Depends on:** 3.2.
   - Enable Amplify Gen 3 email/password auth, require email verification, set trusted preview/production origins, and use non-enumerating account behavior where supported.
   - Add sign-up, verify, sign-in, sign-out, and expired-session handling only. Server authorization must call Amplify Auth `getUser()` or the current documented authoritative equivalent before deriving an owner.

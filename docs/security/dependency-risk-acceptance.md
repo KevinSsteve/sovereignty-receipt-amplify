@@ -1,6 +1,8 @@
 # Dependency risk acceptance: Better Auth phone-number advisory
 
-**Scope:** temporary and narrow. It covers development and preview testing of the local email authentication branch only. It is **not** an acceptance for production or competition submission.
+**Scope:** temporary and narrow. It covers development and the `preview` environment only. It is **not** an acceptance for production or competition submission.
+
+**Status (2026-12-30):** the Product Owner accepted this exception for `preview` only, and it was exercised there by preview deployment `tt0hx0gtbx`. Before that deployment, `auth-js` `1.0.0` was still the newest official release, it still pinned `better-auth@1.7.7`, and `npm audit` still reported only this advisory. **The exception remains prohibited for production.**
 
 Recorded versions: @aws-amplifygen3/auth-js=1.0.0; better-auth=1.7.7
 
