@@ -133,3 +133,54 @@ test("the recorded Better Auth version matches the lock file and the risk docume
   assert.ok(/invalidates this exception and blocks release/.test(document));
   assert.ok(/not suppressed|not\*\* suppressed/.test(document));
 });
+
+// Task 7.2 server database path: db-js adds a third audit path to the same
+// Better Auth advisory. These guards keep that path single and pinned.
+const SERVER_PACKAGES = ["@aws-amplifygen3/db-js", "pg", "ipaddr.js"];
+
+test("server database packages are exactly pinned and recorded", () => {
+  const manifest = JSON.parse(read("package.json"));
+  const lock = JSON.parse(read("package-lock.json"));
+  const document = read("docs/security/dependency-risk-acceptance.md");
+  const recorded = document.match(
+    /^Recorded server database path: @aws-amplifygen3\/db-js=(\S+); pg=(\S+); ipaddr\.js=(\S+)$/m,
+  );
+  assert.ok(recorded, "the recorded server-path line is missing");
+  SERVER_PACKAGES.forEach((name, index) => {
+    const pinned = manifest.dependencies[name];
+    assert.match(pinned, /^\d+\.\d+\.\d+$/, name);
+    assert.equal(lock.packages[`node_modules/${name}`].version, pinned, name);
+    assert.equal(recorded[index + 1], pinned, name);
+  });
+});
+
+test("db-js shares the single pinned auth-js and better-auth copy", () => {
+  const lock = JSON.parse(read("package-lock.json"));
+  const manifest = JSON.parse(read("package.json"));
+  const dbJs = lock.packages["node_modules/@aws-amplifygen3/db-js"];
+  assert.deepEqual(Object.keys(dbJs.dependencies ?? {}), [
+    "@aws-amplifygen3/auth-js",
+  ]);
+  assert.equal(
+    dbJs.dependencies["@aws-amplifygen3/auth-js"],
+    manifest.dependencies["@aws-amplifygen3/auth-js"],
+  );
+  const authCopies = Object.keys(lock.packages).filter((path) =>
+    path.endsWith("node_modules/@aws-amplifygen3/auth-js"),
+  );
+  assert.deepEqual(authCopies, ["node_modules/@aws-amplifygen3/auth-js"]);
+});
+
+test("no server database package or its dependencies has an install script", () => {
+  const lock = JSON.parse(read("package-lock.json"));
+  const withScripts = Object.entries(lock.packages)
+    .filter(([, entry]) => entry.hasInstallScript)
+    .map(([path]) => path);
+  // esbuild is the only pre-existing package with an install script, and
+  // installs always run with --ignore-scripts.
+  assert.deepEqual(withScripts, ["node_modules/esbuild"]);
+  assert.equal(
+    lock.packages["node_modules/ipaddr.js"].hasInstallScript,
+    undefined,
+  );
+});

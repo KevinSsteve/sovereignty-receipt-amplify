@@ -19,7 +19,7 @@ Recorded versions: @aws-amplifygen3/auth-js=1.0.0; better-auth=1.7.7
 | Upstream patch | `better-auth` `1.7.16` (and `1.8.0-beta.5` on the beta line), per the official advisory |
 | Supported fix through Amplify | None yet. `@aws-amplifygen3/auth-js@1.0.0` is the latest official Amplify Auth package, and it pins `better-auth@1.7.7` exactly, so the upstream patch is not available through the official package |
 
-`npm audit` still reports two high findings: `better-auth` itself, and `@aws-amplifygen3/auth-js` because it depends on it. The finding is **not** suppressed, overridden or hidden.
+`npm audit` reports `better-auth` itself, `@aws-amplifygen3/auth-js` because it depends on it, and, since Task 7.2, `@aws-amplifygen3/db-js` because it depends on `auth-js`. That is three high entries for one advisory (see "Server database path" below). The finding is **not** suppressed, overridden or hidden.
 
 The upstream fix exists, but the official Amplify Auth package has not adopted it. **Manually overriding the transitive `better-auth` version (for example with npm `overrides`) is prohibited**, because its compatibility with `auth-js@1.0.0` has not been established. The official Amplify Auth package stays.
 
@@ -42,7 +42,45 @@ The upstream fix exists, but the official Amplify Auth package has not adopted i
 
 - `amplify.jsonc` contains no `plugins` block and no `phone`, `sms` or `otp` key or value.
 - `app/` and `lib/` contain no phone-number field, route or flow.
-- `npm audit` was run and reports exactly these two high findings and nothing else.
+- `npm audit` was run and reported exactly these two high findings and nothing else, before Task 7.2. Since Task 7.2 it reports three high entries, all for this one advisory (see "Server database path").
+
+## Server database path (Task 7.2, preview development only)
+
+Recorded server database path: @aws-amplifygen3/db-js=1.0.0; pg=8.23.1; ipaddr.js=2.5.0
+
+**Date:** 2026-12-30. These three packages were added for the guest admission adapter (`lib/server/`). Each is an exact pin, and install scripts stay disabled.
+
+| Package | Version | Licence | Install script | Audit finding | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `@aws-amplifygen3/db-js` | `1.0.0` | Apache-2.0 | none | **Inherits GHSA-q747-mqgr-4gh7** through `@aws-amplifygen3/auth-js` | Official Amplify Gen 3 database connector, the latest release. Its only dependency is `auth-js` `1.0.0`, the same exact version this app pins, so the lock file keeps a single `auth-js` and a single `better-auth` `1.7.7` |
+| `pg` | `8.23.1` | MIT | none | none | node-postgres, the latest release. 12 small transitive packages (`pg-*`, `postgres-*`, `pgpass`, `split2`, `xtend`; MIT or ISC). `pg-cloudflare` is optional. No install script anywhere in the tree |
+| `ipaddr.js` | `2.5.0` | MIT | none | none | The latest release, with no dependencies. Used only for address syntax and category classification |
+
+**Audit effect, not hidden:** `npm audit` now reports **three** high entries instead of two: `better-auth`, `@aws-amplifygen3/auth-js` and `@aws-amplifygen3/db-js`.
+
+- **Same advisory:** all three entries are the same advisory, GHSA-q747-mqgr-4gh7 in `better-auth` `1.7.7`, reached through one installed copy. `db-js` only adds a third dependency path.
+- **Nothing new:** there is no new distinct advisory and no critical finding. `pg` and `ipaddr.js` have no finding.
+- **Not suppressed:** nothing is suppressed or overridden.
+
+**Why the acceptance still holds:** `db-js` uses `auth-js` only for AWS credential signing of the relay token. No phone-number, SMS or OTP feature exists, and the guard tests above still enforce that across `app/` and `lib/`, including the new `lib/server/` modules.
+
+**Server-only use:**
+- `db-js`, `pg` and `ipaddr.js` are imported only under `lib/server/`.
+- No `app/` file or client module imports them or `lib/server/` (`tests/usage-admission-guards.test.mjs`).
+- No route uses the adapter yet, so the browser bundle and the deployed preview are unchanged.
+
+**Build exposure of the guest HMAC key:** `SOVEREIGNTY_GUEST_HMAC_KEY` uses Amplify scope `ALL`, because the Next.js runtime needs it. The build therefore receives it too, so code that runs during the build could read it.
+- **Accepted boundary:** this is accepted under the build-role trust boundary (design TB-6A), the same one that already gives the build every environment-role permission.
+- **Controls:** the same controls apply: `npm ci --ignore-scripts`, exact pins, lockfile review, approved commits only, and a fixed `deploy.build` command that prints no environment variables.
+- **Live gate:** the build logs are searched for the exact test secret during the live Task 7.2 gate.
+
+**Scope:** this extension is accepted for **preview development only**. **Production remains blocked** until either an official Amplify Auth/db-js release adopts `better-auth` `1.7.16` or later, or a separate production review accepts the path.
+
+**Guards** (`tests/dependency-risk.test.mjs`):
+- the three packages stay exactly pinned and match this document;
+- `db-js` depends only on the pinned `auth-js`;
+- the lock file holds exactly one `auth-js`;
+- no package other than the pre-existing `esbuild` declares an install script.
 
 ## Required follow-up
 

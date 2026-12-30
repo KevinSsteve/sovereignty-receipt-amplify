@@ -229,6 +229,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - In one transaction, conditionally upsert the guest-hour counter up to five and the deployment UTC-day counter up to 100. Authenticated requests increment only the deployment-day counter.
   - Roll back all increments if any required limit is reached. Keep an admitted increment counted after downstream failure. Delete expired counter rows opportunistically.
   - **Validate:** The Bedrock adapter cannot run without admission; concurrent requests cannot exceed either limit; rejected guest transactions leave neither counter changed; the HMAC secret is absent from repository/browser/logs; AT-5 passes.
+  - **Local status (2026-12-30), not complete:** the server adapter is implemented and tested with mocks only. It covers the `CloudFront-Viewer-Address` parser, the `SOVEREIGNTY_GUEST_HMAC_KEY` HMAC, and the `private.admit_request` call through `db-js`/`pg`. The live preview checks are pending: secret set, counters, concurrency, rollover and AT-5. Evidence and plan: `docs/evidence/inference/usage-admission-local-design.md`.
 
 - [ ] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
   - **Depends on:** 7.2.
