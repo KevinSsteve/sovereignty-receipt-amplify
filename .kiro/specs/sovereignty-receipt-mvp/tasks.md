@@ -145,6 +145,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Select a small maintained and reviewed library for DER-to-WebCrypto signature conversion, pin its exact version, and document the review rationale.
   - Implement SPKI fingerprinting, library-backed DER conversion, browser P-256/SHA-256 verification, manifest lookup, and chain-link verification. Preserve KMS DER signatures unchanged and implement no custom elliptic-curve arithmetic or low-S normalization.
   - **Validate:** Fixed KMS-generated positive and negative vectors pass; malformed DER and signatures that do not verify are rejected; an otherwise valid high-S KMS signature is not rejected solely for its representation; changing a signed semantic payload value fails while JSON whitespace/key order alone does not.
+  - **Local evidence (task still incomplete):** `docs/evidence/crypto/der-signature-verifier.md`. Local DER/SPKI/browser verification is implemented (`@noble/curves` 2.5.2) and passes RFC 6979 and local test vectors in Node.js 24 and Chromium. Fixed vectors from the real preview KMS key (Task 6.2) are still required before this task is complete.
 
 ## 6. Establish least-privilege AWS boundaries
 

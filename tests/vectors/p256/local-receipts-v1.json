@@ -1,0 +1,178 @@
+{
+  "provenance": "TEST ONLY. Generated locally by generate-local-vectors.mjs with an ephemeral, non-exportable Web Crypto P-256 key that was discarded. Not a KMS key. Synthetic content-free payloads.",
+  "manifest": {
+    "schema_version": "1.0",
+    "keys": [
+      {
+        "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU",
+        "key_spec": "ECC_NIST_P256",
+        "key_usage": "SIGN_VERIFY",
+        "algorithm": "ECDSA_SHA_256",
+        "spki_der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQIGPefiuzA9X/jR/EDuIIkFFk0SxcJL+MlxyPWBraLJAIC+uzgn/7g7F8WMZ0aPuGw0YunxNeMdMw3fi/8VQ9Q==",
+        "status": "active",
+        "valid_from": "2030-01-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "receipts": {
+    "guest": {
+      "canonical_payload": "{\"application\":{\"name\":\"Sovereignty Receipt\",\"region\":\"eu-west-1\",\"version\":\"0000000000000000000000000000000000000000\"},\"chain_scope\":\"none\",\"content_binding\":{\"algorithm\":\"SHA-256\",\"input_hash\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA\",\"output_hash\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA\",\"salt\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"text_encoding\":\"UTF-8\"},\"inference\":{\"model_id\":\"synthetic-test-model\",\"profile_id\":\"eu.synthetic-test-profile\",\"provider\":\"amazon-bedrock\",\"provider_request_id\":\"synthetic-test-request\",\"requested_geography\":\"EU\"},\"issued_at\":\"2030-01-01T00:00:00.000Z\",\"policy\":{\"decision\":\"allow\",\"id\":\"eu-only-v1\"},\"previous_receipt_hash\":null,\"receipt_id\":\"00000000-0000-4000-8000-000000000000\",\"schema_version\":\"1.0\",\"sequence\":null,\"signing\":{\"algorithm\":\"ECDSA_SHA_256\",\"key_id\":\"yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU\"},\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}",
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-000000000000",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "none",
+          "sequence": null,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-test-profile",
+            "model_id": "synthetic-test-model",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-test-request"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "input_hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA",
+            "output_hash": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU"
+          }
+        },
+        "receipt_hash": "0BCLqaKQ7O8F8zmxr-wvKvCkdf1cINus58GJL-QV0p4",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEYCIQC-CaJMxL7QbVtdGeaxEk52RdA82wjRcj0vk43HauCQMgIhAOBhJR-zF6_vBlMmC22XwUGNVJGnJUUJ9T-qvdhvTDsm",
+          "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU"
+        }
+      },
+      "counterpart_signature_value": "MEUCIQC-CaJMxL7QbVtdGeaxEk52RdA82wjRcj0vk43HauCQMgIgH57a30zoUBH5rNn0kmg-vi-SaQaB0pSPtA8M6o0W6is",
+      "signature_is_high_s": true
+    },
+    "first": {
+      "canonical_payload": "{\"application\":{\"name\":\"Sovereignty Receipt\",\"region\":\"eu-west-1\",\"version\":\"0000000000000000000000000000000000000000\"},\"chain_scope\":\"user\",\"content_binding\":{\"algorithm\":\"SHA-256\",\"input_hash\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA\",\"output_hash\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA\",\"salt\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"text_encoding\":\"UTF-8\"},\"inference\":{\"model_id\":\"synthetic-test-model\",\"profile_id\":\"eu.synthetic-test-profile\",\"provider\":\"amazon-bedrock\",\"provider_request_id\":\"synthetic-test-request\",\"requested_geography\":\"EU\"},\"issued_at\":\"2030-01-01T00:00:00.000Z\",\"policy\":{\"decision\":\"allow\",\"id\":\"eu-only-v1\"},\"previous_receipt_hash\":null,\"receipt_id\":\"00000000-0000-4000-8000-000000000001\",\"schema_version\":\"1.0\",\"sequence\":1,\"signing\":{\"algorithm\":\"ECDSA_SHA_256\",\"key_id\":\"yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU\"},\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}",
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-000000000001",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "user",
+          "sequence": 1,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-test-profile",
+            "model_id": "synthetic-test-model",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-test-request"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "input_hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA",
+            "output_hash": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU"
+          }
+        },
+        "receipt_hash": "kmvkYxIoREsVBO3FUAWZ1hHtZyD74zQ_jiWPXdCG1b8",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEUCIQC_oPSEhC2lUr8vJy8vxu4-gkfq8rfndc_pzdLN1cH37wIgQK1YMTz69UVEft7PuMoQpJGhZlqGofnIXZQ4yz5as_I",
+          "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU"
+        }
+      },
+      "counterpart_signature_value": "MEYCIQC_oPSEhC2lUr8vJy8vxu4-gkfq8rfndc_pzdLN1cH37wIhAL9Sp83DBQq7u4EhMEc171srRZRTIHWkvJYlkfe-CHFf",
+      "signature_is_high_s": false
+    },
+    "second": {
+      "canonical_payload": "{\"application\":{\"name\":\"Sovereignty Receipt\",\"region\":\"eu-west-1\",\"version\":\"0000000000000000000000000000000000000000\"},\"chain_scope\":\"user\",\"content_binding\":{\"algorithm\":\"SHA-256\",\"input_hash\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA\",\"output_hash\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA\",\"salt\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"text_encoding\":\"UTF-8\"},\"inference\":{\"model_id\":\"synthetic-test-model\",\"profile_id\":\"eu.synthetic-test-profile\",\"provider\":\"amazon-bedrock\",\"provider_request_id\":\"synthetic-test-request\",\"requested_geography\":\"EU\"},\"issued_at\":\"2030-01-01T00:00:01.000Z\",\"policy\":{\"decision\":\"allow\",\"id\":\"eu-only-v1\"},\"previous_receipt_hash\":\"kmvkYxIoREsVBO3FUAWZ1hHtZyD74zQ_jiWPXdCG1b8\",\"receipt_id\":\"00000000-0000-4000-8000-000000000002\",\"schema_version\":\"1.0\",\"sequence\":2,\"signing\":{\"algorithm\":\"ECDSA_SHA_256\",\"key_id\":\"yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU\"},\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}",
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-000000000002",
+          "issued_at": "2030-01-01T00:00:01.000Z",
+          "chain_scope": "user",
+          "sequence": 2,
+          "previous_receipt_hash": "kmvkYxIoREsVBO3FUAWZ1hHtZyD74zQ_jiWPXdCG1b8",
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-test-profile",
+            "model_id": "synthetic-test-model",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-test-request"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "input_hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA",
+            "output_hash": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU"
+          }
+        },
+        "receipt_hash": "ovKiRrEQToFhjnOeIaOQqbSEfs7zbNFi5j2MNapgAKM",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEQCIGFnURMxtY9HKo1kduC-oNXx1pc8reDReB--r8TV0HJ-AiAbapyGdvnxuUertYkZ1yAolBsmJD1EZFXhq2l1xAAnBg",
+          "key_id": "yqFwJveDiA7llLMEqU5Ot1adh14dVbP6NXOn8ZNz7IU"
+        }
+      },
+      "counterpart_signature_value": "MEUCIGFnURMxtY9HKo1kduC-oNXx1pc8reDReB--r8TV0HJ-AiEA5JVjeIkGDke4VEp25ijf1yjL1Ilp0zovEg5hTThi_ks",
+      "signature_is_high_s": false
+    }
+  }
+}
