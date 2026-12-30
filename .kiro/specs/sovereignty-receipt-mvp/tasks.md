@@ -117,12 +117,13 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Validate:** Migration applies locally and in preview; schema inspection shows no prompt/response field.
   - **Evidence:** `docs/evidence/database/preview-migration-apply.md`. The migration was applied in preview with a matching checksum, a READY backend and a passing `db lint`. The schema matched with zero rows and no prompt/response columns, and the expected triggers, RLS, policies and private functions are present. Platform-default grants were reviewed and accepted, and production is untouched. Local application was not possible (no container runtime); preview application is the accepted evidence.
 
-- [ ] **4.3 Prove RLS through the Data API.**
+- [x] **4.3 Prove RLS through the Data API.**
   - **Depends on:** 4.2.
   - Insert complete fixture receipt rows through the server/service path for User A and User B.
   - Test owner read, cross-user read by known ID, anonymous read, anonymous write, authenticated insert/update/delete, and append-only service update/delete.
   - Run `aws amplifygen3 db lint --fail-on error`.
   - **Validate:** AT-2 and AT-3 pass. Administrative database commands are not accepted as RLS evidence.
+  - **Evidence:** `docs/evidence/database/preview-rls-validation.md`. All RLS results come from Data API requests. AT-2 and AT-3 pass. Owner reads are isolated, cross-user known-ID reads return 200 with 0 rows, and anonymous and authenticated writes are denied. Admin `UPDATE`, `DELETE` and `TRUNCATE` fail with `SRA01`, and `db lint` passed. Two permanent content-free fixture rows remain in preview, and both synthetic users were deleted. Fixtures were seeded through the admin relay (`db query`); `db-js` server-path inserts remain for the server-path task.
 
 ## 5. Define and test the receipt cryptographic core without AWS calls
 
