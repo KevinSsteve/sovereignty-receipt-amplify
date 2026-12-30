@@ -1,0 +1,364 @@
+{
+  "provenance": "Real AWS KMS signature from the Sovereignty Receipt PREVIEW (non-production) key, ECC_NIST_P256 / SIGN_VERIFY, eu-west-1, signed on 2026-12-30 with MessageType=RAW and SigningAlgorithm=ECDSA_SHA_256 over the exact RFC 8785 canonical payload bytes. The DER signature is stored exactly as KMS returned it. Synthetic, content-free, non-production payload. Public material only: no key ARN, key ID, account or role identifier.",
+  "created_at": "2026-12-30",
+  "manifest_path": "public/keys/v1.json",
+  "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4",
+  "canonical_payload": "{\"application\":{\"name\":\"Sovereignty Receipt\",\"region\":\"eu-west-1\",\"version\":\"0000000000000000000000000000000000000000\"},\"chain_scope\":\"user\",\"content_binding\":{\"algorithm\":\"SHA-256\",\"input_hash\":\"SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA\",\"output_hash\":\"SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA\",\"salt\":\"KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA\",\"text_encoding\":\"UTF-8\"},\"inference\":{\"model_id\":\"synthetic-kms-vector-not-production\",\"profile_id\":\"eu.synthetic-kms-vector-not-production\",\"provider\":\"amazon-bedrock\",\"provider_request_id\":\"synthetic-kms-vector-not-production\",\"requested_geography\":\"EU\"},\"issued_at\":\"2030-01-01T00:00:00.000Z\",\"policy\":{\"decision\":\"allow\",\"id\":\"eu-only-v1\"},\"previous_receipt_hash\":null,\"receipt_id\":\"00000000-0000-4000-8000-00000000c001\",\"schema_version\":\"1.0\",\"sequence\":1,\"signing\":{\"algorithm\":\"ECDSA_SHA_256\",\"key_id\":\"EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4\"},\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}",
+  "canonical_payload_bytes": 955,
+  "envelope": {
+    "payload": {
+      "schema_version": "1.0",
+      "receipt_id": "00000000-0000-4000-8000-00000000c001",
+      "issued_at": "2030-01-01T00:00:00.000Z",
+      "chain_scope": "user",
+      "sequence": 1,
+      "previous_receipt_hash": null,
+      "application": {
+        "name": "Sovereignty Receipt",
+        "version": "0000000000000000000000000000000000000000",
+        "region": "eu-west-1"
+      },
+      "inference": {
+        "provider": "amazon-bedrock",
+        "profile_id": "eu.synthetic-kms-vector-not-production",
+        "model_id": "synthetic-kms-vector-not-production",
+        "requested_geography": "EU",
+        "provider_request_id": "synthetic-kms-vector-not-production"
+      },
+      "policy": {
+        "id": "eu-only-v1",
+        "decision": "allow"
+      },
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      },
+      "content_binding": {
+        "algorithm": "SHA-256",
+        "text_encoding": "UTF-8",
+        "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+        "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+        "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+      },
+      "signing": {
+        "algorithm": "ECDSA_SHA_256",
+        "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+      }
+    },
+    "receipt_hash": "8bM7b5AOTrjjgKJNKlLYo8zMHOiG9UAKYs8NcbiWWpc",
+    "signature": {
+      "algorithm": "ECDSA_SHA_256",
+      "encoding": "DER",
+      "value": "MEYCIQD-Mp9u7443SXvOlDGZSKuI373QxSmNZ2mVol2KeCGbZgIhAN66gItAgPzR1L29yNgN5-6cAb_3GKDObEXhUkkPzyzA",
+      "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+    }
+  },
+  "kms_response_checks": {
+    "signing_algorithm": "ECDSA_SHA_256",
+    "message_type": "RAW",
+    "der_bytes": 72,
+    "strict_der": true,
+    "signature_is_high_s": true
+  },
+  "negative": {
+    "semantic_payload_change": {
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-00000000c001",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "user",
+          "sequence": 1,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-kms-vector-not-production",
+            "model_id": "synthetic-kms-vector-not-production",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-kms-vector-not-production"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 2
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+            "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+            "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+          }
+        },
+        "receipt_hash": "O858HrohMFPDHmznxVGRqIa6nrQYXPwonGHIQclwFvw",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEYCIQD-Mp9u7443SXvOlDGZSKuI373QxSmNZ2mVol2KeCGbZgIhAN66gItAgPzR1L29yNgN5-6cAb_3GKDObEXhUkkPzyzA",
+          "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+        }
+      },
+      "expect": {
+        "verified": false,
+        "payload_hash": "match",
+        "key": "found",
+        "signature": "invalid"
+      }
+    },
+    "wrong_receipt_hash": {
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-00000000c001",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "user",
+          "sequence": 1,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-kms-vector-not-production",
+            "model_id": "synthetic-kms-vector-not-production",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-kms-vector-not-production"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+            "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+            "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+          }
+        },
+        "receipt_hash": "O858HrohMFPDHmznxVGRqIa6nrQYXPwonGHIQclwFvw",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEYCIQD-Mp9u7443SXvOlDGZSKuI373QxSmNZ2mVol2KeCGbZgIhAN66gItAgPzR1L29yNgN5-6cAb_3GKDObEXhUkkPzyzA",
+          "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+        }
+      },
+      "expect": {
+        "verified": false,
+        "payload_hash": "mismatch"
+      }
+    },
+    "wrong_public_key": {
+      "envelope_ref": "envelope",
+      "manifest": {
+        "schema_version": "1.0",
+        "keys": [
+          {
+            "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4",
+            "key_spec": "ECC_NIST_P256",
+            "key_usage": "SIGN_VERIFY",
+            "algorithm": "ECDSA_SHA_256",
+            "spki_der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1T7zKAImOpYlTGuzVtC+AV5qK8ey7j9Hfi3qn0CbdRcYu1ASkvzNFU7xl/cBzqDEoHf3ASBMql+LOjDkGMIF5g==",
+            "status": "active",
+            "valid_from": "2026-12-30T10:26:35.493Z"
+          }
+        ]
+      },
+      "expect": {
+        "verified": false,
+        "key": "fingerprint_mismatch",
+        "signature": "not_checked"
+      }
+    },
+    "malformed_der": {
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-00000000c001",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "user",
+          "sequence": 1,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-kms-vector-not-production",
+            "model_id": "synthetic-kms-vector-not-production",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-kms-vector-not-production"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+            "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+            "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+          }
+        },
+        "receipt_hash": "8bM7b5AOTrjjgKJNKlLYo8zMHOiG9UAKYs8NcbiWWpc",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEYCIQD-Mp9u7443SXvOlDGZSKuI373QxSmNZ2mVol2KeCGbZgIhAN66gItAgPzR1L29yNgN5-6cAb_3GKDObEXhUkkPzyzAAA",
+          "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+        }
+      },
+      "expect": {
+        "verified": false,
+        "signature": "malformed"
+      }
+    },
+    "changed_signature": {
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-00000000c001",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "user",
+          "sequence": 1,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-kms-vector-not-production",
+            "model_id": "synthetic-kms-vector-not-production",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-kms-vector-not-production"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+            "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+            "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+          }
+        },
+        "receipt_hash": "8bM7b5AOTrjjgKJNKlLYo8zMHOiG9UAKYs8NcbiWWpc",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEYCIQD-Mp9u7443SXvOlDGZSKuI373QxSmNZ2mVol2KeCGbZwIhAN66gItAgPzR1L29yNgN5-6cAb_3GKDObEXhUkkPzyzA",
+          "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+        }
+      },
+      "expect": {
+        "verified": false,
+        "payload_hash": "match",
+        "key": "found",
+        "signature": "invalid"
+      }
+    }
+  },
+  "equivalent": {
+    "high_low_s_counterpart": {
+      "envelope": {
+        "payload": {
+          "schema_version": "1.0",
+          "receipt_id": "00000000-0000-4000-8000-00000000c001",
+          "issued_at": "2030-01-01T00:00:00.000Z",
+          "chain_scope": "user",
+          "sequence": 1,
+          "previous_receipt_hash": null,
+          "application": {
+            "name": "Sovereignty Receipt",
+            "version": "0000000000000000000000000000000000000000",
+            "region": "eu-west-1"
+          },
+          "inference": {
+            "provider": "amazon-bedrock",
+            "profile_id": "eu.synthetic-kms-vector-not-production",
+            "model_id": "synthetic-kms-vector-not-production",
+            "requested_geography": "EU",
+            "provider_request_id": "synthetic-kms-vector-not-production"
+          },
+          "policy": {
+            "id": "eu-only-v1",
+            "decision": "allow"
+          },
+          "usage": {
+            "input_tokens": 1,
+            "output_tokens": 1
+          },
+          "content_binding": {
+            "algorithm": "SHA-256",
+            "text_encoding": "UTF-8",
+            "salt": "KMSVECTORNOTPRODUCTIONKMSVECTORNOTPRODUCTIA",
+            "input_hash": "SYNTHETICINPUTHASHSYNTHETICINPUTHASHSYNTHEA",
+            "output_hash": "SYNTHETICOUTPUTHASHSYNTHETICOUTPUTHASHSYNTA"
+          },
+          "signing": {
+            "algorithm": "ECDSA_SHA_256",
+            "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+          }
+        },
+        "receipt_hash": "8bM7b5AOTrjjgKJNKlLYo8zMHOiG9UAKYs8NcbiWWpc",
+        "signature": {
+          "algorithm": "ECDSA_SHA_256",
+          "encoding": "DER",
+          "value": "MEUCIQD-Mp9u7443SXvOlDGZSKuI373QxSmNZ2mVol2KeCGbZgIgIUV_c79_Ay8rQkI3J_IYESDlOraOdtAYrdh4eeyT-JE",
+          "key_id": "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4"
+        }
+      },
+      "expect": {
+        "verified": true,
+        "signature": "valid"
+      },
+      "der_differs_from_kms": true
+    }
+  }
+}
