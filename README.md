@@ -15,12 +15,20 @@ Tasks 2.1, 2.2, 3.1, and 3.2 are complete. The approved Next.js scaffold is depl
 The current frontend contains:
 
 - public landing page;
-- sign-in placeholder;
+- sign-in page (works only with a connected local or preview backend);
 - receipts placeholder;
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-No backend, Auth, database, RLS, Bedrock integration, KMS key, receipt logic, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
+No cloud backend, Auth, database, RLS, Bedrock integration, KMS key, receipt logic, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
+
+## Local email authentication (Task 4.1, incomplete)
+
+The repository now contains email-and-password sign-in code with mandatory email verification, configured in `amplify.jsonc` and implemented on `/signin`. It exists only as local code. It is **not deployed**, and the deployed preview still shows no sign-in backend. Task 4.1 stays incomplete because the local Amplify backend needs Docker, which was unavailable, so email verification and two-user sign-in are not yet proven. Details and the open checks are in [`docs/evidence/auth/local-email-auth.md`](docs/evidence/auth/local-email-auth.md).
+
+Do not deploy this branch to `preview` or `production` until the Product Owner authorizes a preview backend: the active `backend` block would otherwise create one.
+
+Client-IP source selection (U-4) remains open, so no guest rate limiting exists.
 
 ## Prerequisites
 
@@ -40,6 +48,7 @@ npm ci --ignore-scripts
 npm run format:check
 npm run lint
 npm run typecheck
+npm test
 npm run build
 ```
 

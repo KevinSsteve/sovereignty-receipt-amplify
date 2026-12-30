@@ -2,20 +2,25 @@
   "name": "sovereignty-receipt",
   "env": {
     "production": {},
-    "preview": {},
+    "preview": {}
   },
   "deploy": {
+    // Lifecycle scripts stay disabled in the build service (Product Owner decision).
     "install": "npm ci --ignore-scripts",
     "build": "npx @aws-amplifygen3/adapter-nextjs",
-    "output_directory": ".amplify",
+    "output_directory": ".amplify"
   },
-  // Backend config (disabled for this --type; enable with `aws amplifygen3 local init --type fullstack`):
-  // "backend": {
-  //   "auth": {
-  //     "appName": "sovereignty-receipt",
-  //     "emailAndPassword": {
-  //       "enabled": true
-  //     }
-  //   }
-  // }
+  // Task 4.1 (local only): email-and-password sign-in with mandatory email verification.
+  // Do not deploy this block until the Product Owner authorizes a preview backend.
+  "backend": {
+    "auth": {
+      "appName": "Sovereignty Receipt",
+      "emailAndPassword": {
+        "enabled": true,
+        "requireEmailVerification": true,
+        "minPasswordLength": 12,
+        "maxPasswordLength": 128
+      }
+    }
+  }
 }

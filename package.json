@@ -9,13 +9,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "format": "prettier --write 'app/**/*.{ts,tsx,css}' '*.{json,jsonc,mjs,ts}'",
-    "format:check": "prettier --check 'app/**/*.{ts,tsx,css}' '*.{json,jsonc,mjs,ts}'",
+    "format": "prettier --write 'app/**/*.{ts,tsx,css}' 'lib/**/*.{mjs,ts}' 'tests/**/*.mjs' '*.{json,jsonc,mjs,ts}'",
+    "format:check": "prettier --check 'app/**/*.{ts,tsx,css}' 'lib/**/*.{mjs,ts}' 'tests/**/*.mjs' '*.{json,jsonc,mjs,ts}'",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@aws-amplifygen3/auth-js": "1.0.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"

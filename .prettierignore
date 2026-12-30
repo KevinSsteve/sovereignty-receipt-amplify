@@ -1,0 +1,2 @@
+# Amplify requires strict JSONC (no trailing commas); Prettier would add them.
+amplify.jsonc
