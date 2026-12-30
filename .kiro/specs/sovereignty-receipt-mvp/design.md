@@ -545,14 +545,25 @@ The Amplify Bedrock integration is created with the exact system-defined inferen
 
 Before release:
 
-- query and record the effective account/project data-retention mode `none` through the current Bedrock retention API for the invocation scope;
-- query the current model interface that exposes the selected model's `allowed_modes` and confirm it includes `none`; do not infer this from a successful runtime call;
-- obtain authoritative AWS documentation or Support confirmation for how that source-scope setting applies to geographic cross-Region destinations;
-- verify an actual invocation succeeds under the independently established `none` configuration;
-- ensure model invocation logging is off and no destination S3/CloudWatch log group captures model bodies;
+- **U-2: cumulative evidence for Nova 2 Lite.** Nova 2 Lite supports `bedrock-runtime` but not `bedrock-mantle`. The `bedrock-runtime` control plane exposes the account and project retention modes but no per-model `allowed_modes`. So U-2 closes only when all of the following hold together:
+  - (a) the adapter sends no `projectIdentifier`, so requests run in the default project;
+  - (b) in `eu-west-1`, the default project is read with `GetProject` (project ID `default`) and the account mode with `GetAccountDataRetention`;
+  - (c) the project `id` is exactly `default`, its `status` exactly `active` and its `dataRetention.mode` exactly `inherit`, and the account mode is exactly `none`, so the resolved effective mode is exactly `none` (`inherit` is not `none`). The default project cannot be updated, and the account mode is never changed by this task;
+  - (d) Nova 2 Lite is confirmed runtime-only, with no per-model `allowed_modes` signal on that endpoint;
+  - (e) a real invocation succeeds under `none`;
+  - (f) the documented rule applies: a model that requires retention is blocked when the effective mode is `none`.
+
+  Compatibility is never inferred from the model ID, the profile or an invocation alone. No Bedrock project, `projectIdentifier` or new permission is added; that would be an architecture change outside the MVP.
+- **U-3: cross-Region behavior (gate G0).** Obtain official documentation, or an AWS Support answer, for exactly `bedrock-runtime` + `Converse` + a system-defined EU profile. G0 passes only if it explicitly establishes all of:
+  - the source Region's default-project/account effective `none` governs all processing of the request in every destination Region of the profile;
+  - no destination-Region setting weakens or replaces that `none`;
+  - inputs and outputs are not retained in the source or any destination Region, except for the documented CSAM exception.
+
+  An answer that says destination settings are consulted, that a destination can apply `default`, `aws_review` or another mode, that there is additional retention, or that the behavior depends on an unverified condition is a **stop**: no invocation occurs and the plan needs a new architectural review. Until G0 passes no live Task 7.4 invocation occurs;
+- ensure model invocation logging is off: `GetModelInvocationLoggingConfiguration` returns no `loggingConfig` in each of the six profile Regions (`eu-west-1` included). Any existing configuration is a stop, even with every delivery flag `false`;
 - record sanitized command output in release evidence.
 
-If cross-Region inference applies the retention setting differently in destination Regions, implementation stops until AWS documentation or Support confirms the effective behavior. The design does not infer it.
+If cross-Region inference applies the retention setting differently in destination Regions, implementation stops until AWS documentation or Support confirms the effective behavior. The design does not infer it from the `eu.` prefix, the destination list, CloudTrail `inferenceRegion`, a successful invocation, or reading the settings in the destination Regions. Gates and commands: `docs/evidence/inference/task-7-4-live-validation-plan.md`.
 
 ## 9. Logging and privacy
 
@@ -685,10 +696,10 @@ These points must be verified during implementation. The Spec deliberately does 
 | ID | Assumption/question | Required resolution before dependent work |
 |---|---|---|
 | U-1 | Which exact active system-defined `eu.*` profile/model is available from `eu-west-1` on the implementation date? | Use `ListInferenceProfiles` and `GetInferenceProfile`; record exact profile ARN, model ID, and immutable EU destination set. Amend configuration/tests if unavailable; do not substitute global routing. |
-| U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Query current model/account/project retention data and run a real preview invocation. A retention-required model is rejected. |
-| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Obtain explicit current AWS documentation or AWS Support confirmation. Do not claim provider zero retention until resolved. |
+| U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Nova 2 Lite exposes no per-model `allowed_modes` on `bedrock-runtime`. Close only with the cumulative evidence of section 8.4: default project (`default`, `active`, `inherit`), account mode exactly `none`, the runtime-only model, a successful real invocation under `none`, and the documented blocking rule. A retention-required model is rejected. |
+| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Obtain explicit current AWS documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + a system-defined EU profile (prepared question: `docs/evidence/inference/aws-support-question-cross-region-retention.md`, not sent). It closes only if the evidence establishes `none` throughout the processing in all six profile Regions (section 8.4, gate G0); any other answer is a stop. Never infer it from the prefix, destination list, CloudTrail or a successful invocation. Do not claim provider zero retention until resolved; no live Task 7.4 invocation before it. |
 | U-4 | Which request property supplied to Amplify Gen 3 server code is the trustworthy viewer IP for guest limiting, and can clients spoof it? | Validate against current Amplify docs and a deployed request. If no trustworthy source exists, stop and revise the guest-limit architecture before release. **Resolved (2026-12-30) for the current Amplify-hosted architecture:** `CloudFront-Viewer-Address`, normalized and HMAC-pseudonymized per section 7.2; revalidate on any architecture change. Evidence: `docs/evidence/preview/client-ip-source-decision.md`. |
-| U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate real preview calls and document the query. If correlation differs, use the documented correlation field. |
+| U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate real preview calls and document the query (Task 7.4 gate G6): all six successful provider request IDs of the 1 cold + 5 warm run must match CloudTrail `requestID` in `eu-west-1`, with `inferenceRegion` in the approved set, within at most 40 polls 15 seconds apart; record the first-visible upper bound per call. If any ID is not found, U-5 stays open. |
 | U-6 | Does the Amplify Bedrock integration and custom full-mode role exactly permit the selected geography profile and destination models? | Inspect the integration, confirm full mode is active, and inspect the custom role and KMS key policy after deployment. Full mode has no limiting runtime session policy, so do not treat `SessionPolicy` as enforcement. |
 | U-7 | Does KMS plus Bedrock plus database latency fit Amplify Gen 3 server execution limits under a cold backend? | Measure preview p95 and failure behavior. Keep non-streaming; do not release partial answers. |
 | U-8 | Can the production URL be reached by anonymous AI scoring and human judges with default Amplify firewall/access-control settings? | Test externally without session/cookies and from a mobile network; do not disable platform security beyond what public access requires. |

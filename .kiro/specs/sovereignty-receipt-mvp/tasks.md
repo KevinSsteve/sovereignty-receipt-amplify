@@ -50,9 +50,9 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 - [x] **1.2 Establish the Bedrock retention evidence plan.**
   - **Depends on:** 1.1.
-  - Query and record the current account/project data-retention configuration and the model interface that exposes the selected model's `allowed_modes`; do not infer provider behavior from application behavior.
+  - Query and record the current account/project data-retention configuration; do not infer provider behavior from application behavior. Nova 2 Lite is `bedrock-runtime`-only and that control plane exposes no per-model retention signal, so no per-model query is planned.
   - Identify the authoritative evidence required for cross-Region destinations and model invocation logging. Open an AWS Support question if current documentation is ambiguous.
-  - **Validate:** The required evidence sources and preview verification procedure are documented. U-2/U-3 remain open until the real preview checks in Task 7.4; no provider-level zero-retention claim is made.
+  - **Validate:** The required evidence sources and preview verification procedure are documented. U-2 stays open until the future cumulative evidence of design section 8.4 is complete (Task 7.4 gates G1 and G5). U-3 stays open until Task 7.4 gate G0 passes. No provider-level zero-retention claim is made. Plan: `docs/evidence/inference/task-7-4-live-validation-plan.md`.
 
 - [x] **1.3 Verify the Amplify Gen 3 runtime assumptions.**
   - **Depends on:** 0.2.
@@ -257,8 +257,11 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.
-  - Verify the selected model accepts the real preview invocation under the independently established retention configuration, confirm no model-body logging destination exists, and close U-2/U-3 only with the authoritative cross-Region evidence defined in Task 1.2.
-  - Correlate real provider request IDs with source-Region CloudTrail `additionalEventData.inferenceRegion` and compare with the approved destination set.
+  - **Plan and gates:** `docs/evidence/inference/task-7-4-live-validation-plan.md`, gates G0–G7. Each gate needs explicit Product Owner authorization.
+  - **G0 first:** U-3 must first be resolved by official documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + the system-defined EU profile. G0 passes only if that source explicitly establishes that the source Region's effective `none` governs all processing in every destination Region, that no destination-Region setting weakens or replaces it, and that inputs and outputs are not retained in any Region except for the documented CSAM exception. Any other answer, even a complete one, is a stop that requires a new architectural review. Prepared question, not sent: `docs/evidence/inference/aws-support-question-cross-region-retention.md`. **No deployment and no live invocation, even with a synthetic prompt, before G0.**
+  - **U-2 cumulative evidence (design section 8.4):** no `projectIdentifier` (default project); G1 reads, read-only with the isolated official CLI 2.44.10, the default project (`get-project --project-identifier default`: `id` exactly `default`, `status` exactly `active`, `dataRetention.mode` exactly `inherit`) and the account mode (`get-account-data-retention`: exactly `none`), so the effective mode is `none`; any other value stops, and the project is never updated; Nova 2 Lite runtime-only with no per-model `allowed_modes`; a successful real invocation under `none` (G5); the documented rule that a model requiring retention is blocked. Never run `put-account-data-retention` in this task.
+  - **Logging absent:** confirm (G2) that `loggingConfig` is absent/null in each of the six profile Regions (`eu-central-1`, `eu-north-1`, `eu-south-1`, `eu-south-2`, `eu-west-1`, `eu-west-3`). Any existing configuration stops, even with every delivery flag `false`. Recheck the profile (G3).
+  - **CloudTrail (G6):** correlate all six successful provider request IDs (1 cold + 5 warm) with CloudTrail `requestID` in `eu-west-1`, checking `eventSource`, `eventName`, `awsRegion`, `eventType`, `managementEvent` and `additionalEventData.inferenceRegion` against the six profile Regions. Poll every 15 seconds, at most 40 times, over one fixed window, with no new invocation; record the first-visible upper bound per call.
   - Measure **preliminary** cold/warm latency of admission + Bedrock only. This does not close U-7, which needs the full Bedrock → KMS → required database persistence path (Task 8.3).
   - **Execution boundary:**
     - **Harness:** the live checks use only a temporary preview harness on a temporary branch that is never merged.
@@ -276,7 +279,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **CloudTrail:** the correlation is done separately by the authorized operator, using the returned provider request ID and timestamp. No CloudTrail permission is added to the runtime role.
     - **Permanent route:** `POST /api/infer` belongs to Task 8.2, after signing and persistence.
     - **Authorization:** any Task 7.4 deployment or live execution still requires explicit Product Owner authorization.
-  - **Validate:** U-2, U-3 and U-5 close; U-7 stays open (preliminary latency recorded only); receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
+  - **Validate:** U-2 closes only on the complete cumulative evidence; U-3 closes only on G0 authoritative evidence; U-5 closes only if G6 correlates all six provider request IDs; U-7 stays open (preliminary latency recorded only); receipt/UI wording does not call the app Region the effective inference Region; no provider-level zero-retention claim appears before the evidence is complete.
 
 ## 8. Add signing, chain, and atomic persistence
 
