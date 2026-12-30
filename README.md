@@ -32,7 +32,14 @@ The preview evidence, including the verification-link and natural-expiry limits,
 
 Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
-Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist, and no counter row has been written. The Task 7.2 server code is local only and has never run against `preview`. It normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes with `SOVEREIGNTY_GUEST_HMAC_KEY`, and calls `private.admit_request` through `db-js`. The raw IP is never stored. The live preview counter, concurrency and AT-5 checks are still pending, so Task 7.2 is incomplete. Evidence: [`docs/evidence/inference/usage-admission-local-design.md`](docs/evidence/inference/usage-admission-local-design.md). Any change to hosting, proxying, CDN or origin exposure requires revalidation. Evidence: [`docs/evidence/preview/client-ip-source-decision.md`](docs/evidence/preview/client-ip-source-decision.md).
+Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet (no `/api/infer` route). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
+
+- **How it works:** the server code normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes, and calls `private.admit_request` through `db-js`. The raw IP is never stored.
+- **What the live tests showed:** 5 per guest hour under concurrency, authenticated requests counted against the daily cap only, a daily cap of 100 under mixed concurrency, and atomic rollback.
+- **HMAC secret boundary:** `SOVEREIGNTY_GUEST_HMAC_KEY` exists only in `preview`, as a sensitive Amplify variable with scope `ALL`. The build therefore also receives it, which is accepted under the documented build trust boundary. It never reaches browser code, and it has no `NEXT_PUBLIC_` variant. Production has none.
+- **Test counters:** rows written by the tests are left to expire with their hour and day windows, and later admissions clean them up.
+
+Evidence: [`docs/evidence/inference/preview-usage-admission.md`](docs/evidence/inference/preview-usage-admission.md), with the design in [`docs/evidence/inference/usage-admission-local-design.md`](docs/evidence/inference/usage-admission-local-design.md). Any change to hosting, proxying, CDN or origin exposure requires revalidation. Evidence: [`docs/evidence/preview/client-ip-source-decision.md`](docs/evidence/preview/client-ip-source-decision.md).
 
 ## Prerequisites
 

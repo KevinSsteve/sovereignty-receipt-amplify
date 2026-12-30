@@ -268,9 +268,17 @@ test("the composition does no work at import time and adds no model adapter", ()
   assert.equal(existsSync(join(root, "app/api/infer")), false);
 });
 
-test("Task 7.2 stays incomplete until the live preview matrix passes", () => {
+test("Task 7.2 is complete only with live preview evidence; 7.3 and 7.4 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  assert.match(tasks, /^- \[ \] \*\*7\.2 /m);
+  assert.match(tasks, /^- \[x\] \*\*7\.2 /m);
+  assert.ok(
+    tasks.includes("docs/evidence/inference/preview-usage-admission.md"),
+  );
+  assert.ok(
+    existsSync(
+      join(root, "docs/evidence/inference/preview-usage-admission.md"),
+    ),
+  );
   assert.match(tasks, /^- \[ \] \*\*7\.3 /m);
   assert.match(tasks, /^- \[ \] \*\*7\.4 /m);
 });

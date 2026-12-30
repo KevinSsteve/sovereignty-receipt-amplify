@@ -223,13 +223,24 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Tests:** 46 new (34 behavioral, 12 source guards); 271 total pass. All 13 mutations were caught.
     - **AT-4:** the application half passes in local deterministic tests. Deployed application evidence is pending Task 7.3. The IAM half passed in preview (Task 6.3).
 
-- [ ] **7.2 Implement atomic fixed-window usage admission.**
+- [x] **7.2 Implement atomic fixed-window usage admission.**
   - **Depends on:** 3.3, 4.2, 7.1.
   - For guests, HMAC the normalized trusted client IP with an Amplify secret and derive the fixed UTC-hour window. Never store/log the raw IP.
   - In one transaction, conditionally upsert the guest-hour counter up to five and the deployment UTC-day counter up to 100. Authenticated requests increment only the deployment-day counter.
   - Roll back all increments if any required limit is reached. Keep an admitted increment counted after downstream failure. Delete expired counter rows opportunistically.
   - **Validate:** The Bedrock adapter cannot run without admission; concurrent requests cannot exceed either limit; rejected guest transactions leave neither counter changed; the HMAC secret is absent from repository/browser/logs; AT-5 passes.
-  - **Local status (2026-12-30), not complete:** the server adapter is implemented and tested with mocks only. It covers the `CloudFront-Viewer-Address` parser, the `SOVEREIGNTY_GUEST_HMAC_KEY` HMAC, and the `private.admit_request` call through `db-js`/`pg`. The live preview checks are pending: secret set, counters, concurrency, rollover and AT-5. Evidence and plan: `docs/evidence/inference/usage-admission-local-design.md`.
+  - **Evidence:**
+    - local design: `docs/evidence/inference/usage-admission-local-design.md`;
+    - live preview results: `docs/evidence/inference/preview-usage-admission.md` (2026-12-30, four windows; harness PR #23 closed unmerged).
+  - **Results:**
+    - **AT-5:** passed. 5 per guest hour, sequentially and under 10-way concurrency.
+    - **Hour rollover:** a new window plus opportunistic cleanup of the expired row.
+    - **Authenticated admission:** increments `deployment_day` only.
+    - **Daily cap:** exactly 100 under mixed concurrency (11 → 91, then 9 more).
+    - **Atomic rollback:** a guest refused at the daily limit leaves no guest row.
+    - **Timeout:** the relay enforces `statement_timeout`, and the client closes.
+    - **Privacy:** the HMAC key and tokens are absent from the repository, bundles and logs, and no raw IP is logged or stored.
+  - **Limitations:** live IPv6 and day rollover are untested (documented). The HMAC key stays in preview only, scope `ALL`.
 
 - [ ] **7.3 Add non-streaming Bedrock invocation and sanitized errors.**
   - **Depends on:** 7.2.
