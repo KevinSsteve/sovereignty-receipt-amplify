@@ -3,7 +3,7 @@
 - **Reviewed:** 2026-12-29T19:18:11Z
 - **Region queried:** `eu-west-1`
 - **Selected candidate:** `eu.amazon.nova-2-lite-v1:0`
-- **Scope:** Read-only configuration inspection and evidence planning. No retention or logging setting was changed, no Support case was opened, and no model was invoked.
+- **Scope:** Read-only configuration inspection and evidence planning. No retention or logging setting was changed, no Support case was opened, and no model was invoked. *(Historical, 2026-12-29. The U-3 Support question was later submitted once on 2026-12-30 and is awaiting response; see `docs/evidence/inference/aws-support-case-submission.md`.)*
 
 ## Current read-only findings
 
@@ -63,7 +63,7 @@ To close U-3:
 3. confirm where any abuse-detection retention would occur and how the configured mode governs it;
 4. do not infer cross-Region behavior from a successful call alone.
 
-Opening an AWS Support case requires separate Product Owner approval and was skipped.
+Opening an AWS Support case requires separate Product Owner approval and was skipped. *(Historical, 2026-12-29. Submitted later, on 2026-12-30, after explicit approval; awaiting response, see `docs/evidence/inference/aws-support-case-submission.md`.)*
 
 ## Claim boundary
 

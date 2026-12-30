@@ -3,6 +3,7 @@
 - **Date:** 2026-12-30.
 - **Status:** **plan only.** No AWS command was executed for this document, not even a read-only one. No deployment, Bedrock invocation, KMS or CloudTrail call, database operation, or IAM, Amplify, variable, secret or data-retention change happened.
 - **Task 7.4 stays open.** U-2, U-3 and U-5 are open. U-7 belongs to Task 8.3.
+- **G0 status:** `awaiting response`. The AWS Support question was submitted once on 2026-12-30; no substantive response has been received or evaluated. Submission record: `docs/evidence/inference/aws-support-case-submission.md`.
 - **Sources:** current official AWS documentation (linked below) and this repository only.
 
 ## Documented facts (official AWS documentation)
@@ -35,7 +36,7 @@
 - A current `GetInferenceProfile` readback (G3).
 - A real invocation result under effective `none` (G5).
 - The CloudTrail `Converse` events with `inferenceRegion` for all six successful invocations (G6).
-- Authoritative cross-Region retention behavior (G0). Nothing exists yet.
+- Authoritative cross-Region retention behavior (G0). The Support question was submitted once on 2026-12-30 and is awaiting response; nothing has been received or evaluated.
 
 ## Prohibited inferences
 
@@ -68,7 +69,7 @@ The current documentation confirms the EU profile's geographic routing (F9, R2) 
 2. whether account or project retention settings in the **destination** Regions are consulted;
 3. whether the same `none` guarantee applies throughout the cross-Region processing.
 
-U-3 closes only when G0 passes. The prepared question is `docs/evidence/inference/aws-support-question-cross-region-retention.md`, which has not been sent.
+U-3 closes only when G0 passes. The question is `docs/evidence/inference/aws-support-question-cross-region-retention.md`. It was submitted once on 2026-12-30 and is awaiting response; no substantive response has been received or evaluated (`docs/evidence/inference/aws-support-case-submission.md`).
 
 **While U-3 is open:**
 - Task 7.4 stays open.
@@ -80,6 +81,8 @@ U-3 closes only when G0 passes. The prepared question is `docs/evidence/inferenc
 Every gate needs explicit Product Owner authorization before it is executed. A gate is never started before the previous one passes.
 
 ### G0: U-3 authoritative evidence
+
+**Status:** `awaiting response` (question submitted once on 2026-12-30, `docs/evidence/inference/aws-support-case-submission.md`). G0 has not passed.
 
 **Source:** official AWS documentation, or an AWS Support answer, that addresses exactly `bedrock-runtime` + `Converse` + the system-defined EU profile `eu.amazon.nova-2-lite-v1:0` called from `eu-west-1`.
 
@@ -278,6 +281,6 @@ Stop at once, with no retry, if any of these happens:
 
 ## Open questions
 
-1. **U-3:** the cross-Region retention behavior (G0).
+1. **U-3:** the cross-Region retention behavior (G0, `awaiting response`).
 2. **G1:** whether the account mode in `eu-west-1` is still `inherit` (R3). If it is, the plan stops until the Product Owner decides on an account-wide change, which is outside this plan.
 3. **U-5:** whether all six provider request IDs match CloudTrail `requestID` within the G6 window.

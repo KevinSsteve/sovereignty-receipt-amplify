@@ -1,6 +1,6 @@
-# Prepared AWS Support question: cross-Region data retention (U-3)
+# AWS Support question: cross-Region data retention (U-3)
 
-- **Status: prepared, NOT sent.** No Support case was opened and no message was sent. Sending it requires explicit Product Owner approval.
+- **Status: submitted once on 2026-12-30, awaiting response.** No substantive response has been received or evaluated. G0 stays open (`awaiting response`). Submission record: `docs/evidence/inference/aws-support-case-submission.md`.
 - **Contents:** this text contains no account ID, real ARN, request ID, secret or user data.
 - **Plan:** `docs/evidence/inference/task-7-4-live-validation-plan.md` (gate G0). G0 passes only on the substance of the answer, as defined there.
 
