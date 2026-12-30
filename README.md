@@ -20,7 +20,7 @@ The current app contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-No application database table, RLS policy, Bedrock integration, KMS key, receipt logic, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
+No receipt-writing code, Bedrock integration, KMS key, receipt logic, verification logic, rate limits, Git deployment connection, custom domain, or production deployment exists.
 
 ## Email authentication (Task 4.1, complete in preview)
 
@@ -83,7 +83,7 @@ The current `amplify.jsonc` on `main` has an **active** `backend.auth` block:
 - passwords of 12 to 128 characters;
 - no plugins.
 
-The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. No application table exists in any environment yet. One Task 4.2 migration (`migrations/20261230120000_create_receipts_and_usage_counters.sql`) is in the repository for review but has **not** been applied. The next `deploy` to an environment would apply it, so do not deploy until it is approved. See [`docs/evidence/database/receipt-and-counter-migration-design.md`](docs/evidence/database/receipt-and-counter-migration-design.md).
+The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. The Task 4.2 migration `migrations/20261230120000_create_receipts_and_usage_counters.sql` **is applied in `preview`** (deployment `m997gvv4w3`). It created `public.receipts`, `public.usage_counters` and the private admission and append-only functions. Both tables are empty. The file is now **immutable**: never edit it, and put any schema change in a new migration. Production has not received it. Task 4.2 stays open pending review of platform default grants. See [`docs/evidence/database/preview-migration-apply.md`](docs/evidence/database/preview-migration-apply.md) and [`docs/evidence/database/receipt-and-counter-migration-design.md`](docs/evidence/database/receipt-and-counter-migration-design.md).
 
 `production` has no active deployment and no backend branch. **Deploying the current configuration to `production` is prohibited without explicit Product Owner approval**, because it would create a production backend.
 
