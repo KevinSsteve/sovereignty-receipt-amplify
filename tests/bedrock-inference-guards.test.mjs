@@ -197,7 +197,7 @@ test("receipt-or-nothing: no app route can expose an answer before Task 8", () =
   const pipeline = code("lib/inference/pipeline.mjs");
   assert.match(
     pipeline,
-    /return Object\.freeze\(\{ ok: true, actor, result \}\);/,
+    /return Object\.freeze\(\{ ok: true, actor, prompt, result \}\);/,
   );
   assert.doesNotMatch(pipeline, /new Response\([^)]*result/);
 });

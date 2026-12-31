@@ -147,7 +147,7 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 
 ## Receipt-or-nothing boundary
 
-- **No public answer:** Task 7.3 exposes no answer. The pipeline's internal success outcome `{ ok, actor, result }` goes to Task 8 signing and persistence.
+- **No public answer:** Task 7.3 exposes no answer. The pipeline's internal success outcome `{ ok, actor, result }` *(now `{ ok, actor, prompt, result }`, Task 8.2)* goes to Task 8 signing and persistence.
 - **Order:** no public success response may exist before a signed receipt, and the required persistence, succeed.
 - **No route:** `/api/infer` is absent, and no unsigned-answer endpoint exists.
 - **Guard:** it fails if any `app/` file references the adapter, the composition, the pipeline, `lib/server`, `lib/inference`, `answer` or `providerRequestId`.

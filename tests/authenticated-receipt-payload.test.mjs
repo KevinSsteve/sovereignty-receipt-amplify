@@ -1,0 +1,359 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { verifyContentBinding } from "../lib/crypto/content-binding.mjs";
+import {
+  RECEIPT_PAYLOAD_CONSTANTS,
+  buildAuthenticatedReceiptPayload,
+  isChainPosition,
+  validateReceiptSource,
+} from "../lib/server/authenticated-receipt-payload.mjs";
+import {
+  isFullyVerified,
+  selectActiveSigningKey,
+} from "../lib/server/receipt-signing-key.mjs";
+import {
+  ANSWER,
+  APP_VERSION,
+  OWNER,
+  PROMPT,
+  PROVIDER_REQUEST_ID,
+  actor,
+  inferenceResult,
+  makeKey,
+  manifestOf,
+  seams,
+} from "./helpers/receipt-fixtures.mjs";
+
+const KEY_ID = "K".repeat(42) + "A";
+const HASH = "H".repeat(42) + "A";
+const SECRET = "SECRET-CANARY";
+
+const consoleCalls = [];
+for (const method of ["log", "info", "warn", "error", "debug", "trace"]) {
+  console[method] = (...args) => consoleCalls.push([method, args]);
+}
+
+const input = (overrides = {}) => ({
+  actor: actor(),
+  prompt: PROMPT,
+  inferenceResult: inferenceResult(),
+  applicationVersion: APP_VERSION,
+  sequence: 1,
+  previousReceiptHash: null,
+  keyId: KEY_ID,
+  ...overrides,
+});
+
+const INVALID = { ok: false, category: "invalid_input" };
+
+test("builds a strict frozen payload v1 with the fixed server-owned values", async () => {
+  const built = await buildAuthenticatedReceiptPayload(input(), seams());
+  assert.equal(built.ok, true);
+  const { payload } = built.value;
+  assert.ok(Object.isFrozen(built.value) && Object.isFrozen(payload));
+  assert.deepEqual(
+    { ...payload, content_binding: "<binding>" },
+    {
+      schema_version: "1.0",
+      receipt_id: "00000000-0000-4000-8000-000000000001",
+      issued_at: "2030-01-01T00:00:00.000Z",
+      chain_scope: "user",
+      sequence: 1,
+      previous_receipt_hash: null,
+      application: {
+        name: "Sovereignty Receipt",
+        version: APP_VERSION,
+        region: "eu-west-1",
+      },
+      inference: {
+        provider: "amazon-bedrock",
+        profile_id: "eu.amazon.nova-2-lite-v1:0",
+        model_id: "amazon.nova-2-lite-v1:0",
+        requested_geography: "EU",
+        provider_request_id: PROVIDER_REQUEST_ID,
+      },
+      policy: { id: "eu-only-v1", decision: "allow" },
+      usage: { input_tokens: 12, output_tokens: 9 },
+      content_binding: "<binding>",
+      signing: { algorithm: "ECDSA_SHA_256", key_id: KEY_ID },
+    },
+  );
+  // The binding covers the exact prompt and answer.
+  const verdict = await verifyContentBinding(payload.content_binding, {
+    prompt: PROMPT,
+    response: ANSWER,
+  });
+  assert.deepEqual({ ...verdict.value }, { input: "match", output: "match" });
+  assert.equal(built.value.ownerId, OWNER);
+  assert.equal(built.value.prompt, PROMPT);
+  assert.equal(built.value.answer, ANSWER);
+  assert.equal(JSON.stringify(payload).includes(PROMPT), false);
+  assert.equal(JSON.stringify(payload).includes(ANSWER), false);
+  assert.equal(JSON.stringify(payload).includes(OWNER), false);
+  assert.equal(RECEIPT_PAYLOAD_CONSTANTS.chainScope, "user");
+});
+
+test("every build has a fresh receipt ID, issued_at and salt by default", async () => {
+  const a = await buildAuthenticatedReceiptPayload(input());
+  const b = await buildAuthenticatedReceiptPayload(input());
+  assert.equal(a.ok && b.ok, true);
+  assert.notEqual(a.value.payload.receipt_id, b.value.payload.receipt_id);
+  assert.notEqual(
+    a.value.payload.content_binding.salt,
+    b.value.payload.content_binding.salt,
+  );
+  assert.match(
+    a.value.payload.issued_at,
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+  );
+});
+
+test("a later sequence carries its predecessor hash", async () => {
+  const built = await buildAuthenticatedReceiptPayload(
+    input({ sequence: 2, previousReceiptHash: HASH }),
+    seams(),
+  );
+  assert.equal(built.value.payload.sequence, 2);
+  assert.equal(built.value.payload.previous_receipt_hash, HASH);
+});
+
+test("chain position rules", () => {
+  assert.equal(isChainPosition(1, null), true);
+  assert.equal(isChainPosition(2, HASH), true);
+  assert.equal(isChainPosition(Number.MAX_SAFE_INTEGER, HASH), true);
+  for (const [sequence, previous] of [
+    [1, HASH],
+    [2, null],
+    [2, HASH + "="],
+    [2, "short"],
+    [0, null],
+    [-1, null],
+    [1.5, null],
+    [Number.MAX_SAFE_INTEGER + 1, HASH],
+    ["2", HASH],
+    [-0, null],
+  ]) {
+    assert.equal(isChainPosition(sequence, previous), false, `${sequence}`);
+  }
+});
+
+test("invalid values are refused with one fixed category and no content", async () => {
+  const cases = {
+    "guest actor": { actor: { type: "guest" } },
+    "actor extra field": {
+      actor: { type: "authenticated", userId: OWNER, email: "x" },
+    },
+    "empty userId": { actor: actor("") },
+    "lone surrogate userId": { actor: actor("\ud800") },
+    "userId over 512 bytes": { actor: actor("é".repeat(257)) },
+    "empty prompt": { prompt: "" },
+    "prompt over 4000 bytes": { prompt: "a".repeat(4001) },
+    "lone surrogate prompt": { prompt: "a\udc00" },
+    "answer over 16 KiB": {
+      inferenceResult: inferenceResult({ answer: "a".repeat(16 * 1024 + 1) }),
+    },
+    "lone surrogate answer": {
+      inferenceResult: inferenceResult({ answer: "\ud800" }),
+    },
+    "short provider ID": {
+      inferenceResult: inferenceResult({ providerRequestId: "short" }),
+    },
+    "provider ID with space": {
+      inferenceResult: inferenceResult({ providerRequestId: "has a space x" }),
+    },
+    "provider ID over 128": {
+      inferenceResult: inferenceResult({ providerRequestId: "a".repeat(129) }),
+    },
+    "non-ASCII provider ID": {
+      inferenceResult: inferenceResult({ providerRequestId: "requestidé0" }),
+    },
+    "negative tokens": {
+      inferenceResult: inferenceResult({ inputTokens: -1 }),
+    },
+    "output tokens over 512": {
+      inferenceResult: inferenceResult({ outputTokens: 513 }),
+    },
+    "fractional tokens": {
+      inferenceResult: inferenceResult({ inputTokens: 1.5 }),
+    },
+    "stop reason": {
+      inferenceResult: inferenceResult({ stopReason: "tool_use" }),
+    },
+    "result extra field": {
+      inferenceResult: { ...inferenceResult(), raw: SECRET },
+    },
+    "uppercase version": { applicationVersion: "A".repeat(40) },
+    "short version": { applicationVersion: "a".repeat(39) },
+    "sequence 1 with predecessor": { previousReceiptHash: HASH },
+    "sequence 2 without predecessor": { sequence: 2 },
+    "padded key ID": { keyId: KEY_ID + "=" },
+    "short key ID": { keyId: "K".repeat(42) },
+  };
+  for (const [name, overrides] of Object.entries(cases)) {
+    const result = await buildAuthenticatedReceiptPayload(
+      input(overrides),
+      seams(),
+    );
+    assert.deepEqual(result, INVALID, name);
+    assert.ok(Object.isFrozen(result));
+  }
+});
+
+test("seams that produce invalid values are refused", async () => {
+  const s = seams();
+  for (const bad of [
+    { ...s, generateReceiptId: () => "00000000-0000-4000-8000-00000000000A" },
+    { ...s, generateReceiptId: () => "00000000-0000-1000-8000-000000000001" },
+    { ...s, clock: () => new Date(NaN) },
+    { ...s, clock: () => new Date(Date.UTC(10000, 0, 1)) },
+    { ...s, randomBytes: () => new Uint8Array(31) },
+    {
+      ...s,
+      randomBytes: () => {
+        throw new Error(SECRET);
+      },
+    },
+  ]) {
+    assert.deepEqual(
+      await buildAuthenticatedReceiptPayload(input(), bad),
+      INVALID,
+    );
+  }
+});
+
+test("input objects: exact plain data only; getters never run; Proxies fail closed", async () => {
+  const runs = { count: 0 };
+  const getterActor = Object.defineProperty(
+    { type: "authenticated" },
+    "userId",
+    {
+      enumerable: true,
+      get() {
+        runs.count += 1;
+        return OWNER;
+      },
+    },
+  );
+  const cases = [
+    null,
+    [],
+    { ...input(), extra: 1 },
+    Object.assign(Object.create(null), input()),
+    { ...input(), [Symbol("s")]: 1 },
+    input({ actor: getterActor }),
+    input({
+      actor: Object.assign(Object.create({ type: "authenticated" }), {
+        userId: OWNER,
+      }),
+    }),
+    input({
+      inferenceResult: new Proxy(inferenceResult(), {
+        ownKeys() {
+          throw new Error(SECRET);
+        },
+      }),
+    }),
+    new Proxy(input(), {
+      getPrototypeOf() {
+        throw new Error(SECRET);
+      },
+    }),
+    (() => {
+      const { proxy, revoke } = Proxy.revocable(input(), {});
+      revoke();
+      return proxy;
+    })(),
+  ];
+  for (const candidate of cases) {
+    assert.deepEqual(
+      await buildAuthenticatedReceiptPayload(candidate, seams()),
+      INVALID,
+    );
+  }
+  assert.equal(runs.count, 0);
+});
+
+test("the owner ID is used exactly as given: no trim or normalization", () => {
+  for (const userId of [" spaced ", "e\u0301", "\u00e9", "😀"]) {
+    const source = validateReceiptSource({
+      actor: actor(userId),
+      prompt: PROMPT,
+      inferenceResult: inferenceResult(),
+    });
+    assert.equal(source.ownerId, userId);
+  }
+  // The answer may be empty (Task 5.2 binds an empty response).
+  assert.ok(
+    validateReceiptSource({
+      actor: actor(),
+      prompt: PROMPT,
+      inferenceResult: inferenceResult({ answer: "" }),
+    }),
+  );
+});
+
+// ---------------- active-key selection ----------------
+test("selectActiveSigningKey: exactly one active key; retired keys stay for history", async () => {
+  const active = await makeKey("active");
+  const retired = await makeKey("retired", "2029-01-01T00:00:00.000Z");
+  const selected = selectActiveSigningKey(manifestOf(retired, active));
+  assert.equal(selected.ok, true);
+  assert.equal(selected.value.keyId, active.keyId);
+  assert.equal(selected.value.manifest.keys.length, 2);
+  assert.ok(Object.isFrozen(selected.value.manifest));
+
+  const second = await makeKey("active");
+  for (const bad of [
+    manifestOf(retired),
+    manifestOf(active, second),
+    { schema_version: "1.0", keys: [] },
+    { ...manifestOf(active), extra: 1 },
+    null,
+    new Proxy(manifestOf(active), {
+      ownKeys() {
+        throw new Error(SECRET);
+      },
+    }),
+  ]) {
+    assert.deepEqual(selectActiveSigningKey(bad), {
+      ok: false,
+      category: "misconfigured",
+    });
+  }
+});
+
+test("isFullyVerified requires every verdict exactly", () => {
+  const good = {
+    verified: true,
+    schema: "valid",
+    payload_hash: "match",
+    key: "found",
+    signature: "valid",
+  };
+  assert.equal(isFullyVerified(good), true);
+  for (const [field, value] of [
+    ["verified", "true"],
+    ["schema", "invalid"],
+    ["payload_hash", "mismatch"],
+    ["key", "fingerprint_mismatch"],
+    ["signature", "invalid"],
+  ]) {
+    assert.equal(isFullyVerified({ ...good, [field]: value }), false, field);
+  }
+  assert.equal(isFullyVerified(null), false);
+  assert.equal(
+    isFullyVerified(
+      new Proxy(good, {
+        get() {
+          throw new Error(SECRET);
+        },
+      }),
+    ),
+    false,
+  );
+});
+
+test("nothing was logged", () => {
+  assert.deepEqual(consoleCalls, []);
+});

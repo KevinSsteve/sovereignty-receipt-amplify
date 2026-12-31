@@ -1174,6 +1174,7 @@ test("pipeline + real adapter: success after admission returns the internal resu
   const d = deps({ inference: adapter });
   const outcome = await runPreInvocationPipeline(pipelineRequest(), d.value);
   assert.equal(outcome.ok, true);
+  assert.equal(outcome.prompt, PROMPT);
   assert.deepEqual(outcome.result, {
     answer: ANSWER,
     providerRequestId: REQUEST_ID,

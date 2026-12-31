@@ -67,7 +67,9 @@ test("server database/HMAC modules and drivers are imported only by server modul
   }
 });
 
-test("the only SQL in application code is the fixed admission statement", () => {
+// Task 8.2 adds exactly two fixed statements in lib/server/receipt-store.mjs
+// (guarded in tests/authenticated-receipt-guards.test.mjs). Nothing else.
+test("the only SQL in application code is the fixed admission statement and the two receipt statements", () => {
   const SQL =
     /\b(select|insert\s+into|update\s+[\w."]+\s+set|delete\s+from|truncate|merge\s+into|copy\s+\w|alter|drop|grant|create\s+(table|function))\b/gi;
   const found = [];
@@ -76,7 +78,11 @@ test("the only SQL in application code is the fixed admission statement", () => 
       found.push(`${path}: ${match[0]}`);
     }
   }
-  assert.deepEqual(found, ["lib/server/usage-admission.mjs: select"]);
+  assert.deepEqual(found, [
+    "lib/server/receipt-store.mjs: select",
+    "lib/server/receipt-store.mjs: insert into",
+    "lib/server/usage-admission.mjs: select",
+  ]);
   const admission = code("lib/server/usage-admission.mjs");
   assert.match(
     admission,
@@ -84,13 +90,14 @@ test("the only SQL in application code is the fixed admission statement", () => 
   );
 });
 
-test("exactly one query call, parameterized with the fixed statement", () => {
+test("one admission query call and one receipt-store query call, each parameterized", () => {
   const calls = APP_AND_LIB.flatMap((path) =>
     [...code(path).matchAll(/\.query\s*\(([^)]*)\)/g)].map(
       (m) => `${path}: ${m[1]}`,
     ),
   );
   assert.deepEqual(calls, [
+    "lib/server/receipt-store.mjs: sql, parameters",
     "lib/server/usage-admission.mjs: ADMISSION_SQL, [kind, guestKey]",
   ]);
   const admission = code("lib/server/usage-admission.mjs");
@@ -107,11 +114,11 @@ test("exactly one query call, parameterized with the fixed statement", () => {
 test("no direct counter or receipt table access and no Data API write client", () => {
   for (const path of APP_AND_LIB) {
     const text = code(path);
-    assert.doesNotMatch(
-      text,
-      /usage_counters|public\.receipts|["']receipts["']/,
-      path,
-    );
+    assert.doesNotMatch(text, /usage_counters/, path);
+    // public.receipts is reached only by the Task 8.2 store's two statements.
+    if (path !== "lib/server/receipt-store.mjs") {
+      assert.doesNotMatch(text, /public\.receipts|["']receipts["']/, path);
+    }
     assert.doesNotMatch(
       text,
       /service_role|serviceRole|\/rest\/|createAdminClient|@aws-amplifygen3\/data|postgrest/i,
