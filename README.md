@@ -6,7 +6,7 @@ Next.js and AWS Amplify Gen 3 app for the Sovereignty Receipt hackathon MVP.
 
 https://preview-ubad--sovereignty-receipt.amplify.app
 
-The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in only; it does not yet provide inference, signed receipts, receipt storage, or verification.
+The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in and, for signed-in users only, `POST /api/infer`: one answer with a KMS-signed, persisted receipt, or no answer at all. It does not yet provide guest inference, a receipt list or export, or a verification page.
 
 ## Inference target (Task 7.M complete)
 
@@ -19,12 +19,15 @@ The preview is public competition evidence. It is not the final MVP. It provides
   - **M5 and Task 7.M are complete.**
   - AWS qualifies `none` with "except as the AWS Service Terms describe for content that automated systems flag as potential CSAM" (see the migration plan); that exception stays disclosed. This is evidence for the documented path only: not general production availability, and no stronger provider guarantee than the cited cumulative evidence.
 - **Deployed preview:**
-  - restored to approved `main` as deployment `dmi0py8xdf`;
+  - active deployment `t6plmizzol`, a manual clean export of `main` `3a0d4810470471d72e23e8293cfc607c91f50459` (Task 8.2);
   - the direct gpt-oss role and integration stay active;
   - the temporary harness deployment `wlya0zeqf5` is permanently retired.
-- **No public inference:** `/api/infer` does not exist, and the public preview exposes no application inference.
+- **`/api/infer` is deployed to preview (Task 8.2 complete).**
+  - It is authenticated-only until Task 10.1. A request without a verified session gets 401 `INVALID_SESSION`, and guest inference is not available yet.
+  - Receipt-or-nothing acceptance passed live for one single request and for three concurrent requests, which produced the continuous chain 1 → 2 → 3.
+  - Evidence: [`docs/evidence/receipts/authenticated-infer-route-live.md`](docs/evidence/receipts/authenticated-infer-route-live.md). It contains no test content or identifiers, and none may be added.
 - **G0 and U-3:** superseded / not applicable. The AWS Support case is not a dependency.
-- **Next:** Task 8.2 (authenticated receipt-or-nothing route).
+- **Next:** Task 8.3 (signing and persistence failure behavior, and full-path latency).
 - **Production:** untouched. The Better Auth advisory still blocks production.
 
 Plan: [`docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`](docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md). M4 evidence: [`docs/evidence/inference/in-region-gpt-oss-m4-local.md`](docs/evidence/inference/in-region-gpt-oss-m4-local.md).
@@ -41,7 +44,7 @@ The current app contains:
 - public verifier placeholder;
 - liveness-only `GET /api/health` route.
 
-The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference route, model invocation, receipt application logic, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists. A preview-only Bedrock integration is connected but not yet used by the app.
+The `receipts` and `usage_counters` tables exist in `preview`. `receipts` keeps permanent, content-free synthetic rows: the two Task 4.3 RLS fixtures and the four Task 8.2 live-acceptance receipts, all owned by deleted synthetic users. The append-only rule keeps them. `usage_counters` holds the admission counters from the preview tests. The authenticated `/api/infer` route is the only inference path. No guest inference, verification UI, receipt list or export, Git deployment connection, custom domain or production deployment exists.
 
 The fail-closed pre-invocation pipeline (Task 7.1) exists as a server module with no route: strict request parsing, override 403, authoritative session classification, exact `eu-in-region-v1` policy validation, the guest-source presence check and a mandatory admission gate before any inference call. It is not reachable from the deployed app. Evidence: [`docs/evidence/inference/pre-invocation-pipeline.md`](docs/evidence/inference/pre-invocation-pipeline.md).
 
@@ -53,7 +56,7 @@ The preview evidence, including the verification-link and natural-expiry limits,
 
 Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
-Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet (no `/api/infer` route). The Bedrock adapter (non-streaming, one attempt, sanitized errors; since Task 7.M M4 it targets the direct In-Region model above) and the allowlisted structured logger exist as server code only. The application has never invoked Bedrock through them, and no answer is exposed until signed receipts and the route exist (Task 8). See [`docs/evidence/inference/bedrock-adapter-local.md`](docs/evidence/inference/bedrock-adapter-local.md). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
+Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet: `/api/infer` is authenticated-only until Task 10.1. The Bedrock adapter (non-streaming, one attempt, sanitized errors; since Task 7.M M4 it targets the direct In-Region model above) and the allowlisted structured logger serve the authenticated route. No answer is returned without a signed, persisted receipt (Task 8.2). See [`docs/evidence/inference/bedrock-adapter-local.md`](docs/evidence/inference/bedrock-adapter-local.md). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
 
 - **How it works:** the server code normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes, and calls `private.admit_request` through `db-js`. The raw IP is never stored.
 - **What the live tests showed:** 5 per guest hour under concurrency, authenticated requests counted against the daily cap only, a daily cap of 100 under mixed concurrency, and atomic rollback.
@@ -113,7 +116,7 @@ The current `amplify.jsonc` on `main` has an **active** `backend.auth` block:
 - passwords of 12 to 128 characters;
 - no plugins.
 
-The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. Task 4.2 is complete in `preview`. Its migration, `migrations/20261230120000_create_receipts_and_usage_counters.sql`, **is applied in `preview`** and is now **immutable**: never edit it, and put any schema change in a new migration. It created the `receipts` and `usage_counters` tables and the private admission and append-only functions. `public.receipts` contains exactly two permanent, content-free synthetic fixture rows from Task 4.3. Those rows are owned by deleted synthetic users and remain append-only in `preview`. `public.usage_counters` contains zero rows. Production has received neither table, because production has no backend branch or active deployment. Browser roles (`anon`, `authenticated`) remain restricted by RLS and the approved grants. Privileged Amplify platform and server roles that bypass RLS are documented and accepted in [`docs/evidence/database/preview-migration-apply.md`](docs/evidence/database/preview-migration-apply.md). Task 4.3 validated RLS through the real Data API: owners see only their own rows, cross-user and anonymous reads are refused or empty, browser writes are denied, and the append-only triggers block administrative `UPDATE`, `DELETE` and `TRUNCATE`. See [`docs/evidence/database/preview-rls-validation.md`](docs/evidence/database/preview-rls-validation.md).
+The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. Task 4.2 is complete in `preview`. Its migration, `migrations/20261230120000_create_receipts_and_usage_counters.sql`, **is applied in `preview`** and is now **immutable**: never edit it, and put any schema change in a new migration. It created the `receipts` and `usage_counters` tables and the private admission and append-only functions. `public.receipts` keeps permanent, content-free synthetic rows: the two Task 4.3 fixtures and the four Task 8.2 live-acceptance receipts. All are owned by deleted synthetic users and remain append-only in `preview`. `public.usage_counters` holds the admission counters from the preview tests. Production has received neither table, because production has no backend branch or active deployment. Browser roles (`anon`, `authenticated`) remain restricted by RLS and the approved grants. Privileged Amplify platform and server roles that bypass RLS are documented and accepted in [`docs/evidence/database/preview-migration-apply.md`](docs/evidence/database/preview-migration-apply.md). Task 4.3 validated RLS through the real Data API: owners see only their own rows, cross-user and anonymous reads are refused or empty, browser writes are denied, and the append-only triggers block administrative `UPDATE`, `DELETE` and `TRUNCATE`. See [`docs/evidence/database/preview-rls-validation.md`](docs/evidence/database/preview-rls-validation.md).
 
 `production` has no active deployment and no backend branch. **Deploying the current configuration to `production` is prohibited without explicit Product Owner approval**, because it would create a production backend.
 
@@ -145,7 +148,7 @@ Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecy
 - **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
 - **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
 - **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
-- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `dmi0py8xdf` (approved `main`, restored after M5-E) carries these variables, and the app does not invoke Bedrock (no inference route).
+- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `t6plmizzol` (Task 8.2) carries these variables plus `SOVEREIGNTY_KMS_KEY_ARN` (sensitive) and `SOVEREIGNTY_APPLICATION_VERSION`. The app invokes Bedrock only through the authenticated `/api/infer` route.
 - **Runtime-policy test (Task 6.3, Nova-era role):** global, non-EU, other-EU and direct-model calls were denied under the earlier Nova policy. Since M5-B the preview role carries the M4 policy for the direct In-Region model; M5-E exercised its allowed path live (one direct-model call through the runtime role); its denials have not been exercised live. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
 - **Production:** untouched, with no key, no custom role and no integration.
 

@@ -202,11 +202,12 @@ test("historical v1 material is unchanged in the repository", () => {
   }
 });
 
-test("/api/infer is wired locally (Task 8.2); Task 7.M complete with M5-E evidence; Tasks 7.4 and 8.2 stay open", () => {
+test("/api/infer exists (Task 8.2 complete); Task 7.M complete with M5-E evidence; Tasks 7.4 and 8.3 stay open", () => {
   assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.M /m, "7.M");
-  for (const id of ["7.4", "8.2"]) {
+  assert.match(tasks, /^- \[x\] \*\*8\.2 /m, "8.2");
+  for (const id of ["7.4", "8.3"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),

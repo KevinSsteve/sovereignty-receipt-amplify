@@ -472,8 +472,13 @@ test("no module reads the environment or fetches the manifest", () => {
   }
 });
 
-test("Task 8.2 and Task 7.4 stay open", () => {
+test("Task 8.2 is complete with live evidence; Tasks 7.4 and 8.3 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  assert.match(tasks, /^- \[ \] \*\*8\.2 /m);
+  assert.match(tasks, /^- \[x\] \*\*8\.2 /m);
   assert.match(tasks, /^- \[ \] \*\*7\.4 /m);
+  assert.match(tasks, /^- \[ \] \*\*8\.3 /m);
+  const LIVE = "docs/evidence/receipts/authenticated-infer-route-live.md";
+  assert.ok(tasks.includes(LIVE));
+  assert.equal(existsSync(join(root, LIVE)), true);
+  assert.match(read(LIVE), /\*\*Task 8\.2 live acceptance passes\.\*\*/);
 });

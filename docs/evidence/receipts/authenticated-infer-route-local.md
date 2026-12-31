@@ -1,5 +1,7 @@
 # Authenticated `POST /api/infer`: local implementation (Task 8.2, route phase)
 
+> **Later status (2026-12-31):** the route was then deployed to preview as deployment `t6plmizzol` and passed live acceptance: one single live receipt run and one three-request concurrency run. **Task 8.2 now passes.** Evidence: [`authenticated-infer-route-live.md`](authenticated-infer-route-live.md). The body below is kept unchanged as the historical local-only record; its "Task 8.2 stays open" and "zero AWS activity" statements describe the local phase only.
+
 - **Date:** 2026-12-31. Revised twice the same day after review:
   - PR #41 corrections: manifest key import, async readiness, KMS ARN and version limits, request-ID header, dependency logging, cookie and query wording;
   - final boundary validation: the strict runtime-success reader in the handler, the complete `importManifestKey` result, and the store and signer products.
