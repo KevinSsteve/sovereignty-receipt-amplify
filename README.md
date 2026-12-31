@@ -13,7 +13,7 @@ The preview is public competition evidence. It is not the final MVP. It provides
 - **Source code target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.
 - **Receipts:** new receipts use schema `2.0`. Historical schema `1.0` receipts and vectors (including the real preview KMS vector) stay verifiable.
 - **Retention:** the account data-retention mode was set to `none` and read back during Task 7.M M3-R. Evidence: [`docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`](docs/evidence/inference/in-region-gpt-oss-m3-evidence.md).
-- **Deployed preview:** still points to the Nova 2 Lite EU profile `eu.amazon.nova-2-lite-v1:0` (runtime role, Bedrock integration) until M5 migrates it with its own authorizations.
+- **Deployed preview:** the runtime role policy was moved to the direct In-Region model in M5-B ([`docs/evidence/security/in-region-gpt-oss-m5b-iam.md`](docs/evidence/security/in-region-gpt-oss-m5b-iam.md)). The Bedrock integration and the active deployment still point to the Nova 2 Lite EU profile `eu.amazon.nova-2-lite-v1:0` until M5-C and M5-D, each with its own authorization.
 - **No application inference:** `/api/infer` does not exist, and no application inference is exposed.
 - **No provider-level claim** about retention or processing location is made before M5 completes.
 - **G0** (`awaiting response`) applies only to the deployed Nova path.
@@ -137,7 +137,7 @@ Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecy
 - **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
 - **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
 - **Bedrock integration (preview only):** `sovereignty-receipt-bedrock-preview` is still connected for the EU profile `eu.amazon.nova-2-lite-v1:0` in `eu-west-1`, the pre-migration target. The app does not invoke it. M5 replaces it with the direct In-Region model.
-- **Runtime-policy test (Task 6.3, deployed Nova-era role):** global, non-EU, other-EU and direct-model calls were denied. The M4 policy for the direct In-Region model is not deployed until M5. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
+- **Runtime-policy test (Task 6.3, Nova-era role):** global, non-EU, other-EU and direct-model calls were denied under the earlier Nova policy. Since M5-B the preview role carries the M4 policy for the direct In-Region model; its runtime denials have not been exercised live yet (M5-E). Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
 - **Production:** untouched, with no key, no custom role and no integration.
 
 ### Execution-role design (Task 6.1)

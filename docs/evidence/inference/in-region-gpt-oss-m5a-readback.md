@@ -1,5 +1,7 @@
 # Task 7.M M5-A: read-only preview baseline and rollout plan
 
+> **Later update (2026-12-31):** M5-B ran after this readback and moved the preview role policy to the M4 target hash. See `docs/evidence/security/in-region-gpt-oss-m5b-iam.md`. The M5-A baseline below stays the correct historical record of the state before M5-B.
+
 - **Date:** 2026-12-31.
 - **Status:** M5-A **passed** (read-only baseline readback). M5-B, M5-C, M5-D and M5-E are **pending**; each needs its own explicit Product Owner authorization. Task 7.M stays open, and M5 is not complete.
 - **Targets by layer:**

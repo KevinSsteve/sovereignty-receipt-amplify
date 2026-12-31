@@ -283,7 +283,13 @@ A task may perform local work in parallel only when its declared dependencies ar
       - the preview still runs the Nova role policy (normalized hash `bdb7e6ac…5111`), the Nova integration and deployment `vn4doi1xxl`;
       - production is untouched.
       - Evidence: `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md`.
-    - **M5-B, M5-C, M5-D and M5-E are pending.** No preview runtime migration has happened. The local source target is gpt-oss; the deployed preview target stays Nova, and production is untouched.
+    - **M5-B passed (2026-12-31):** one `iam put-role-policy` on the preview role. The readback hash is the M4 target `5f286d71…7ece`, the trust is unchanged and no rollback was needed. Evidence: `docs/evidence/security/in-region-gpt-oss-m5b-iam.md`.
+    - **M5-C, M5-D and M5-E are pending; M5-C is next.**
+      - The live preview role now allows only the direct In-Region model.
+      - The integration and the active deployment are still Nova, so a Bedrock call from the old deployment would fail closed.
+      - No application inference route exists.
+      - The local source target is gpt-oss, and production is untouched.
+      - G0 stays `awaiting response` for the deployed Nova path.
     - **Assumption status:**
       - the candidate U-2 evidence is complete for the direct path;
       - the candidate U-5 correlation passed;
