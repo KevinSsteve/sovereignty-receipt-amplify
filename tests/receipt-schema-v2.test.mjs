@@ -22,6 +22,9 @@ import {
   parseReceiptEnvelope,
   parseReceiptEnvelopeV1,
   parseReceiptEnvelopeV2,
+  parseReceiptPayload,
+  parseReceiptPayloadV1,
+  parseReceiptPayloadV2,
   validateReceiptEnvelope,
   validateReceiptEnvelopeV1,
   validateReceiptEnvelopeV2,
@@ -380,4 +383,164 @@ test("an unknown schema_version is refused even on a v1-shaped payload", async (
     assert.equal(report.verified, false, label);
     assert.equal(report.schema, "invalid", label);
   }
+});
+
+// ---------------- raw payload parsers (export foundations) ----------------
+
+const rawOf = (value) => JSON.stringify(value);
+const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value));
+const V1_PAYLOAD = R.legacy_first.envelope.payload;
+const V2_PAYLOAD = R.first.envelope.payload;
+
+test("parseReceiptPayload: raw v1 and v2 payloads, as text or UTF-8 bytes", () => {
+  for (const [payload, version] of [
+    [V1_PAYLOAD, "1.0"],
+    [V1.receipts.first.envelope.payload, "1.0"],
+    [KMS.envelope.payload, "1.0"],
+    [V2_PAYLOAD, "2.0"],
+    [R.guest.envelope.payload, "2.0"],
+  ]) {
+    for (const raw of [rawOf(payload), bytesOf(payload)]) {
+      const result = parseReceiptPayload(raw);
+      assert.equal(result.ok, true, version);
+      assert.equal(result.value.schema_version, version);
+      assert.deepEqual(result.value, payload);
+      assert.ok(Object.isFrozen(result.value));
+    }
+  }
+  assert.deepEqual(parseReceiptPayloadV2(rawOf(V2_PAYLOAD)).value, V2_PAYLOAD);
+  assert.deepEqual(parseReceiptPayloadV1(rawOf(V1_PAYLOAD)).value, V1_PAYLOAD);
+});
+
+test("the version-specific raw parsers refuse the other version", () => {
+  assert.equal(
+    parseReceiptPayloadV2(rawOf(V1_PAYLOAD)).error,
+    "INVALID_RECEIPT",
+  );
+  assert.equal(
+    parseReceiptPayloadV1(rawOf(V2_PAYLOAD)).error,
+    "INVALID_RECEIPT",
+  );
+});
+
+test("raw payload parsers refuse duplicate keys, even an equal duplicate", () => {
+  for (const payload of [V1_PAYLOAD, V2_PAYLOAD]) {
+    const version = payload.schema_version;
+    const top = `{"schema_version":"${version}",` + rawOf(payload).slice(1);
+    const nested = rawOf(payload).replace(
+      '"provider":"amazon-bedrock"',
+      '"provider":"amazon-bedrock","provider":"amazon-bedrock"',
+    );
+    assert.notEqual(nested, rawOf(payload));
+    for (const raw of [top, nested]) {
+      for (const parse of [
+        parseReceiptPayload,
+        version === "1.0" ? parseReceiptPayloadV1 : parseReceiptPayloadV2,
+      ]) {
+        assert.deepEqual(
+          { ...parse(raw) },
+          { ok: false, error: "DUPLICATE_KEY" },
+        );
+      }
+    }
+  }
+});
+
+test("raw payload parsers refuse malformed JSON, bad Unicode and oversize input", () => {
+  const text = rawOf(V2_PAYLOAD);
+  for (const raw of [
+    "",
+    text.slice(0, -1),
+    text + ",",
+    text.replace("{", "{,"),
+    "{'schema_version':'2.0'}",
+    text + "\n{}",
+  ]) {
+    assert.equal(
+      parseReceiptPayload(raw).ok,
+      false,
+      JSON.stringify(raw.slice(-8)),
+    );
+    assert.equal(parseReceiptPayload(raw).error, "MALFORMED_JSON");
+  }
+  assert.equal(
+    parseReceiptPayload(text.replace("synthetic-test-request", "\\ud800"))
+      .error,
+    "INVALID_UNICODE",
+  );
+  const invalidUtf8 = Uint8Array.from([
+    ...bytesOf(V2_PAYLOAD).slice(0, -1),
+    0xff,
+  ]);
+  assert.equal(parseReceiptPayload(invalidUtf8).error, "INVALID_UNICODE");
+  const oversize =
+    text.slice(0, -1) + "," + '"x":"' + "a".repeat(40 * 1024) + '"}';
+  assert.equal(parseReceiptPayload(oversize).error, "RECEIPT_TOO_LARGE");
+  let deep = '"x"';
+  for (let i = 0; i < 12; i += 1) deep = `{"a":${deep}}`;
+  assert.equal(
+    parseReceiptPayload(text.slice(0, -1) + `,"x":${deep}}`).error,
+    "INVALID_RECEIPT",
+  );
+});
+
+test("raw payload parsers refuse unknown versions", () => {
+  for (const version of ["3.0", "1.1", "2", "", null, 1, 2]) {
+    for (const base of [V1_PAYLOAD, V2_PAYLOAD]) {
+      const raw = rawOf({ ...clone(base), schema_version: version });
+      assert.equal(
+        parseReceiptPayload(raw).error,
+        "INVALID_RECEIPT",
+        String(version),
+      );
+      assert.equal(parseReceiptPayloadV2(raw).ok, false);
+      assert.equal(parseReceiptPayloadV1(raw).ok, false);
+    }
+  }
+});
+
+test("the raw and in-memory paths stay separate", () => {
+  // A raw parser takes text or bytes only; an object is not JSON text.
+  for (const parse of [parseReceiptPayload, parseReceiptPayloadV2]) {
+    assert.equal(parse(clone(V2_PAYLOAD)).ok, false);
+  }
+  // An in-memory validator takes an object only; text is not a payload.
+  assert.equal(validateReceiptPayload(rawOf(V2_PAYLOAD)).ok, false);
+  // The in-memory path refuses accessors and inherited members, which raw
+  // JSON cannot express.
+  let reads = 0;
+  const accessor = clone(V2_PAYLOAD);
+  Object.defineProperty(accessor, "receipt_id", {
+    enumerable: true,
+    get() {
+      reads += 1;
+      return V2_PAYLOAD.receipt_id;
+    },
+  });
+  assert.equal(validateReceiptPayload(accessor).ok, false);
+  assert.equal(reads, 0, "the accessor is never invoked");
+  const inherited = Object.assign(Object.create(clone(V2_PAYLOAD)), {});
+  assert.equal(validateReceiptPayload(inherited).ok, false);
+});
+
+test("vector provenance: ephemeral key pair, private key non-exportable, public key only in the manifest", () => {
+  assert.match(V2.provenance, /ephemeral Web Crypto P-256 key pair/);
+  assert.match(
+    V2.provenance,
+    /private key was non-exportable and was discarded/,
+  );
+  assert.match(V2.provenance, /only the public key was exported/);
+  const text = JSON.stringify(V2);
+  for (const banned of ['"d":', "PRIVATE", "pkcs8", '"jwk"']) {
+    assert.equal(text.includes(banned), false, banned);
+  }
+  assert.deepEqual(Object.keys(V2.manifest.keys[0]).sort(), [
+    "algorithm",
+    "key_id",
+    "key_spec",
+    "key_usage",
+    "spki_der",
+    "status",
+    "valid_from",
+  ]);
 });

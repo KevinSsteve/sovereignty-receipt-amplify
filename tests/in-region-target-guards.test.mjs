@@ -213,3 +213,27 @@ test("no /api/infer and Tasks 7.M, 7.4 and 8.2 stay open", () => {
     );
   }
 });
+
+test("export foundations: receipt JSON is read only through the strict generic parsers", () => {
+  // Native JSON.parse appears only behind the strict scanner.
+  const users = APP_AND_LIB.filter((path) =>
+    /\bJSON\.parse\s*\(/.test(code(path)),
+  );
+  assert.deepEqual(users, ["lib/schema/strict-json.mjs"]);
+  // The verifier reads raw receipts through the version-dispatching parser,
+  // never a version-specific one.
+  const verifier = code("lib/crypto/receipt-verifier.mjs");
+  assert.match(verifier, /\bparseReceiptEnvelope\(/);
+  assert.doesNotMatch(verifier, /parseReceipt(?:Envelope|Payload)V[12]\b/);
+  // The generic raw parsers exist and reuse the one strict entry point.
+  const schema = code("lib/schema/receipt.mjs");
+  for (const name of ["parseReceiptPayload", "parseReceiptEnvelope"]) {
+    assert.match(
+      schema,
+      new RegExp(
+        `export function ${name}\\(raw\\) \\{\\s*return parseThen\\(build(?:Payload|Envelope)AnyVersion, raw\\);`,
+      ),
+      name,
+    );
+  }
+});
