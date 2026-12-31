@@ -28,7 +28,7 @@ Through the deployed preview runtime identity, M5-E must prove:
 5. The existing strict parser accepts a real response containing `reasoningContent` and discards the reasoning.
 6. Only text contributes to the internal answer.
 7. The harness never returns, logs, hashes, caches or persists the answer or the reasoning.
-8. The provider request ID correlates with exactly one CloudTrail `Converse` event under `sovereignty-receipt-preview-execution`.
+8. The provider request ID correlates with one matching CloudTrail `Converse` event under `sovereignty-receipt-preview-execution`.
 9. That event identifies the direct foundation model and `eu-west-1`.
 10. Invocation latency and the first-visible CloudTrail timing are recorded.
 
@@ -155,8 +155,11 @@ The future authorized execution helper keeps the successful diagnostic response 
 - poll `lookup-events` in `eu-west-1`, querying only `Converse`;
 - use one fixed time window, from two minutes before to two minutes after the invocation start;
 - poll every 15 seconds, at most 40 times, and stop as soon as the exact provider request ID is found;
+- on the poll that first finds the request ID, require exactly one matching event in that poll result; if that result contains several events with the same request ID, stop as anomalous;
 - never invoke the model again during polling;
 - never write a raw CloudTrail event to disk.
+
+The evidence does not claim that the event is globally unique across all present or future CloudTrail records, and it does not claim that later duplicate delivery is impossible.
 
 **Compared in memory:**
 
@@ -172,6 +175,16 @@ The future authorized execution helper keeps the successful diagnostic response 
 | `additionalEventData.inferenceRegion` | `eu-west-1`, if present |
 | Session issuer | the runtime role `sovereignty-receipt-preview-execution` |
 
+**Timing metrics.** The invocation duration and the CloudTrail visibility time are separate metrics:
+
+| Metric | Definition |
+| --- | --- |
+| Invocation duration (`durationMs`) | from the diagnostic response: invocation end minus invocation start, measured around the one Bedrock call |
+| `firstObservedAt` | the UTC time when the first poll that returns the matching event completes |
+| `firstVisibleAfterMs` | `firstObservedAt − invocationStart` |
+
+`firstVisibleAfterMs` is an observed upper bound with 15-second polling resolution. It includes the initial 15-second wait and the polling schedule. It is not the service invocation duration, and it is not an exact CloudTrail delivery-latency measurement.
+
 **Never printed or persisted:** account IDs, principal IDs, access-key IDs, role ARNs, session names, source IPs, user agents, raw request parameters and full CloudTrail events.
 
 **Public evidence omits** the exact application and provider request IDs. It may record only:
@@ -180,7 +193,7 @@ The future authorized execution helper keeps the successful diagnostic response 
 - the event type and name;
 - the invocation duration, the input- and output-token counts and the stop reason;
 - the block counts and kinds;
-- the first-observed upper-bound latency.
+- `firstVisibleAfterMs`, the observed upper bound defined above.
 
 ## Explicit authorization gates
 
@@ -199,15 +212,19 @@ Every AWS gate stays blocked until its own explicit Product Owner authorization.
 
 ### M5-E2: read-only preflight
 
-After explicit authorization, re-read:
-- the effective retention and model invocation logging;
-- the model lifecycle and status;
+After explicit authorization, re-read, with these exact pass conditions:
+- **default project:** `id` exactly `default`, `status` exactly `active`, `dataRetention.mode` exactly `inherit`;
+- **account data-retention mode:** exactly `none`, so the effective runtime retention is exactly `none`;
+- **model invocation logging:** `GetModelInvocationLoggingConfiguration` in `eu-west-1` returns no `loggingConfig`;
+- **model lifecycle/status:** exactly `ACTIVE`;
 - the role permissions hash and trust hash;
 - `FULL` mode and the exact connected integration;
 - environment variable names only;
 - the active deployment;
 - migrations and drift;
 - that production is untouched.
+
+Any other value, a missing field, an error or a present logging configuration stops M5-E. M5-E never attempts to correct it: it makes no retention, project or logging write.
 
 Variable values, secrets, logs and the Support case are not read.
 
