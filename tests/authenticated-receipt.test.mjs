@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  canonicalizeReceiptPayloadV1,
-  computePayloadHash,
+  canonicalizeReceiptPayloadV2,
+  computeReceiptPayloadHash,
 } from "../lib/crypto/canonical-payload.mjs";
 import {
   verifyChainLink,
@@ -132,10 +132,13 @@ test("the stored row is derived only from the verified envelope", async () => {
   assert.equal(row.previous_receipt_hash, env.payload.previous_receipt_hash);
   assert.equal(
     row.canonical_payload,
-    canonicalizeReceiptPayloadV1(env.payload).value.text,
+    canonicalizeReceiptPayloadV2(env.payload).value.text,
   );
   assert.equal(row.payload_hash, env.receipt_hash);
-  assert.equal(row.payload_hash, (await computePayloadHash(env.payload)).value);
+  assert.equal(
+    row.payload_hash,
+    (await computeReceiptPayloadHash(env.payload)).value,
+  );
   assert.equal(row.signature_der, env.signature.value);
   assert.equal(row.key_id, env.signature.key_id);
   const text = JSON.stringify(row);
@@ -599,12 +602,12 @@ test("false positive regression: the active key ID as the answer still creates a
 });
 
 test("false positive regression: a long prompt equal to fixed public payload text is valid", async () => {
-  const fixedText = '"policy":{"decision":"allow","id":"eu-only-v1"}';
+  const fixedText = '"policy":{"decision":"allow","id":"eu-in-region-v1"}';
   assert.ok(fixedText.length >= 32);
   const { result, store } = await createdWith({
     prompt: fixedText,
     result: inferenceResult({
-      answer: "eu.amazon.nova-2-lite-v1:0 Sovereignty Receipt",
+      answer: "openai.gpt-oss-20b-1:0 Sovereignty Receipt",
     }),
   });
   assert.equal(result.ok, true);
@@ -648,7 +651,11 @@ test("structure: the canonical payload and row hold only the approved fields", a
     "provider",
     "provider_request_id",
     "requested_geography",
+    "routing_mode",
+    "source_region",
   ]);
+  assert.equal(payload.schema_version, "2.0");
+  assert.equal(payload.inference.profile_id, null);
   assert.deepEqual(Object.keys(store.rows[0]), ROW_COLUMNS);
   assert.deepEqual(
     payload,
@@ -854,13 +861,13 @@ test("integration: the real pipeline success outcome goes straight into create()
   );
 });
 
-test("an empty answer is a valid receipt", async () => {
-  const { instance } = service();
-  const result = await instance.create(
-    request({ result: inferenceResult({ answer: "" }) }),
+test("an empty answer is refused before any read (this model needs a text answer)", async () => {
+  const { instance, store } = service();
+  failed(
+    await instance.create(request({ result: inferenceResult({ answer: "" }) })),
+    RECEIPT_FAILURES.SERVICE_UNAVAILABLE,
   );
-  assert.equal(result.ok, true);
-  assert.equal(result.value.answer, "");
+  assert.equal(store.log.reads, 0);
 });
 
 test("the service object is frozen and exposes only create", () => {

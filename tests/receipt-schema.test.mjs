@@ -752,7 +752,23 @@ test("schema modules are pure: no I/O, logging, env, eval or framework imports",
     const imports = [...code.matchAll(/from\s+["']([^"']+)["']/g)].map(
       (m) => m[1],
     );
-    for (const spec of imports)
+    for (const spec of imports) {
+      // The one allowed cross-directory import is the shared, import-free
+      // provider request ID validator (Task 7.M M4, receipt schema 2.0).
+      if (
+        file === "receipt.mjs" &&
+        spec === "../inference/provider-request-id.mjs"
+      )
+        continue;
       assert.match(spec, /^\.\/[a-z-]+\.mjs$/, `${file}: ${spec}`);
+    }
   }
+  const shared = readFileSync(
+    new URL("../lib/inference/provider-request-id.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    shared,
+    /\bimport\b|\brequire\(|console\.|process\.|fetch\(/,
+  );
 });

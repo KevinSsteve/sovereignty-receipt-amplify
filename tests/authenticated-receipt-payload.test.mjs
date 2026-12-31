@@ -47,7 +47,7 @@ const input = (overrides = {}) => ({
 
 const INVALID = { ok: false, category: "invalid_input" };
 
-test("builds a strict frozen payload v1 with the fixed server-owned values", async () => {
+test("builds a strict frozen payload v2 with the fixed server-owned values", async () => {
   const built = await buildAuthenticatedReceiptPayload(input(), seams());
   assert.equal(built.ok, true);
   const { payload } = built.value;
@@ -55,7 +55,7 @@ test("builds a strict frozen payload v1 with the fixed server-owned values", asy
   assert.deepEqual(
     { ...payload, content_binding: "<binding>" },
     {
-      schema_version: "1.0",
+      schema_version: "2.0",
       receipt_id: "00000000-0000-4000-8000-000000000001",
       issued_at: "2030-01-01T00:00:00.000Z",
       chain_scope: "user",
@@ -68,12 +68,14 @@ test("builds a strict frozen payload v1 with the fixed server-owned values", asy
       },
       inference: {
         provider: "amazon-bedrock",
-        profile_id: "eu.amazon.nova-2-lite-v1:0",
-        model_id: "amazon.nova-2-lite-v1:0",
+        routing_mode: "in-region",
+        source_region: "eu-west-1",
+        profile_id: null,
+        model_id: "openai.gpt-oss-20b-1:0",
         requested_geography: "EU",
         provider_request_id: PROVIDER_REQUEST_ID,
       },
-      policy: { id: "eu-only-v1", decision: "allow" },
+      policy: { id: "eu-in-region-v1", decision: "allow" },
       usage: { input_tokens: 12, output_tokens: 9 },
       content_binding: "<binding>",
       signing: { algorithm: "ECDSA_SHA_256", key_id: KEY_ID },
@@ -283,13 +285,14 @@ test("the owner ID is used exactly as given: no trim or normalization", () => {
     });
     assert.equal(source.ownerId, userId);
   }
-  // The answer may be empty (Task 5.2 binds an empty response).
-  assert.ok(
+  // An empty answer is refused for this model (Task 7.M M4).
+  assert.equal(
     validateReceiptSource({
       actor: actor(),
       prompt: PROMPT,
       result: inferenceResult({ answer: "" }),
     }),
+    null,
   );
 });
 

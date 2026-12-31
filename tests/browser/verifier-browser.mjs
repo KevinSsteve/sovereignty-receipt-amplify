@@ -334,6 +334,57 @@ async function run() {
       keys: [local.manifest.keys[0], , local.manifest.keys[0]],
     }).ok,
   );
+
+  // Receipt schema 2.0 (Task 7.M M4): v2 verifies, a chain may cross from
+  // v1 to v2, and v2 tampering fails. The v1 checks above are unchanged.
+  const v2 = await (
+    await fetch("../vectors/p256/local-receipts-v2.json")
+  ).json();
+  const R2 = v2.receipts;
+  for (const name of ["guest", "first", "second", "crossing_second"]) {
+    check(
+      `v2:${name}:verified`,
+      (await verifyReceipt(R2[name].envelope, v2.manifest)).verified === true,
+    );
+  }
+  check(
+    "v2:text-input:verified",
+    (await verifyReceipt(JSON.stringify(R2.first.envelope), v2.manifest))
+      .verified === true,
+  );
+  check(
+    "v2:chain:v2-to-v2",
+    (await verifyChainLink(R2.second.envelope, v2.manifest, R2.first.envelope))
+      .chain === "match",
+  );
+  check(
+    "v2:chain:v1-to-v2",
+    (
+      await verifyChainLink(
+        R2.crossing_second.envelope,
+        v2.manifest,
+        R2.legacy_first.envelope,
+      )
+    ).chain === "match",
+  );
+  const profiledV2 = clone(R2.first.envelope);
+  profiledV2.payload.inference.profile_id = "eu.amazon.nova-2-lite-v1:0";
+  check(
+    "v2:profile-refused",
+    (await verifyReceipt(profiledV2, v2.manifest)).schema === "invalid",
+  );
+  const tamperedV2 = clone(R2.first.envelope);
+  tamperedV2.payload.usage.input_tokens = 7;
+  check(
+    "v2:tampered-not-verified",
+    (await verifyReceipt(tamperedV2, v2.manifest)).verified === false,
+  );
+  const unknownV2 = clone(R2.first.envelope);
+  unknownV2.payload.schema_version = "3.0";
+  check(
+    "v2:unknown-version-refused",
+    (await verifyReceipt(unknownV2, v2.manifest)).schema === "invalid",
+  );
 }
 
 run()
