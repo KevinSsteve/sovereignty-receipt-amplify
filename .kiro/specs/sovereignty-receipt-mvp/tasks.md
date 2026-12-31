@@ -265,7 +265,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **M2:** read-only AWS preflight.
     - **M3:** M3-R retention enforcement/readback + M3-C synthetic compatibility. M3-R proves effective `none` (with a write only on a confirmed dedicated account, then a readback); M3-C is one synthetic direct Converse call, only after the M3-R readback passes. No call ever happens under `inherit`.
     - **M4:** one local implementation PR (Spec, policy, adapter, schema v2, verifier and export foundations, IAM, tests). The export foundations are the validators, raw parsers, canonicalization and verifier for v1/v2; the authenticated list and export product stays in Task 9.2.
-    - **M5:** preview migration with rollback. M5 does not configure retention; it only re-reads that the mode is still `none` and stops if it is not.
+    - **M5:** preview migration with rollback, in subgates M5-A (read-only baseline), M5-B (runtime role policy), M5-C (integration replacement), M5-D (preview deploy) and M5-E (runtime acceptance), each with its own authorization. M5 does not configure retention; each subgate re-reads that the mode is still `none` and stops if it is not.
   - **Sequencing:** PR #29 is reviewed first and, if approved, merged with its local v1/Nova implementation; the M4 PR then adapts those modules to receipt v2.
   - **Targets by layer:**
     - **local source target:** the direct In-Region model `openai.gpt-oss-20b-1:0` after M4;
@@ -277,8 +277,13 @@ A task may perform local work in parallel only when its declared dependencies ar
       - M3-R passed with one authorized `PutAccountDataRetention none`. The effective account mode is now `none`, with the default project at `inherit`.
       - M3-C passed with a single synthetic direct Converse call: a `reasoningContent` block then a non-empty `text` block, and the CloudTrail correlation matched.
       - Evidence: `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`.
-    - **M4 local implementation complete (2026-12-31), PR open:** Spec, policy `eu-in-region-v1`, adapter (direct model, strict `reasoningContent` parsing and discard, empty text answer valid per D5), receipt schema `2.0` with `1.0` kept for history, export foundations (validators, raw parsers, canonicalization) and the verifier for both versions; export itself does not exist and stays in Task 9.2, IAM templates and generator for the single foundation-model ARN, guards, local v2 vectors and tests. Zero AWS, database or deploy activity. Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
-    - **M5 is pending.** No preview runtime migration has happened; the deployed runtime role, the Amplify Bedrock integration and the preview still use the Nova profile.
+    - **M4 passed (2026-12-31), merged in PR #33:** Spec, policy `eu-in-region-v1`, adapter (direct model, strict `reasoningContent` parsing and discard, empty text answer valid per D5), receipt schema `2.0` with `1.0` kept for history, export foundations (validators, raw parsers, canonicalization) and the verifier for both versions; export itself does not exist and stays in Task 9.2, IAM templates and generator for the single foundation-model ARN, guards, local v2 vectors and tests. Zero AWS, database or deploy activity. Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+    - **M5-A passed (2026-12-31), read-only with zero writes:**
+      - retention `none` and the model `ACTIVE`, with no invocation logging;
+      - the preview still runs the Nova role policy (normalized hash `bdb7e6ac…5111`), the Nova integration and deployment `vn4doi1xxl`;
+      - production is untouched.
+      - Evidence: `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md`.
+    - **M5-B, M5-C, M5-D and M5-E are pending.** No preview runtime migration has happened. The local source target is gpt-oss; the deployed preview target stays Nova, and production is untouched.
     - **Assumption status:**
       - the candidate U-2 evidence is complete for the direct path;
       - the candidate U-5 correlation passed;
