@@ -20,7 +20,7 @@
 | Model ID | `openai.gpt-oss-20b-1:0` |
 | Streaming | none |
 | Output cap | 512 tokens |
-| Temperature | 0 (Converse maps `temperature` for this model; confirmed live in M3, D5) |
+| Temperature | 0 (Converse maps `temperature` for this model; confirmed live in M3-C, D5) |
 | Fallback, tools, system prompt | none |
 | Retention target | effective mode exactly `none` |
 
@@ -60,10 +60,8 @@ Sources: [Data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/d
   - The setting "applies only in the Region where you set it".
   - `bedrock-runtime` and `bedrock-mantle` "keep separate settings".
   - The G1 plan in `task-7-4-live-validation-plan.md` (default project `inherit` plus account `none`) still applies unchanged to the new model.
-- **Blocking rule:** "If your data retention mode for an account or project in a Region is `none` and you invoke a model that requires retention, Amazon Bedrock blocks the request and returns an error". On `bedrock-runtime` that error is a `ValidationException`.
-- **gpt-oss-20b is outside classifier-flagged retention.** The abuse-detection page states:
-
-  > For all OpenAI models other than GPT OSS Safeguard 120B, GPT OSS Safeguard 20B, gpt-oss-120b, and gpt-oss-20b, classifier-flagged traffic will be retained for up to 30 days for automated offline abuse detection.
+- **Blocking rule:** when the account or project mode in a Region is `none`, Bedrock refuses any call to a model that requires retention and returns an error. On `bedrock-runtime` that error is a `ValidationException`. Content rephrased from the linked AWS documentation.
+- **gpt-oss-20b is outside classifier-flagged retention.** The [abuse-detection page](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html) says that, for OpenAI models, traffic flagged by classifiers is kept for up to 30 days for automated offline abuse detection. It lists `gpt-oss-20b` among the exceptions, together with gpt-oss-120b and the two GPT OSS Safeguard models. Content rephrased from the linked AWS documentation.
 
   So the model-specific 30-day retention described for other OpenAI models does not apply to gpt-oss-20b.
 - **CSAM exception and AWS Service Terms stay disclosed.** The data-retention page qualifies `none` with "except as the AWS Service Terms describe for content that automated systems flag as potential CSAM". The abuse-detection CSAM section describes detection "in your image inputs or outputs". The model is text-only, but the product keeps the documented disclosure unchanged and makes no exception-free claim.
@@ -176,7 +174,7 @@ U-2 for gpt-oss-20b closes on cumulative evidence. **No Bedrock API key is creat
 2. the source Region `eu-west-1`;
 3. a default project and account effective mode of exactly `none` (G1: project `default`/`active`/`inherit`, account `none`);
 4. the model card and the abuse-detection documentation (section 1);
-5. a successful real call under that `none` (M3);
+5. a successful real call under that `none` (M3-C, only after the M3-R readback);
 6. the documented rule that a model incompatible with `none` would be blocked (`ValidationException` on `bedrock-runtime`);
 7. model invocation logging absent (`loggingConfig` absent in `eu-west-1`).
 
@@ -186,15 +184,15 @@ U-2 for gpt-oss-20b closes on cumulative evidence. **No Bedrock API key is creat
 
 No request field or response shape is invented.
 
-- **M3 observes sanitized metadata only:**
+- **M3-C observes sanitized metadata only:**
   - content block types and block counts;
   - stop reason;
   - input and output token counts;
   - whether a text block is present.
 
   No reasoning or answer string appears in a log or in evidence.
-- **Before M3**, the adapter stays fail-closed: any unknown block is `invalid_response`.
-- **If AWS documents a stable `reasoningContent` block and M3 observes it,** M4:
+- **Before M3-C**, the adapter stays fail-closed: any unknown block is `invalid_response`.
+- **If AWS documents a stable `reasoningContent` block and M3-C observes it,** M4:
   - accepts only that exact documented and observed shape, strictly validated;
   - discards the reasoning in memory, and never returns, signs, persists or logs it;
   - forms the answer and the output hash only from the concatenated text blocks;
@@ -204,8 +202,8 @@ No request field or response shape is invented.
 
 ### D5. Output cap
 
-- **Kept:** `maxTokens: 512`; `temperature: 0`, subject to confirmation in M3; `end_turn` and `max_tokens` accepted. The cap is not raised without a measurement and a new Spec decision.
-- **Recorded risk:** reasoning may consume part of the cap. M3 measures whether the answer is useful, the token counts and the latency.
+- **Kept:** `maxTokens: 512`; `temperature: 0`, subject to confirmation in M3-C; `end_turn` and `max_tokens` accepted. The cap is not raised without a measurement and a new Spec decision.
+- **Recorded risk:** reasoning may consume part of the cap. M3-C measures whether the answer is useful, the token counts and the latency.
 - **Empty answers:** an empty answer stays technically valid, as Task 5.2 binds it. But repeated empty or `max_tokens` results without a useful answer reject the model for the product.
 
 ### D6. Abuse detection
@@ -280,20 +278,43 @@ With a separate authorization. No invocation and no write. Confirm:
 - price and quota;
 - the Amplify Bedrock integration accepts a direct model ID with no profile.
 
-### M3. Synthetic compatibility
+### M3. Effective retention, then synthetic compatibility
 
-With a separate authorization. One direct Converse call:
+M3 has two subgates in this order. **M3 passes only when M3-R and then M3-C both pass.** No model is ever invoked while the effective mode is `inherit` or anything other than `none`.
+
+#### M3-R. Effective retention `none`
+
+After M2:
+- **No write needed:** if M2 already returned the default project at `inherit` and the account mode `none`, M3-R passes without a write.
+- **Stop:** if the account mode is `inherit` or any value other than `none`, stop.
+- **The write, only after all of these:**
+  - human confirmation that the account is dedicated (M1, section 4);
+  - a blast-radius review;
+  - a separate explicit authorization.
+
+  Only then may `PutAccountDataRetention` with mode `none` run in `eu-west-1`.
+- **Readback after the write:**
+  - default project `id` exactly `default`, `status` exactly `active`, `dataRetention.mode` exactly `inherit`;
+  - account mode exactly `none`.
+- **Any mismatch is a stop.** There is no retry and no corrective write.
+- **No invocation before the readback:** no model call of any kind happens before this readback passes.
+- **Scope of the write:** `PutAccountDataRetention` is account-wide in `eu-west-1`. It changes the effective mode for every Bedrock Runtime workload in that account and Region that does not set its own project mode. That is why the account must be dedicated.
+
+#### M3-C. Synthetic compatibility call
+
+Only after M3-R passes, with a separate authorization:
+- **The call:** exactly one direct Converse call to `openai.gpt-oss-20b-1:0` in `eu-west-1`.
 - **Constraints:**
   - a fixed synthetic prompt, with no user content;
-  - no application route;
-  - no fallback or retry.
-- **Observe:** the reasoning block metadata only, with no content (D4).
-- **Confirm:**
-  - `temperature: 0` and `maxTokens: 512` are accepted;
+  - no retry, no fallback and no application route.
+- **Validate:**
+  - the reasoning block metadata only, with no content (D4);
   - a text answer is present;
-  - the stop reason and token counts.
-- **Measure:** latency.
-- **CloudTrail (U-5):** `requestID`, `awsRegion == "eu-west-1"`, the model ID, and that no profile was used.
+  - `temperature: 0` and `maxTokens: 512` are accepted;
+  - the stop reason and the input and output token counts;
+  - the latency;
+  - CloudTrail (U-5): `requestID`, `awsRegion == "eu-west-1"`, the model ID, and that no profile was used.
+- **Credentials:** the call uses credentials authorized only for this model-compatibility check. It does **not** yet prove the application's policy or runtime identity. The runtime IAM and the Amplify Bedrock integration are validated later, in M5.
 
 ### M4. Local implementation
 
@@ -309,12 +330,16 @@ One dedicated PR, with zero AWS activity:
 
 ### M5. Preview migration
 
-Each step has its own authorization:
-- the retention write, if needed (after M1);
+**Precondition:** M5 assumes that effective `none` was already proven in M3-R. M5 does not configure retention.
+
+Before the deployment, M5 repeats the M3-R readback (default project `default`/`active`/`inherit`, account mode exactly `none`). **If the retention mode stopped being `none` between M3 and M5, stop.**
+
+Each remaining step has its own authorization:
 - the runtime role policy;
 - the Amplify Bedrock integration;
 - variables and configuration;
-- the deployment;
+- the preview deployment;
+- the runtime readback (direct In-Region model, no active profile);
 - live acceptance.
 
 If any gate fails, roll back to the last approved `main`.

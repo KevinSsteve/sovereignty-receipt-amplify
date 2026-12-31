@@ -262,9 +262,9 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **M0:** plan PR reviewed and merged.
     - **M1:** retention-scope decision; the account must be confirmed dedicated before any `PutAccountDataRetention`, otherwise stop.
     - **M2:** read-only AWS preflight.
-    - **M3:** one synthetic direct Converse call.
+    - **M3:** M3-R retention enforcement/readback + M3-C synthetic compatibility. M3-R proves effective `none` (with a write only on a confirmed dedicated account, then a readback); M3-C is one synthetic direct Converse call, only after the M3-R readback passes. No call ever happens under `inherit`.
     - **M4:** one local implementation PR (Spec, policy, adapter, schema v2, verifier/export, IAM, tests).
-    - **M5:** preview migration with rollback.
+    - **M5:** preview migration with rollback. M5 does not configure retention; it only re-reads that the mode is still `none` and stops if it is not.
   - **Sequencing:** PR #29 is reviewed first and, if approved, merged with its local v1/Nova implementation; the M4 PR then adapts those modules to receipt v2.
   - **Current architecture:** until M4 and M5 are complete, the Nova 2 Lite EU profile stays the implemented target and G0 stays `awaiting response`; G0/U-3 become not applicable only after M5.
   - **Status:** no gate has started and no live gate is authorized. No other task changes status because of this migration.
