@@ -1,12 +1,24 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status:** plan with approved decisions D1–D8. **The migration has not started and is not complete.** Approving this plan does not change the current runtime, which still uses the Nova 2 Lite EU profile.
+- **Status:** plan with approved decisions D1–D8. Gates M0–M2 have passed (see "Gate status" below). **The migration itself (M3 onward) has not started and is not complete.** The current runtime still uses the Nova 2 Lite EU profile.
 - **What this plan PR changes:** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
 - **What it does not change:** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task.
 - **Activity:** no AWS command (not even read-only), no API key, no Bedrock invocation, no retention or IAM change, no deployment, and no database connection. The AWS Support case was not read.
-- **PR #29** (`build/authenticated-receipt-persistence`) is untouched. Its sequencing is decided in D8.
+- **PR #29** was merged into `main` at `088a43e5c3fe0aa909eb6c55feb7d171f586f88c` (D8).
 - **G0** stays `awaiting response` for the current architecture (D2).
+- **Gate status (2026-12-31):**
+
+  | Gate | Status |
+  | --- | --- |
+  | M0 | `passed` (PR #30 merged) |
+  | M1 | `passed` (dedicated account confirmed for Bedrock Runtime in `eu-west-1`; blast radius accepted) |
+  | M2 | `passed` (sanitized read-only inventory and Pricing query) |
+  | M3-R | `blocked: account mode inherit; write not authorized` |
+  | M3-C | `not started` |
+  | M4, M5 | `not started` |
+
+  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md`. No AWS write and no model invocation has happened.
 
 ## Target (approved decision)
 
@@ -233,10 +245,9 @@ The model card's "Abuse detection — No" line is not interpreted beyond its lit
 
 ### D8. PR #29
 
-- **Review first:** PR #29 is corrected and reviewed first.
-- **Merge if approved:** it is merged with its local v1/Nova implementation.
-- **Then M4:** after this plan is approved, a dedicated M4 PR migrates the policy, the schema and the adapter. The same PR adapts the modules that came from PR #29 to receipt v2. The store, the retry and the orchestrator are not reimplemented.
-- **Nothing here:** this plan PR does not close or rebase PR #29.
+- **Done:** PR #29 was reviewed, corrected and merged into `main` at `088a43e5c3fe0aa909eb6c55feb7d171f586f88c`, with its local v1/Nova implementation.
+- **Now on `main`:** the persistence modules (`lib/server/receipt-store.mjs`, `authenticated-receipt.mjs`, `authenticated-receipt-payload.mjs`, `receipt-signing-key.mjs`, `lib/inference/provider-request-id.mjs`).
+- **M4:** a dedicated M4 PR migrates the policy, the schema and the adapter, and adapts those modules to receipt v2. The store, the retry and the orchestrator are not reimplemented.
 
 ## 4. Retention scope (conditional decision)
 
