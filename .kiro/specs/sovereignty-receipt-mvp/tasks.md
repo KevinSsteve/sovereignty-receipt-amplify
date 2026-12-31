@@ -348,15 +348,15 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Complete (2026-12-30) for implementation:** `lib/server/kms-receipt-signer.mjs`. Evidence: `docs/evidence/crypto/kms-signing-adapter-local.md`.
     - **Adapter:** `createKmsReceiptSigner({ keyArn, keyId })`; one `SignCommand` with the key ARN, the exact canonical bytes, `RAW` and `ECDSA_SHA_256`; `maxAttempts` 1; 5 s abort timeout; a strict response check (`KeyId`, algorithm, strict DER, high-S preserved); a strict, deeply frozen envelope; fixed internal categories.
     - **Tested with mocked clients only.** No new KMS signature was created and the adapter was not invoked live. The live semantics come from the existing Task 6.2 vector, which still verifies in Node.js and in the browser against `public/keys/v1.json`.
-    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist.
+    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist. *(Later status (2026-12-31): Task 8.2 implemented and deployed the authenticated receipt-or-nothing route; see `docs/evidence/receipts/authenticated-infer-route-live.md`.)*
 
-- [ ] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
+- [x] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
   - **Depends on:** 4.3, 8.1.
   - Derive owner from the authoritative verified session, read predecessor, sign, verify every duplicated database value against the signed payload/envelope, insert the complete row, and on unique conflict rebuild/re-sign against the new predecessor.
   - Do not return answer/receipt before commit.
   - **Permanent route:** the permanent public `POST /api/infer` route is wired here, only after signing and required persistence exist. It never returns an answer or a receipt before the mandatory steps complete (receipt-or-nothing). It reuses `serverPreInvocationDeps` once per server instance.
   - **Validate:** Parallel requests produce a continuous unique sequence; stale signatures are not stored; no update/delete path exists.
-  - **Progress (2026-12-30), task still open:**
+  - **Historical progress (2026-12-30), local internal-module phase; the task was still open then:**
     - **Done:** the local implementation of the internal modules (payload builder, active-key selection with post-signature verification, the two-statement receipt store, and the receipt-or-nothing orchestrator with at most 3 attempts), tested with mocks only. Evidence: `docs/evidence/receipts/authenticated-persistence-local.md`.
     - **Still pending:** the real database, runtime composition, the permanent route and live concurrency.
     - **G0 is superseded / not applicable after Task 7.M M5-E** (no Nova path is deployed). It no longer blocks the deployed preview.
@@ -364,16 +364,24 @@ A task may perform local work in parallel only when its declared dependencies ar
     - `/api/infer` stays absent until Task 8.2 implements it. Runtime composition and the live database are still pending. *(Later status, 2026-12-31: the route and the runtime composition are implemented locally; see the route-phase progress below.)*
     - **Next:** Task 8.2 is the immediate next implementation task after Task 7.M (M5-E evidence merged), starting with local and mocked work.
     - **Adapted by Task 7.M M4 (2026-12-31):** the payload builder, signer and active-key check now produce and require receipt schema `2.0` (`eu-in-region-v1`); the verifier accepts `1.0` and `2.0`, and a chain may cross from `1.0` to `2.0`. The store, retry and orchestrator were not reimplemented. Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
-  - **Progress (2026-12-31), route phase, task still open:**
+  - **Historical progress (2026-12-31), local route phase before live acceptance; the task was still open then:**
     - **Done locally, with mocks only:** the permanent `POST /api/infer` route (`app/api/infer/route.ts`), the request flow (`lib/server/infer-handler.mjs`), the receipt runtime composition (`lib/server/receipt-runtime.mjs`) and the authenticated-only entry point `runAuthenticatedPreInvocationPipeline`. Evidence: `docs/evidence/receipts/authenticated-infer-route-local.md`.
     - **The route is authenticated-only until Task 10.1:** no session cookie returns 401 `INVALID_SESSION` before the guest source, admission, Bedrock, KMS and the database. `runPreInvocationPipeline` is unchanged for Task 10.1.
     - **Fail closed before admission and Bedrock:** a malformed `SOVEREIGNTY_KMS_KEY_ARN` or `SOVEREIGNTY_APPLICATION_VERSION`, an invalid manifest, or an active key that fails `importManifestKey` (fingerprint, canonical P-256 SPKI, Web Crypto import) returns 503 `SERVICE_UNAVAILABLE`. The receipt runtime is initialized once per instance (async, shared by concurrent requests), only from the readiness check after Auth, policy and integration.
     - **Known limits (revised 2026-12-31 after review):** a well-formed ARN of the wrong key is detected only after signing: no answer or receipt is released (`NO_RECEIPT`), but admission and Bedrock have already run. The application version is SHA-shaped only (40 lowercase hex, not all-zero) and is not proven to be a Git commit; manual Amplify deploys have no AWS-native Git attestation.
     - **Receipt-or-nothing:** the answer is returned only with the verified envelope and `persisted: true`, after the insert is confirmed.
     - **Strict boundaries (final review, 2026-12-31):** readiness also requires a complete `importManifestKey` result (a real non-extractable public ECDSA P-256 `CryptoKey`, usage `verify` only) and narrow store and signer products, created once; the signer factory serves only the active key ID. The handler strictly re-reads the runtime's success (exact keys, answer bounds, `validateReceiptEnvelopeV2` copy) before serializing it. This supplements, and does not replace, the service's signature verification and confirmed insert.
-    - **Still pending:** a live `GetPublicKey` fingerprint preflight against the active manifest key, comparing the version with the reviewed head and clean export commit, the preview variables, the real database run, a deployed run of the full path and live concurrency. Each needs its own explicit authorization.
+    - **Still pending:** a live `GetPublicKey` fingerprint preflight against the active manifest key, comparing the version with the reviewed head and clean export commit, the preview variables, the real database run, a deployed run of the full path and live concurrency. Each needs its own explicit authorization. *(Later status, 2026-12-31: all of these passed; see the completion record below.)*
+  - **Complete (2026-12-31) with live preview evidence:** `docs/evidence/receipts/authenticated-infer-route-live.md`.
+    - **Gates:** a read-only live preflight, the deployment gate, one single live receipt run and one three-request concurrency run, each separately authorized, all passed.
+    - **Deployment:** `t6plmizzol` (`SUCCEEDED`), a manual clean export of `3a0d4810470471d72e23e8293cfc607c91f50459`; 0 migrations applied. The permanent preview variables are `SOVEREIGNTY_KMS_KEY_ARN` (SENSITIVE / ALL) and `SOVEREIGNTY_APPLICATION_VERSION` (PLAINTEXT / ALL, the reviewed commit). The KMS `GetPublicKey` fingerprint equals the active manifest key.
+    - **Single receipt:** one authenticated request returned 200 with a verified schema-v2 receipt, sequence 1 and `persisted: true`; the RLS-scoped row matched the envelope.
+    - **Concurrency:** three simultaneous requests on one session returned 200, 200, 200. The receipts formed the continuous sequence 1 → 2 → 3 with unique IDs and hashes. The RLS-scoped read returned exactly three matching rows: no stale row and no fourth row. This meets the Validate line for this three-request case.
+    - **Permanent artefacts:** four content-free append-only receipts remain under deleted synthetic owners. The KMS Sign count was not independently observed (no CloudTrail or log read).
+    - **The route remains authenticated-only until Task 10.1.**
 
 - [ ] **8.3 Prove signing and persistence failure behavior.**
+  - **Next:** Task 8.3 is the immediate next task after Task 8.2. Every deployment, fault configuration or live execution for it still needs its own explicit Product Owner authorization.
   - **Depends on:** 8.2.
   - In unit/integration tests, inject unexpected KMS metadata, database failure, and exhausted chain conflicts through dependency seams that are not included in production.
   - For the deployed KMS-unavailable case, use a dedicated preview configuration that points the normal path to a nonexistent preview-only KMS key ARN after real Bedrock success; then restore and redeploy preview. Do not disable or mutate the real key and do not add a production fault route.

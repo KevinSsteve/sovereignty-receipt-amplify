@@ -400,6 +400,7 @@ test("no committed ARN, account ID or request ID in the new sources and evidence
     HANDLER,
     RUNTIME,
     "docs/evidence/receipts/authenticated-infer-route-local.md",
+    "docs/evidence/receipts/authenticated-infer-route-live.md",
   ]) {
     const text = read(path);
     assert.doesNotMatch(text, /arn:aws:kms:[^`\s]*:[0-9]{12}:/, path);
@@ -412,9 +413,16 @@ test("no committed ARN, account ID or request ID in the new sources and evidence
   }
 });
 
-test("Tasks 7.4, 8.2, 8.3 and 10.1 stay open; 8.2 records the local route evidence", () => {
+test("Task 8.2 is complete with local and live evidence; Tasks 7.4, 8.3 and 10.1 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  for (const id of ["7.4", "8.2", "8.3", "10.1"]) {
+  assert.match(tasks, /^- \[x\] \*\*8\.2 /m, "8.2");
+  assert.equal(existsSync(join(root, ROUTE)), true);
+  const LIVE = "docs/evidence/receipts/authenticated-infer-route-live.md";
+  assert.ok(tasks.includes(LIVE));
+  assert.equal(existsSync(join(root, LIVE)), true);
+  assert.match(read(LIVE), /\*\*Task 8\.2 live acceptance passes\.\*\*/);
+  assert.match(read(LIVE), /authenticated-only until Task 10\.1/);
+  for (const id of ["7.4", "8.3", "10.1"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
