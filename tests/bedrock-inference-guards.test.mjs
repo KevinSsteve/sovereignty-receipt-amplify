@@ -48,9 +48,18 @@ test("the Bedrock SDK is imported only by the server adapter", () => {
 });
 
 test("no streaming or other invocation command exists anywhere", () => {
+  // The IAM generator names the streaming action once, only to deny it
+  // (DenyBedrockStreaming). That exact deny is the single exemption.
+  const IAM = "lib/security/execution-role-policy.mjs";
+  const STREAM_DENY =
+    /Sid: "DenyBedrockStreaming",\s*Effect: "Deny",\s*Action: \["bedrock:InvokeModelWithResponseStream"\],/;
+  assert.match(code(IAM), STREAM_DENY);
+  assert.equal(code(IAM).match(/InvokeModelWithResponseStream/g).length, 1);
   for (const path of APP_AND_LIB) {
+    const text =
+      path === IAM ? code(path).replace(STREAM_DENY, "") : code(path);
     assert.doesNotMatch(
-      code(path),
+      text,
       /ConverseStream|InvokeModelWithResponseStream|InvokeModelCommand|StartAsyncInvoke|ApplyGuardrail/,
       path,
     );
@@ -69,19 +78,21 @@ test("no streaming or other invocation command exists anywhere", () => {
   assert.equal(adapter.match(/\.send\(/g).length, 1, "one send site");
 });
 
-test("only the approved profile and Region appear, with no fallback or retry", () => {
+test("only the approved direct model and Region appear: no profile, fallback or retry", () => {
   const adapter = code(ADAPTER);
   const profiles = [
     ...adapter.matchAll(
       /["'`]((?:global|eu|us|apac|jp|au|ca|us-gov)\.[a-z0-9.-]+:\d+)["'`]/g,
     ),
   ].map((m) => m[1]);
-  assert.deepEqual([...new Set(profiles)], ["eu.amazon.nova-2-lite-v1:0"]);
-  assert.doesNotMatch(
-    adapter,
-    /["'`]amazon\.[a-z0-9.-]+:\d+["'`]/,
-    "no foundation model ID",
-  );
+  assert.deepEqual(profiles, [], "no inference profile ID");
+  const models = [
+    ...adapter.matchAll(
+      /["'`]((?:amazon|anthropic|meta|mistral|cohere|ai21|deepseek|openai|qwen|writer)\.[a-z0-9.-]+:\d+)["'`]/g,
+    ),
+  ].map((m) => m[1]);
+  assert.deepEqual(models, ["openai.gpt-oss-20b-1:0"]);
+  assert.doesNotMatch(adapter, /inference-profile|profileId|nova/i);
   const regions = [
     ...adapter.matchAll(/["'`]([a-z]{2}(?:-gov)?-[a-z]+-\d)["'`]/g),
   ].map((m) => m[1]);
@@ -93,7 +104,7 @@ test("only the approved profile and Region appear, with no fallback or retry", (
   assert.match(adapter, /maxAttempts: 1,/);
   assert.match(adapter, /maxAttempts: BEDROCK_SETTINGS\.maxAttempts,/);
   assert.match(adapter, /maxTokens: BEDROCK_SETTINGS\.maxOutputTokens,/);
-  assert.match(adapter, /modelId: BEDROCK_SETTINGS\.profileId,/);
+  assert.match(adapter, /modelId: BEDROCK_SETTINGS\.modelId,/);
   assert.match(adapter, /timeoutMs: 45_000,/);
   assert.match(
     adapter,

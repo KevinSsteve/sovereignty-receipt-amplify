@@ -1,12 +1,16 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status:** plan with approved decisions D1–D8. Gates M0–M3 have passed (see "Gate status" below). **M4 and M5 have not started, so the migration is not complete.** The current runtime still uses the Nova 2 Lite EU profile.
-- **What this plan PR changes:** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
-- **What it does not change:** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task.
-- **Activity:** no AWS command (not even read-only), no API key, no Bedrock invocation, no retention or IAM change, no deployment, and no database connection. The AWS Support case was not read.
+- **Status:** plan with approved decisions D1–D8. Gates M0–M3 have passed and the M4 local implementation is complete with its PR open (see "Gate status" below). **M5 has not started, so the migration is not complete.**
+- **Current status, by layer (after M4):**
+  - **Source code on the M4 branch:** targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`, policy `eu-in-region-v1`, receipt schema `2.0` for new receipts (`1.0` stays verifiable for history). Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+  - **Deployed preview:** still the Nova 2 Lite EU profile (runtime role, Amplify Bedrock integration, variables) until M5. G0 stays `awaiting response` and applies to this deployed Nova path only (D2).
+  - **AWS account:** the account retention mode is `none` since M3-R. AWS activity of M1–M3 is recorded only in the evidence files named under "Gate status".
+- **Original plan PR (M0, PR #30) scope and activity, historical:**
+  - **It changed only** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
+  - **It did not change** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task. Those changes came later, in M4.
+  - **Its activity:** no AWS command (not even read-only), no API key, no Bedrock invocation, no retention or IAM change, no deployment, and no database connection. The AWS Support case was not read.
 - **PR #29** was merged into `main` at `088a43e5c3fe0aa909eb6c55feb7d171f586f88c` (D8).
-- **G0** stays `awaiting response` for the current architecture (D2).
 - **Gate status (2026-12-31):**
 
   | Gate | Status |
@@ -17,7 +21,8 @@
   | M3-R | `passed` (one `PutAccountDataRetention none`; readback: default `inherit`, account `none`) |
   | M3-C | `passed` (one synthetic direct Converse call; CloudTrail correlated) |
   | M3 | `passed` |
-  | M4, M5 | `not started` |
+  | M4 | `local implementation complete (PR open)`: source code, verifier and export foundations (the export product stays in Task 9.2); zero AWS activity; evidence `docs/evidence/inference/in-region-gpt-oss-m4-local.md` |
+  | M5 | `not started` |
 
   Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2) and `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3). The only AWS write so far is the M3-R retention write, and the only model invocation is the M3-C call.
 
@@ -146,7 +151,7 @@ The new policy ID is **`eu-in-region-v1`**.
 - **Chains may mix v1 and v2,** because the link uses `payload_hash`, `sequence` and `previous_receipt_hash`, which are identical in both versions.
 - **No database migration is needed.** The row stores `canonical_payload` as text, with no schema-specific column.
 - **The real v1 KMS vector is never changed or regenerated.**
-- **The verifier and the export support both versions.** `schema_version` selects the validator, and any other value is refused.
+- **The verifier and the export foundations support both versions.** `schema_version` selects the validator, and any other value is refused. M4 delivers these foundations (validators, raw parsers, canonicalization and the verifier); the authenticated list and export product stays in Task 9.2, which must use the generic parsers and test a mixed-version export.
 - **Field meanings:**
   - `requested_geography` is the requested policy;
   - `routing_mode` and `source_region` describe the actual routing mechanism the application used;
@@ -228,7 +233,7 @@ No request field or response shape is invented.
   - **`reasoningText`:** a plain object with a required `text` string of Unicode scalars and an optional `signature` string, both bounded. They are read only to validate them in memory and then discarded at once.
   - **`redactedContent`:** binary as the SDK returns it (`Uint8Array`), bounded. It is validated and discarded.
 - **Never used:** reasoning is never concatenated into the answer. It is never part of the output hash, the receipt, the logger, the database, an error or evidence.
-- **The answer:** only text blocks form the answer. For this model, at least one non-empty text block is required.
+- **The answer:** only text blocks form the answer. At least one text block is required, so a reasoning-only response is `invalid_response`. The text may be empty (D5).
 - **Everything else refused:** any tool, image, citation, document or unknown block stays `invalid_response`, and so does any other `reasoningContent` member or extra key.
 - **Bounds and memory:** at most 64 blocks in total. The raw response is released after parsing.
 
@@ -236,7 +241,7 @@ No request field or response shape is invented.
 
 - **Kept:** `maxTokens: 512`; `temperature: 0`, subject to confirmation in M3-C; `end_turn` and `max_tokens` accepted. The cap is not raised without a measurement and a new Spec decision.
 - **Recorded risk:** reasoning may consume part of the cap. M3-C measures whether the answer is useful, the token counts and the latency.
-- **Empty answers:** an empty answer stays technically valid, as Task 5.2 binds it. But repeated empty or `max_tokens` results without a useful answer reject the model for the product.
+- **Empty answers:** an empty answer stays technically valid, as Task 5.2 binds it: the adapter accepts it, and the receipt binds the empty string. But repeated empty or `max_tokens` results without a useful answer can reject the model at the product or release gate. That is an operational decision about the model's suitability, not a structural error of an individual request.
 
 ### D6. Abuse detection
 
@@ -354,7 +359,7 @@ One dedicated PR, with zero AWS activity:
 - the policy (`eu-in-region-v1`);
 - the adapter (model ID and D4 handling);
 - receipt schema v2 with v1 compatibility;
-- the verifier and export;
+- the verifier and the export foundations (validators, raw parsers, canonicalization); the export product itself stays in Task 9.2;
 - the IAM templates and generator: one foundation-model ARN in `eu-west-1`, with any profile, other model, other Region or streaming denied;
 - guards, local v2 vectors and tests;
 - adapting the code merged from PR #29.
@@ -377,7 +382,7 @@ If any gate fails, roll back to the last approved `main`.
 
 **Only after M5:**
 - G0 and U-3 become superseded / not applicable;
-- the current Nova architecture is considered retired;
+- the deployed Nova architecture is considered retired;
 - evidence and claims move to In-Region.
 
 ## 6. U-5 (revised for In-Region)

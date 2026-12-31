@@ -237,7 +237,7 @@ test("every signature is verified against the manifest before the row is built",
   // One strict frozen copy is validated, verified and returned.
   assert.match(
     signingKey,
-    /const validated = validateReceiptEnvelopeV1\(envelope\);\s*if \(!validated\.ok\) \{\s*return null;\s*\}\s*const copy = validated\.value;\s*const verdict = await verifyReceipt\(copy, signingKey\.manifest\);/,
+    /const validated = validateReceiptEnvelopeV2\(envelope\);\s*if \(!validated\.ok\) \{\s*return null;\s*\}\s*const copy = validated\.value;\s*const verdict = await verifyReceipt\(copy, signingKey\.manifest\);/,
   );
   assert.match(signingKey, /return copy;/);
   assert.doesNotMatch(signingKey, /verifyReceipt\(envelope/);

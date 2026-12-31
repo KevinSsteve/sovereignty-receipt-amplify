@@ -8,6 +8,18 @@ https://preview-ubad--sovereignty-receipt.amplify.app
 
 The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in only; it does not yet provide inference, signed receipts, receipt storage, or verification.
 
+## Inference target (Task 7.M, M4 local; M5 pending)
+
+- **Source code target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.
+- **Receipts:** new receipts use schema `2.0`. Historical schema `1.0` receipts and vectors (including the real preview KMS vector) stay verifiable.
+- **Retention:** the account data-retention mode was set to `none` and read back during Task 7.M M3-R. Evidence: [`docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`](docs/evidence/inference/in-region-gpt-oss-m3-evidence.md).
+- **Deployed preview:** still points to the Nova 2 Lite EU profile `eu.amazon.nova-2-lite-v1:0` (runtime role, Bedrock integration) until M5 migrates it with its own authorizations.
+- **No application inference:** `/api/infer` does not exist, and no application inference is exposed.
+- **No provider-level claim** about retention or processing location is made before M5 completes.
+- **G0** (`awaiting response`) applies only to the deployed Nova path.
+
+Plan: [`docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`](docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md). M4 evidence: [`docs/evidence/inference/in-region-gpt-oss-m4-local.md`](docs/evidence/inference/in-region-gpt-oss-m4-local.md).
+
 ## Current scope
 
 Tasks 2.1, 2.2, 3.1, 3.2, 4.1, 4.2 and 4.3 are complete. The app and its Amplify-managed backend (Auth, PostgreSQL branch and Data API) are deployed only to the built-in `preview` environment. The mandatory built-in `production` environment has no active deployment, no backend branch and no published content.
@@ -22,7 +34,7 @@ The current app contains:
 
 The `receipts` and `usage_counters` tables exist in `preview`. `usage_counters` is empty. `receipts` holds exactly two permanent, content-free synthetic test rows from the Task 4.3 RLS validation, which the append-only rule keeps. No inference route, model invocation, receipt application logic, verification UI, rate limits, Git deployment connection, custom domain, or production deployment exists. A preview-only Bedrock integration is connected but not yet used by the app.
 
-The fail-closed pre-invocation pipeline (Task 7.1) exists as a server module with no route and no real adapters: strict request parsing, override 403, authoritative session classification, exact EU policy validation, the guest-source presence check and a mandatory admission gate before any inference call. It is not reachable from the deployed app. Evidence: [`docs/evidence/inference/pre-invocation-pipeline.md`](docs/evidence/inference/pre-invocation-pipeline.md).
+The fail-closed pre-invocation pipeline (Task 7.1) exists as a server module with no route: strict request parsing, override 403, authoritative session classification, exact `eu-in-region-v1` policy validation, the guest-source presence check and a mandatory admission gate before any inference call. It is not reachable from the deployed app. Evidence: [`docs/evidence/inference/pre-invocation-pipeline.md`](docs/evidence/inference/pre-invocation-pipeline.md).
 
 ## Email authentication (Task 4.1, complete in preview)
 
@@ -32,7 +44,7 @@ The preview evidence, including the verification-link and natural-expiry limits,
 
 Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
-Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet (no `/api/infer` route). The Task 7.3 Bedrock adapter (non-streaming, exact EU profile, one attempt, sanitized errors) and the allowlisted structured logger exist as server code only. They have never invoked Bedrock, and no answer is exposed until signed receipts exist (Task 8). See [`docs/evidence/inference/bedrock-adapter-local.md`](docs/evidence/inference/bedrock-adapter-local.md). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
+Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet (no `/api/infer` route). The Bedrock adapter (non-streaming, one attempt, sanitized errors; since Task 7.M M4 it targets the direct In-Region model above) and the allowlisted structured logger exist as server code only. The application has never invoked Bedrock through them, and no answer is exposed until signed receipts and the route exist (Task 8). See [`docs/evidence/inference/bedrock-adapter-local.md`](docs/evidence/inference/bedrock-adapter-local.md). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
 
 - **How it works:** the server code normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes, and calls `private.admit_request` through `db-js`. The raw IP is never stored.
 - **What the live tests showed:** 5 per guest hour under concurrency, authenticated requests counted against the daily cap only, a daily cap of 100 under mixed concurrency, and atomic rollback.
@@ -124,8 +136,8 @@ Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecy
 - **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
 - **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
 - **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
-- **Bedrock integration (preview only):** `sovereignty-receipt-bedrock-preview` is connected for the exact EU profile `eu.amazon.nova-2-lite-v1:0` in `eu-west-1`. The app does not invoke it yet.
-- **Runtime-policy test:** global, non-EU, other-EU and direct-model calls were denied. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
+- **Bedrock integration (preview only):** `sovereignty-receipt-bedrock-preview` is still connected for the EU profile `eu.amazon.nova-2-lite-v1:0` in `eu-west-1`, the pre-migration target. The app does not invoke it. M5 replaces it with the direct In-Region model.
+- **Runtime-policy test (Task 6.3, deployed Nova-era role):** global, non-EU, other-EU and direct-model calls were denied. The M4 policy for the direct In-Region model is not deployed until M5. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
 - **Production:** untouched, with no key, no custom role and no integration.
 
 ### Execution-role design (Task 6.1)

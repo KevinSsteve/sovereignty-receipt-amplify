@@ -106,7 +106,7 @@ function makeDeps({
   session = "none",
   policy = INFERENCE_POLICY,
   env = {
-    BEDROCK_MODEL_ID: "eu.amazon.nova-2-lite-v1:0",
+    BEDROCK_MODEL_ID: "openai.gpt-oss-20b-1:0",
     BEDROCK_REGION: "eu-west-1",
   },
   admission = ADMISSION_RESULTS.ADMITTED,
@@ -429,6 +429,14 @@ test("every override family returns 403 with zero downstream calls", async () =>
     "profile_id",
     "region",
     "Region",
+    "sourceRegion",
+    "project",
+    "projectId",
+    "projectIdentifier",
+    "routing",
+    "routingMode",
+    "routing_mode",
+    "inferenceProfile",
     "policy",
     "policyId",
     "provider",
@@ -438,7 +446,7 @@ test("every override family returns 403 with zero downstream calls", async () =>
     "key_id",
   ];
   for (const key of families) {
-    for (const value of ["x", "global.amazon.nova-2-lite-v1:0", 1, null, {}]) {
+    for (const value of ["x", "eu.amazon.nova-2-lite-v1:0", 1, null, {}]) {
       const body = json({ prompt: "a", [key]: value });
       const { outcome, calls } = await run({ body });
       failed(outcome, PIPELINE_FAILURES.POLICY_DENIED);
@@ -852,7 +860,7 @@ test("a throwing guest-source reader fails closed", async () => {
 // ----------------------------------------------------------------- config
 
 const approvedEnv = {
-  BEDROCK_MODEL_ID: "eu.amazon.nova-2-lite-v1:0",
+  BEDROCK_MODEL_ID: "openai.gpt-oss-20b-1:0",
   BEDROCK_REGION: "eu-west-1",
 };
 
@@ -869,7 +877,7 @@ test("the exact integration configuration is accepted", async () => {
   assert.equal(outcome.ok, true);
   assert.deepEqual(calls.invoke[0], [
     {
-      profileId: "eu.amazon.nova-2-lite-v1:0",
+      modelId: "openai.gpt-oss-20b-1:0",
       sourceRegion: "eu-west-1",
       prompt: PROMPT_CANARY,
       maxOutputTokens: 512,
@@ -878,36 +886,50 @@ test("the exact integration configuration is accepted", async () => {
   ]);
 });
 
-test("global, other-EU, non-EU, direct-model and wrong-Region configs return 503", async () => {
+test("any profile, other model, case variant or wrong Region config returns 503", async () => {
   const bad = {
+    "old EU profile": {
+      ...approvedEnv,
+      BEDROCK_MODEL_ID: "eu.amazon.nova-2-lite-v1:0",
+    },
     "global profile": {
       ...approvedEnv,
-      BEDROCK_MODEL_ID: "global.amazon.nova-2-lite-v1:0",
+      BEDROCK_MODEL_ID: "global.openai.gpt-oss-20b-1:0",
     },
-    "other EU profile": {
+    "EU profile of the model": {
       ...approvedEnv,
-      BEDROCK_MODEL_ID: "eu.amazon.nova-lite-v1:0",
+      BEDROCK_MODEL_ID: "eu.openai.gpt-oss-20b-1:0",
     },
-    "US profile": {
+    "GovCloud profile": {
       ...approvedEnv,
-      BEDROCK_MODEL_ID: "us.amazon.nova-2-lite-v1:0",
+      BEDROCK_MODEL_ID: "us-gov.openai.gpt-oss-20b-1:0",
     },
-    "direct model": {
+    "model ARN": {
+      ...approvedEnv,
+      BEDROCK_MODEL_ID:
+        "arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0",
+    },
+    "other model": {
+      ...approvedEnv,
+      BEDROCK_MODEL_ID: "openai.gpt-oss-120b-1:0",
+    },
+    "Mantle model ID": {
+      ...approvedEnv,
+      BEDROCK_MODEL_ID: "openai.gpt-oss-20b",
+    },
+    "old direct model": {
       ...approvedEnv,
       BEDROCK_MODEL_ID: "amazon.nova-2-lite-v1:0",
     },
     "case variant": {
       ...approvedEnv,
-      BEDROCK_MODEL_ID: "EU.amazon.nova-2-lite-v1:0",
+      BEDROCK_MODEL_ID: "OpenAI.gpt-oss-20b-1:0",
     },
-    whitespace: {
-      ...approvedEnv,
-      BEDROCK_MODEL_ID: " eu.amazon.nova-2-lite-v1:0",
-    },
+    whitespace: { ...approvedEnv, BEDROCK_MODEL_ID: " openai.gpt-oss-20b-1:0" },
     "wrong Region": { ...approvedEnv, BEDROCK_REGION: "eu-central-1" },
     "non-EU Region": { ...approvedEnv, BEDROCK_REGION: "us-east-1" },
     "absent model": { BEDROCK_REGION: "eu-west-1" },
-    "absent Region": { BEDROCK_MODEL_ID: "eu.amazon.nova-2-lite-v1:0" },
+    "absent Region": { BEDROCK_MODEL_ID: "openai.gpt-oss-20b-1:0" },
     "absent both": {},
     empty: { BEDROCK_MODEL_ID: "", BEDROCK_REGION: "" },
   };
@@ -932,28 +954,37 @@ test("global, other-EU, non-EU, direct-model and wrong-Region configs return 503
   }
 });
 
-test("the policy is immutable and matches the pinned profile observation", () => {
+test("the policy is immutable and matches the pinned In-Region model observation", () => {
   const observed = JSON.parse(
     readFileSync(
-      new URL("../infra/iam/bedrock-profile.json", import.meta.url),
+      new URL("../infra/iam/bedrock-model.json", import.meta.url),
       "utf8",
     ),
   );
-  assert.equal(INFERENCE_POLICY.profileId, observed.profile_id);
+  assert.equal(INFERENCE_POLICY.modelId, observed.model_id);
   assert.equal(INFERENCE_POLICY.sourceRegion, observed.source_region);
-  assert.equal(
-    INFERENCE_POLICY.foundationModelId,
-    observed.foundation_model_id,
-  );
-  assert.deepEqual(
-    [...INFERENCE_POLICY.destinationRegions],
-    observed.destination_regions,
-  );
+  assert.equal(INFERENCE_POLICY.routingMode, observed.routing_mode);
+  assert.equal(observed.lifecycle, "ACTIVE");
+  assert.deepEqual(observed.inference_types, ["ON_DEMAND"]);
+  assert.deepEqual(Object.keys(INFERENCE_POLICY), [
+    "policyId",
+    "provider",
+    "routingMode",
+    "sourceRegion",
+    "modelId",
+    "profileId",
+    "processingRegions",
+    "requestedGeography",
+    "maxOutputTokens",
+    "streaming",
+  ]);
+  assert.equal(INFERENCE_POLICY.profileId, null);
+  assert.deepEqual([...INFERENCE_POLICY.processingRegions], ["eu-west-1"]);
   assert.equal(INFERENCE_POLICY.provider, "amazon-bedrock");
-  assert.equal(INFERENCE_POLICY.policyId, "eu-only-v1");
+  assert.equal(INFERENCE_POLICY.policyId, "eu-in-region-v1");
   assert.equal(INFERENCE_POLICY.requestedGeography, "EU");
   assert.ok(Object.isFrozen(INFERENCE_POLICY));
-  assert.ok(Object.isFrozen(INFERENCE_POLICY.destinationRegions));
+  assert.ok(Object.isFrozen(INFERENCE_POLICY.processingRegions));
   assert.throws(() => {
     INFERENCE_POLICY.maxOutputTokens = 4096;
   }, TypeError);
@@ -961,10 +992,10 @@ test("the policy is immutable and matches the pinned profile observation", () =>
     INFERENCE_POLICY.streaming = true;
   }, TypeError);
   assert.throws(() => {
-    INFERENCE_POLICY.destinationRegions.push("us-east-1");
+    INFERENCE_POLICY.profileId = "eu.amazon.nova-2-lite-v1:0";
   }, TypeError);
   assert.throws(() => {
-    INFERENCE_POLICY.destinationRegions[0] = "us-east-1";
+    INFERENCE_POLICY.processingRegions.push("eu-central-1");
   }, TypeError);
   assert.equal(INFERENCE_POLICY.maxOutputTokens, 512);
   assert.equal(INFERENCE_POLICY.streaming, false);
@@ -973,45 +1004,41 @@ test("the policy is immutable and matches the pinned profile observation", () =>
 test("altered policies are rejected with zero admission and inference", async () => {
   const frozenCopy = (changes) => {
     const copy = { ...INFERENCE_POLICY, ...changes };
-    if (Array.isArray(copy.destinationRegions)) {
-      Object.freeze(copy.destinationRegions);
+    if (Array.isArray(copy.processingRegions)) {
+      Object.freeze(copy.processingRegions);
     }
     return Object.freeze(copy);
   };
-  const regions = [...INFERENCE_POLICY.destinationRegions];
   const altered = {
     "unfrozen copy": { ...INFERENCE_POLICY },
-    "extra destination": frozenCopy({
-      destinationRegions: [...regions, "us-east-1"],
+    "extra processing Region": frozenCopy({
+      processingRegions: ["eu-west-1", "eu-central-1"],
     }),
-    "missing destination": frozenCopy({ destinationRegions: regions.slice(1) }),
-    "reordered destinations": frozenCopy({
-      destinationRegions: [...regions].reverse(),
+    "no processing Region": frozenCopy({ processingRegions: [] }),
+    "replaced processing Region": frozenCopy({
+      processingRegions: ["eu-central-1"],
     }),
-    "replaced destination": frozenCopy({
-      destinationRegions: ["eu-central-2", ...regions.slice(1)],
-    }),
-    "unfrozen destinations": Object.freeze({
+    "unfrozen processing Regions": Object.freeze({
       ...INFERENCE_POLICY,
-      destinationRegions: [...regions],
+      processingRegions: ["eu-west-1"],
     }),
     "larger output cap": frozenCopy({ maxOutputTokens: 1024 }),
     "string output cap": frozenCopy({ maxOutputTokens: "512" }),
     streaming: frozenCopy({ streaming: true }),
+    "any profile": frozenCopy({ profileId: "eu.amazon.nova-2-lite-v1:0" }),
     "global profile": frozenCopy({
-      profileId: "global.amazon.nova-2-lite-v1:0",
+      profileId: "global.openai.gpt-oss-20b-1:0",
     }),
-    "other EU profile": frozenCopy({
-      profileId: "eu.amazon.nova-lite-v1:0",
-      foundationModelId: "amazon.nova-lite-v1:0",
-    }),
+    "empty profile string": frozenCopy({ profileId: "" }),
+    "other model": frozenCopy({ modelId: "openai.gpt-oss-120b-1:0" }),
+    "old model": frozenCopy({ modelId: "amazon.nova-2-lite-v1:0" }),
+    "cross-Region routing": frozenCopy({ routingMode: "cross-region" }),
     "wrong Region": frozenCopy({ sourceRegion: "eu-central-1" }),
     "wrong geography": frozenCopy({ requestedGeography: "GLOBAL" }),
     "wrong provider": frozenCopy({ provider: "other" }),
-    "wrong policy id": frozenCopy({ policyId: "eu-only-v2" }),
-    "extra field": frozenCopy({
-      fallbackProfileId: "global.amazon.nova-2-lite-v1:0",
-    }),
+    "old policy id": frozenCopy({ policyId: "eu-only-v1" }),
+    "wrong policy id": frozenCopy({ policyId: "eu-in-region-v2" }),
+    "extra field": frozenCopy({ fallbackModelId: "openai.gpt-oss-120b-1:0" }),
     "missing field": Object.freeze(
       Object.fromEntries(
         Object.entries(INFERENCE_POLICY).filter(([k]) => k !== "streaming"),
@@ -1185,7 +1212,7 @@ test("no request object or extra data reaches any adapter, and nothing is mutate
   assert.equal(outcome.prompt, PROMPT_CANARY, "the exact validated prompt");
   assert.deepEqual(Object.keys(calls.invoke[0][0]).sort(), [
     "maxOutputTokens",
-    "profileId",
+    "modelId",
     "prompt",
     "sourceRegion",
     "stream",

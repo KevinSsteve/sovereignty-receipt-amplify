@@ -1,0 +1,41 @@
+# Task 7.M M4 local mutation run: AUTHOR-REPORTED, not CI.
+# GitHub has no check runs for this branch; this is a local run by the author.
+# Command: node tests/mutation/m4-mutants.mjs   (repository root, no network, no AWS, no database)
+# Code commit (HEAD when run): b9d5fccdde82435c450396b4c03bafbb3b9e10c9
+# Source tree status for lib/, infra/, tests/ before run: 0 modified files (runner itself uncommitted: tests/mutation/m4-mutants.mjs sha256 514e8d90573324d71698f8f44a0615b364a3a6cc275afc8ef35b2d72261d6288)
+# Node.js v24.24.0; date 2026-12-31
+#
+baseline: 525 tests, 0 failing (29 files)
+A1 | adapter calls the old Nova profile | lib/server/bedrock-inference.mjs | failing=16 | killed | restore sha256 ok
+A2 | reasoning text appended to the answer | lib/server/bedrock-inference.mjs | failing=3 | killed | restore sha256 ok
+A3 | unknown blocks accepted | lib/server/bedrock-inference.mjs | failing=5 | killed | restore sha256 ok
+A4 | both reasoning union members accepted | lib/server/bedrock-inference.mjs | failing=1 | killed | restore sha256 ok
+A5 | reasoning-only accepted (a reasoning block counts as a text block) | lib/server/bedrock-inference.mjs | failing=2 | killed | restore sha256 ok
+A6 | reasoning bound removed | lib/server/bedrock-inference.mjs | failing=1 | killed | restore sha256 ok
+A7 | additional model request fields sent | lib/server/bedrock-inference.mjs | failing=3 | killed | restore sha256 ok
+A8 | zero text blocks accepted (text-block check removed) | lib/server/bedrock-inference.mjs | failing=2 | killed | restore sha256 ok
+E1 | adapter refuses an empty answer (D5 broken) | lib/server/bedrock-inference.mjs | failing=2 | killed | restore sha256 ok
+E2 | receipt layer refuses an empty answer (D5 broken) | lib/server/authenticated-receipt-payload.mjs | failing=2 | killed | restore sha256 ok
+P1 | policy accepts a profile | lib/inference/policy.mjs | failing=1 | killed | restore sha256 ok
+P2 | policy accepts a second processing Region | lib/inference/policy.mjs | failing=2 | killed | restore sha256 ok
+P3 | integration config falls back to a profile | lib/inference/policy.mjs | failing=1 | killed | restore sha256 ok
+S1 | v2 accepts a non-null profile | lib/schema/receipt.mjs | failing=2 | killed | restore sha256 ok
+S2 | dispatch accepts an unknown version | lib/schema/receipt.mjs | failing=2 | killed | restore sha256 ok
+S3 | v2 accepts the old policy ID | lib/schema/receipt.mjs | failing=1 | killed | restore sha256 ok
+S4 | v2 accepts any model ID | lib/schema/receipt.mjs | failing=1 | killed | restore sha256 ok
+S5 | v2 provider request ID not validated | lib/schema/receipt.mjs | failing=1 | killed | restore sha256 ok
+S6 | generic raw payload parser reads v1 only | lib/schema/receipt.mjs | failing=2 | killed | restore sha256 ok
+S7 | v2 raw payload parser accepts v1 | lib/schema/receipt.mjs | failing=1 | killed | restore sha256 ok
+S8 | generic raw payload parser bypasses the strict JSON scanner | lib/schema/receipt.mjs | failing=3 | killed | restore sha256 ok
+K1 | signer signs v1 payloads | lib/server/kms-receipt-signer.mjs | failing=41 | killed | restore sha256 ok
+V1 | verifier reads v1 only | lib/crypto/receipt-verifier.mjs | failing=28 | killed | restore sha256 ok
+V2 | chain link refuses a predecessor of another schema version | lib/crypto/receipt-verifier.mjs | failing=2 | killed | restore sha256 ok
+I1 | IAM allows every model in the Region | infra/iam/execution-role-policy.template.json | failing=5 | killed | restore sha256 ok
+I2 | IAM streaming deny removed | infra/iam/execution-role-policy.template.json | failing=4 | killed | restore sha256 ok
+I3 | IAM profile deny removed | infra/iam/execution-role-policy.template.json | failing=5 | killed | restore sha256 ok
+I4 | IAM checker accepts conditions on the Bedrock grant | lib/security/execution-role-policy.mjs | failing=1 | killed | restore sha256 ok
+L1 | logger accepts the old policy ID | lib/server/structured-log.mjs | failing=2 | killed | restore sha256 ok
+O1 | project and routing overrides no longer refused | lib/schema/inference-request.mjs | failing=2 | killed | restore sha256 ok
+R1 | payload builder emits a profile | lib/server/authenticated-receipt-payload.mjs | failing=27 | killed | restore sha256 ok
+summary: 31/31 killed and restored
+# exit status: 0

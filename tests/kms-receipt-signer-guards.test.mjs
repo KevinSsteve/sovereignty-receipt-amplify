@@ -219,7 +219,7 @@ test("the success result is only the validated envelope; the key ARN is never re
     /return Object\.freeze\(\{ ok: true, value: envelope\.value \}\);/,
   );
   const envelope = section(
-    "const envelope = validateReceiptEnvelopeV1({",
+    "const envelope = validateReceiptEnvelopeV2({",
     "return Object.freeze({ ok: true",
   );
   assert.doesNotMatch(

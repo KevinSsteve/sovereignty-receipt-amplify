@@ -10,7 +10,8 @@ import {
   compareEnvironments,
   renderEnvironment,
   renderTemplate,
-  validateBedrockProfile,
+  APPROVED_MODEL_ID,
+  validateBedrockModel,
   validateParameters,
 } from "../lib/security/execution-role-policy.mjs";
 
@@ -22,18 +23,23 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 const ROLE = read("infra/iam/execution-role-policy.template.json");
 const TRUST = read("infra/iam/execution-role-trust.template.json");
-const PROFILE = JSON.parse(read("infra/iam/bedrock-profile.json"));
+const MODEL = JSON.parse(read("infra/iam/bedrock-model.json"));
 const ALLOWLIST = JSON.parse(read("infra/iam/substitution-allowlist.json"));
 const TEMPLATES = Object.freeze({
   role: ROLE,
   trust: TRUST,
-  profile: PROFILE,
+  model: MODEL,
   allowlist: ALLOWLIST,
 });
 
-/** Golden hashes of the normalized documents (account- and environment-independent). */
+/**
+ * Golden hashes of the normalized documents (account- and
+ * environment-independent). The role hash is the In-Region gpt-oss-20b
+ * policy (Task 7.M M4). The role still deployed in preview until M5 is the
+ * earlier Nova profile policy, whose normalized hash was bdb7e6ac…5111.
+ */
 const EXPECTED_ROLE_HASH =
-  "bdb7e6ac4437101ae9a3ccacbf5e7f7a30ff9a523275840b29575fb37aca5111";
+  "5f286d712f10090992649d17763835c80f038956c483dc8167545720e9ef7ece";
 const EXPECTED_TRUST_HASH =
   "52510448d7f8ac24299d2e24e191579dbd1041331eb4940a6c192a660d0b8cb4";
 
@@ -142,13 +148,13 @@ test("a wildcard resource fails", async () => {
   for (const [name, resource, code] of [
     ["BackendConnectExactBranch", "*", "ALLOW_RESOURCE_STAR"],
     [
-      "BedrockInvokeDestinationModelsViaProfile",
-      "arn:aws:bedrock:*::foundation-model/*",
+      "BedrockInvokeApprovedModelInRegion",
+      "arn:aws:bedrock:eu-west-1::foundation-model/*",
       "UNAPPROVED_RESOURCE_WILDCARD",
     ],
     [
-      "BedrockInvokeApprovedProfile",
-      "arn:aws:bedrock:eu-west-1:{{account}}:inference-profile/*",
+      "BedrockInvokeApprovedModelInRegion",
+      "arn:aws:bedrock:*::foundation-model/openai.gpt-oss-20b-1:0",
       "UNAPPROVED_RESOURCE_WILDCARD",
     ],
     [
@@ -174,12 +180,8 @@ test("a wildcard resource fails", async () => {
   }
 });
 
-test("removing a required condition fails", async () => {
+test("removing a required condition fails; a Bedrock condition is never allowed", async () => {
   for (const [name, code] of [
-    [
-      "BedrockInvokeDestinationModelsViaProfile",
-      "BEDROCK_FOUNDATION_MODEL_WITHOUT_PROFILE_CONDITION",
-    ],
     ["KmsSignEnvironmentKey", "KMS_SIGN_CONDITION_MISMATCH"],
     ["BackendConnectExactBranch", "BACKEND_ACCOUNT_CONDITION_MISMATCH"],
   ]) {
@@ -203,80 +205,95 @@ test("removing a required condition fails", async () => {
   assert.ok(
     weakerKms.violations.includes("preview:KMS_SIGN_CONDITION_MISMATCH"),
   );
-  const likeProfile = await compare(
+  // The direct-model grant takes no condition: adding one (for example a
+  // profile condition) is a violation, not a refinement.
+  const conditioned = await compare(
     withRole((doc) => {
-      const s = sid(doc, "BedrockInvokeDestinationModelsViaProfile");
-      s.Condition = {
+      sid(doc, "BedrockInvokeApprovedModelInRegion").Condition = {
         StringLike: { "bedrock:InferenceProfileArn": "arn:aws:bedrock:*" },
       };
     }),
   );
   assert.ok(
-    likeProfile.violations.includes(
-      "preview:BEDROCK_FOUNDATION_MODEL_WITHOUT_PROFILE_CONDITION",
-    ),
+    conditioned.violations.includes("preview:BEDROCK_UNEXPECTED_CONDITION"),
   );
 });
 
-test("a changed Bedrock profile fails", async () => {
-  for (const profile_id of [
-    "global.amazon.nova-2-lite-v1:0",
-    "us.amazon.nova-2-lite-v1:0",
-    "apac.amazon.nova-2-lite-v1:0",
+test("the Bedrock model record is exact; any other model, Region or lifecycle fails", async () => {
+  assert.deepEqual(
+    { ...validateBedrockModel(MODEL) },
+    { model_id: "openai.gpt-oss-20b-1:0", source_region: "eu-west-1" },
+  );
+  assert.equal(APPROVED_MODEL_ID, "openai.gpt-oss-20b-1:0");
+  for (const changes of [
+    { model_id: "openai.gpt-oss-120b-1:0" },
+    { model_id: "eu.amazon.nova-2-lite-v1:0" },
+    { model_id: "global.openai.gpt-oss-20b-1:0" },
+    { source_region: "eu-central-1" },
+    { routing_mode: "cross-region" },
+    { lifecycle: "LEGACY" },
+    { inference_types: ["PROVISIONED"] },
+    { inference_types: ["ON_DEMAND", "INFERENCE_PROFILE"] },
+    { input_modalities: ["TEXT", "IMAGE"] },
+    { provider: "Amazon" },
+    { schema_version: "2.0" },
+    { extra: true },
   ]) {
     assert.throws(
-      () => validateBedrockProfile({ ...PROFILE, profile_id }),
-      /INVALID_PROFILE/,
+      () => validateBedrockModel({ ...MODEL, ...changes }),
+      /INVALID_MODEL/,
+      JSON.stringify(changes),
     );
   }
-  // Another EU profile is valid data but changes the reviewed policy hash.
-  const micro = {
-    ...PROFILE,
-    profile_id: "eu.amazon.nova-micro-v1:0",
-    foundation_model_id: "amazon.nova-micro-v1:0",
-  };
-  const result = await compare({ ...TEMPLATES, profile: micro });
-  assert.notEqual(result.role.hashA, EXPECTED_ROLE_HASH);
-  // A non-EU profile written straight into the template is caught by the checks.
-  const literal = await compare(
-    withRole(
-      (doc) =>
-        (sid(doc, "BedrockInvokeApprovedProfile").Resource =
-          "arn:aws:bedrock:us-east-1:{{account}}:inference-profile/us.amazon.nova-2-lite-v1:0"),
-    ),
-  );
-  assert.ok(literal.violations.includes("preview:NON_EU_INFERENCE_PROFILE"));
-  assert.ok(literal.violations.includes("preview:NON_EU_BEDROCK_REGION"));
+  // An inference profile written straight into the template is caught.
+  for (const resource of [
+    "arn:aws:bedrock:eu-west-1:{{account}}:inference-profile/eu.amazon.nova-2-lite-v1:0",
+    "arn:aws:bedrock:eu-west-1:{{account}}:inference-profile/global.openai.gpt-oss-20b-1:0",
+    "arn:aws:bedrock:eu-west-1:{{account}}:application-inference-profile/x1",
+  ]) {
+    const literal = await compare(
+      withRole(
+        (doc) =>
+          (sid(doc, "BedrockInvokeApprovedModelInRegion").Resource = resource),
+      ),
+    );
+    assert.equal(literal.ok, false, resource);
+    assert.ok(
+      literal.violations.includes("preview:BEDROCK_INFERENCE_PROFILE"),
+      resource,
+    );
+    assert.ok(
+      literal.violations.includes("preview:BEDROCK_UNAPPROVED_RESOURCE"),
+      resource,
+    );
+  }
 });
 
-test("an extra destination model fails", async () => {
-  const extraRegion = {
-    ...PROFILE,
-    destination_regions: [...PROFILE.destination_regions, "eu-west-9"].sort(),
-  };
-  const result = await compare({ ...TEMPLATES, profile: extraRegion });
-  assert.notEqual(result.role.hashA, EXPECTED_ROLE_HASH);
-  assert.throws(
-    () =>
-      validateBedrockProfile({
-        ...PROFILE,
-        destination_regions: [
-          ...PROFILE.destination_regions,
-          "us-east-1",
-        ].sort(),
+test("any other model or Region in the grant fails", async () => {
+  for (const [extra, code] of [
+    [
+      "arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-120b-1:0",
+      "BEDROCK_UNAPPROVED_RESOURCE",
+    ],
+    [
+      "arn:aws:bedrock:eu-central-1::foundation-model/openai.gpt-oss-20b-1:0",
+      "BEDROCK_UNAPPROVED_RESOURCE",
+    ],
+    [
+      "arn:aws:bedrock:us-east-1::foundation-model/openai.gpt-oss-20b-1:0",
+      "NON_EU_BEDROCK_REGION",
+    ],
+  ]) {
+    const result = await compare(
+      withRole((doc) => {
+        const s = sid(doc, "BedrockInvokeApprovedModelInRegion");
+        s.Resource = [s.Resource, extra];
       }),
-    /INVALID_PROFILE/,
-  );
-  const literal = await compare(
-    withRole((doc) =>
-      sid(doc, "BedrockInvokeDestinationModelsViaProfile").Resource.push(
-        "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-lite-v1:0",
-      ),
-    ),
-  );
-  assert.equal(literal.ok, false);
-  assert.ok(literal.violations.includes("preview:NON_EU_BEDROCK_REGION"));
-  assert.ok(literal.violations.includes("preview:ACTION_RESOURCE_MISMATCH"));
+    );
+    assert.equal(result.ok, false, extra);
+    assert.ok(result.violations.includes(`preview:${code}`), extra);
+    assert.ok(result.violations.includes("preview:ACTION_RESOURCE_MISMATCH"));
+  }
 });
 
 test("a cross-environment KMS key fails", async () => {
@@ -388,11 +405,15 @@ test("the role allows exactly the reviewed actions and nothing prohibited", () =
       assert.ok(!("NotAction" in s) && !("NotResource" in s));
       for (const r of [].concat(s.Resource)) assert.notEqual(r, "*");
     }
-    // No Region-wide deny that could break cross-Region inference routing.
     assert.ok(!rendered.role.includes("aws:RequestedRegion"));
-    // Streaming, model management and the setup identity's GetPublicKey are absent.
+    // Streaming is only ever denied, never allowed.
+    const allowText = JSON.stringify(
+      doc.Statement.filter((s) => s.Effect === "Allow"),
+    );
+    assert.ok(!allowText.includes("InvokeModelWithResponseStream"));
+    assert.ok(!allowText.includes("InvokeModel*"));
+    // Model management and the setup identity's GetPublicKey are absent.
     for (const absent of [
-      'InvokeModelWithResponseStream"',
       "kms:GetPublicKey",
       "kms:Verify",
       "bedrock:GetInferenceProfile",
@@ -479,11 +500,11 @@ test("each prohibited permission is detected when added", async () => {
   assert.ok(admin.violations.includes("preview:MANAGED_POLICY_REFERENCE"));
 });
 
-test("unconditional foundation-model invocation and a missing deny are detected", async () => {
-  const direct = await compare(
+test("a second Bedrock grant and every missing deny are detected", async () => {
+  const second = await compare(
     withRole((doc) =>
       doc.Statement.push({
-        Sid: "Direct",
+        Sid: "Second",
         Effect: "Allow",
         Action: "bedrock:InvokeModel",
         Resource:
@@ -491,14 +512,12 @@ test("unconditional foundation-model invocation and a missing deny are detected"
       }),
     ),
   );
-  assert.ok(
-    direct.violations.includes(
-      "preview:BEDROCK_FOUNDATION_MODEL_WITHOUT_PROFILE_CONDITION",
-    ),
-  );
+  assert.ok(second.violations.includes("preview:BEDROCK_UNAPPROVED_RESOURCE"));
+  assert.ok(second.violations.includes("preview:ACTION_RESOURCE_MISMATCH"));
   for (const name of [
-    "DenyBedrockOutsideApprovedRoute",
-    "DenyFoundationModelWithoutApprovedProfile",
+    "DenyBedrockOutsideApprovedModel",
+    "DenyAnyInferenceProfile",
+    "DenyBedrockStreaming",
     "DenyKmsSignOtherKeys",
   ]) {
     const result = await compare(
@@ -508,6 +527,19 @@ test("unconditional foundation-model invocation and a missing deny are detected"
     );
     assert.ok(result.violations.includes("preview:DENY_SET_MISMATCH"), name);
   }
+  // A weakened profile deny (a condition that no longer matches every
+  // profile request) is a deny-set mismatch too.
+  const weakened = await compare(
+    withRole((doc) => {
+      sid(doc, "DenyAnyInferenceProfile").Condition = {
+        StringLike: {
+          "bedrock:InferenceProfileArn":
+            "arn:aws:bedrock:*:*:inference-profile/global.*",
+        },
+      };
+    }),
+  );
+  assert.ok(weakened.violations.includes("preview:DENY_SET_MISMATCH"));
 });
 
 test("trust policy: one exact service principal, AssumeRole only, exact account and environment", async () => {
@@ -684,7 +716,7 @@ test("committed templates and data contain placeholders only, no real identifier
   for (const file of [
     "infra/iam/execution-role-policy.template.json",
     "infra/iam/execution-role-trust.template.json",
-    "infra/iam/bedrock-profile.json",
+    "infra/iam/bedrock-model.json",
     "infra/iam/substitution-allowlist.json",
   ]) {
     const text = read(file);
@@ -699,7 +731,6 @@ test("committed templates and data contain placeholders only, no real identifier
 test("the substitution allowlist is exactly the approved set", () => {
   const symbols = ALLOWLIST.substitutions.map((s) => s.symbol).sort();
   assert.deepEqual(symbols, [
-    "<<ACCOUNT:BEDROCK_PROFILE_ARN>>",
     "<<ACCOUNT:BUILD_LOG_GROUP>>",
     "<<ACCOUNT:BUILD_LOG_STREAMS>>",
     "<<ACCOUNT:ID>>",
@@ -723,26 +754,22 @@ test("the substitution allowlist is exactly the approved set", () => {
   }
 });
 
-test("the Bedrock data matches the recorded EU-only destination set", () => {
-  const profile = validateBedrockProfile(PROFILE);
-  assert.equal(profile.profile_id, "eu.amazon.nova-2-lite-v1:0");
-  assert.deepEqual(profile.destination_regions, [
-    "eu-central-1",
-    "eu-north-1",
-    "eu-south-1",
-    "eu-south-2",
-    "eu-west-1",
-    "eu-west-3",
-  ]);
-  const preflight = read("docs/evidence/preflight/bedrock-profile.md");
-  for (const region of profile.destination_regions)
-    assert.ok(preflight.includes(`\`${region}\``), region);
+test("the rendered Bedrock grant is the single direct In-Region model ARN", () => {
   const values = renderEnvironment(PREVIEW, TEMPLATES).values;
-  assert.equal(values.bedrock_destination_model_arns.length, 6);
-  for (const arn of values.bedrock_destination_model_arns) {
-    assert.match(
-      arn,
-      /^arn:aws:bedrock:eu-[a-z]+-[0-9]::foundation-model\/amazon\.nova-2-lite-v1:0$/,
+  assert.equal(
+    values.bedrock_model_arn,
+    "arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0",
+  );
+  for (const key of Object.keys(values)) {
+    assert.doesNotMatch(key, /profile|destination/, key);
+  }
+  for (const p of [PREVIEW, PRODUCTION]) {
+    const role = renderEnvironment(p, TEMPLATES).role;
+    assert.doesNotMatch(role, /inference-profile|nova/);
+    assert.equal(
+      role.match(/foundation-model\/openai\.gpt-oss-20b-1:0/g).length,
+      2,
+      "the grant and the NotResource deny",
     );
   }
 });

@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "observed_at": "2026-12-31",
+  "source": "aws bedrock get-foundation-model --region eu-west-1 --model-identifier openai.gpt-oss-20b-1:0 (read-only, Task 7.M M2)",
+  "model_id": "openai.gpt-oss-20b-1:0",
+  "provider": "OpenAI",
+  "routing_mode": "in-region",
+  "source_region": "eu-west-1",
+  "lifecycle": "ACTIVE",
+  "inference_types": ["ON_DEMAND"],
+  "input_modalities": ["TEXT"],
+  "output_modalities": ["TEXT"]
+}

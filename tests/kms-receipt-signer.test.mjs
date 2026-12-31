@@ -8,7 +8,8 @@ import { p256 } from "@noble/curves/nist.js";
 import { encodeBase64 } from "../lib/crypto/base64.mjs";
 import {
   canonicalizeReceiptPayloadV1,
-  computePayloadHash,
+  canonicalizeReceiptPayloadV2,
+  computeReceiptPayloadHash,
 } from "../lib/crypto/canonical-payload.mjs";
 import { createContentBinding } from "../lib/crypto/content-binding.mjs";
 import { spkiFingerprint } from "../lib/crypto/key-manifest.mjs";
@@ -93,7 +94,7 @@ async function payloadFor({
 } = {}) {
   const binding = (await createContentBinding({ prompt, response })).value;
   return {
-    schema_version: "1.0",
+    schema_version: "2.0",
     receipt_id: "00000000-0000-4000-8000-00000000d001",
     issued_at: "2030-01-01T00:00:00.000Z",
     chain_scope: "user",
@@ -106,12 +107,14 @@ async function payloadFor({
     },
     inference: {
       provider: "amazon-bedrock",
-      profile_id: "eu.synthetic-signer-test",
-      model_id: "synthetic-signer-test",
+      routing_mode: "in-region",
+      source_region: "eu-west-1",
+      profile_id: null,
+      model_id: "openai.gpt-oss-20b-1:0",
       requested_geography: "EU",
       provider_request_id: "synthetic-request-id",
     },
-    policy: { id: "eu-only-v1", decision: "allow" },
+    policy: { id: "eu-in-region-v1", decision: "allow" },
     usage: { input_tokens: 3, output_tokens: 2 },
     content_binding: { ...binding },
     signing: { algorithm: "ECDSA_SHA_256", key_id: keyId },
@@ -216,7 +219,7 @@ test("one exact SignCommand: key ARN, canonical bytes, RAW, ECDSA_SHA_256", asyn
   assert.equal(command.input.KeyId, KEY_ARN);
   assert.equal(command.input.MessageType, "RAW");
   assert.equal(command.input.SigningAlgorithm, "ECDSA_SHA_256");
-  const canonical = canonicalizeReceiptPayloadV1(input.payload).value;
+  const canonical = canonicalizeReceiptPayloadV2(input.payload).value;
   assert.ok(command.input.Message instanceof Uint8Array);
   assert.deepEqual(command.input.Message, canonical.bytes);
   assert.equal(new TextDecoder().decode(command.input.Message), canonical.text);
@@ -230,7 +233,7 @@ test("the message is the canonical bytes, never payload_hash or a digest", async
   const input = await signInput();
   const result = await instance.sign(input);
   const message = client.log.sends[0].command.input.Message;
-  const hash = (await computePayloadHash(input.payload)).value;
+  const hash = (await computeReceiptPayloadHash(input.payload)).value;
   assert.equal(result.value.receipt_hash, hash);
   assert.notDeepEqual(message, new TextEncoder().encode(hash));
   assert.notDeepEqual(
@@ -277,7 +280,7 @@ test("the envelope is strict, deeply frozen and verifies against the manifest", 
   assert.equal(result.value.signature.key_id, KEY_ID);
   assert.equal(
     result.value.receipt_hash,
-    (await computePayloadHash(input.payload)).value,
+    (await computeReceiptPayloadHash(input.payload)).value,
   );
   assert.deepEqual(
     { ...(await verifyReceipt(result.value, MANIFEST)) },
@@ -366,7 +369,7 @@ test("no raw SDK field, key ARN, prompt, response or canonical text in the resul
   ]) {
     assert.equal(text.includes(banned), false, banned);
   }
-  const canonical = canonicalizeReceiptPayloadV1(input.payload).value.text;
+  const canonical = canonicalizeReceiptPayloadV2(input.payload).value.text;
   assert.equal(text.includes(canonical), false);
 });
 
@@ -375,10 +378,12 @@ test("the largest schema-valid payload stays below the RAW limit and signs", asy
     overrides: {
       inference: {
         provider: "amazon-bedrock",
-        profile_id: "eu." + "p".repeat(253),
-        model_id: "m".repeat(256),
+        routing_mode: "in-region",
+        source_region: "eu-west-1",
+        profile_id: null,
+        model_id: "openai.gpt-oss-20b-1:0",
         requested_geography: "EU",
-        provider_request_id: "r".repeat(512),
+        provider_request_id: "r".repeat(128),
       },
       usage: {
         input_tokens: Number.MAX_SAFE_INTEGER,
@@ -388,11 +393,42 @@ test("the largest schema-valid payload stays below the RAW limit and signs", asy
       previous_receipt_hash: "A".repeat(43),
     },
   });
-  const size = canonicalizeReceiptPayloadV1(input.payload).value.bytes.length;
+  const size = canonicalizeReceiptPayloadV2(input.payload).value.bytes.length;
   assert.ok(size < 4096, `largest schema-valid payload is ${size} bytes`);
   const { instance, client } = signer();
   assert.equal((await instance.sign(input)).ok, true);
   assert.equal(client.log.sends[0].command.input.Message.length, size);
+});
+
+test("new receipts only: a schema 1.0 payload is refused before any client exists", async () => {
+  const v2 = await signInput();
+  const v1 = {
+    ...v2,
+    payload: {
+      ...v2.payload,
+      schema_version: "1.0",
+      inference: {
+        provider: "amazon-bedrock",
+        profile_id: "eu.amazon.nova-2-lite-v1:0",
+        model_id: "amazon.nova-2-lite-v1:0",
+        requested_geography: "EU",
+        provider_request_id: "synthetic-request-id",
+      },
+      policy: { id: "eu-only-v1", decision: "allow" },
+    },
+  };
+  assert.equal(
+    canonicalizeReceiptPayloadV1(v1.payload).ok,
+    true,
+    "a valid v1 payload",
+  );
+  const { instance, client } = signer();
+  assert.deepEqual(await instance.sign(v1), {
+    ok: false,
+    category: "invalid_input",
+  });
+  assert.equal(client.log.created, 0);
+  assert.equal((await instance.sign(v2)).value.payload.schema_version, "2.0");
 });
 
 // ---------------- client, timeout, attempts ----------------
@@ -664,7 +700,8 @@ test("invalid payload, schema, binding or size: invalid_input with no client", a
     { ...good, prompt: PROMPT + "!" },
     { ...good, response: RESPONSE + "!" },
     { ...good, prompt: "\ud800" },
-    { ...good, payload: { ...good.payload, schema_version: "2.0" } },
+    { ...good, payload: { ...good.payload, schema_version: "3.0" } },
+    { ...good, payload: { ...good.payload, schema_version: "1.0" } },
     { ...good, payload: { ...good.payload, extra: true } },
     {
       ...good,

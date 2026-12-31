@@ -64,25 +64,29 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 ### R4. Policy before model invocation
 
-4.1. THE SYSTEM SHALL pin exactly one active, system-defined, geography-specific European Bedrock inference profile whose ID starts with `eu.`. The client SHALL NOT select a model, Region, or profile.
+*(Amended 2026-12-31 by Task 7.M M4: the target is the direct In-Region model below. The earlier `eu.*` inference-profile requirement is superseded; see `docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`. The preview environment keeps running the earlier Nova profile until M5.)*
 
-4.2. BEFORE every Bedrock invocation, THE SYSTEM SHALL validate the configured profile against an immutable server-side policy containing the exact allowed profile ID, source Region, model ID, and destination Region set.
+4.1. THE SYSTEM SHALL pin exactly one Amazon Bedrock foundation model, `openai.gpt-oss-20b-1:0`, invoked directly In-Region in `eu-west-1` through `bedrock-runtime` `Converse`, non-streaming, with `maxTokens` 512 and `temperature` 0, and with no inference profile, no fallback, no tools and no system prompt. The client SHALL NOT select a model, Region, profile, project or routing mode.
 
-4.3. WHEN a request contains a model/profile/Region override, THE SYSTEM SHALL return HTTP 403 with a plaintext-free policy error and SHALL NOT call Bedrock. WHEN server configuration is absent, does not start with `eu.`, or resolves to a destination outside the approved EU set, THE SYSTEM SHALL return HTTP 503, fail closed, and SHALL NOT call Bedrock.
+4.2. BEFORE every Bedrock invocation, THE SYSTEM SHALL validate the configured model against an immutable server-side policy `eu-in-region-v1` containing the exact routing mode (`in-region`), source Region, model ID, the absence of a profile, and the exact processing-Region set `["eu-west-1"]`.
 
-4.4. THE SYSTEM SHALL obtain the profile's destination model ARNs with `GetInferenceProfile` from the selected source Region before release. Prefix inspection alone SHALL NOT establish EU-only routing.
+4.3. WHEN a request contains a model/profile/Region/project/routing/owner override, THE SYSTEM SHALL return HTTP 403 with a plaintext-free policy error and SHALL NOT call Bedrock. WHEN server configuration is absent, names any inference profile, names another model or Region, or does not match the policy exactly, THE SYSTEM SHALL return HTTP 503, fail closed, and SHALL NOT call Bedrock.
+
+4.4. Before release, THE SYSTEM SHALL confirm with a read-only `GetFoundationModel` in `eu-west-1` that the model is available on demand with lifecycle `ACTIVE`, and SHALL re-check the published lifecycle before preview deployment, the release candidate and submission. Prefix or name inspection alone SHALL NOT establish availability.
+
+4.5. A model response SHALL contain at least one text block; a response with only `reasoningContent` blocks, or with any other block type, SHALL be an invalid response and SHALL NOT be released. `reasoningContent` SHALL be validated, bounded and discarded, and SHALL NOT enter the answer, the receipt, logs or storage. An empty text answer SHALL remain technically valid and SHALL be bound and signed like any other answer (decision D5). Repeated empty or `max_tokens` results without a useful answer MAY reject the model at the product or release gate; that is an operational suitability decision, not a structural error of an individual request. *(Added 2026-12-31, Task 7.M M4.)*
 
 ### R5. Independent IAM enforcement
 
 5.1. The Amplify production environment SHALL use a dedicated least-privilege execution role, not the default `PowerUserAccess` role.
 
-5.2. The role SHALL allow model invocation only on the exact approved `eu.*` inference profile and its exact source/destination foundation-model ARNs. Foundation-model permissions SHALL require the exact `bedrock:InferenceProfileArn` condition.
+5.2. The role SHALL allow model invocation only on the exact foundation-model ARN `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0`, with no wildcard and no condition that widens it.
 
-5.3. The role SHALL deny, by absence of an allow and where practical an explicit deny, direct foundation-model invocation, global profiles, non-European profiles, other models, and other Regions.
+5.3. The role SHALL deny explicitly: any Bedrock invocation on a resource other than that ARN; any invocation through any inference profile (any request carrying `bedrock:InferenceProfileArn`); and response streaming.
 
 5.4. Application policy SHALL remain a separate pre-invocation control. A passing application check SHALL NOT grant AWS permission.
 
-5.5. WHEN the execution identity attempts a non-European or global profile directly, AWS SHALL return access denied.
+5.5. WHEN the execution identity attempts any other model, any inference profile (including global or non-European profiles), any other Region, or streaming, AWS SHALL return access denied.
 
 5.6. Because Amplify build/install steps receive the environment role's attached permissions, the build SHALL run only from the approved public source commit with a reviewed lockfile and minimized/scanned dependencies and lifecycle scripts. Product claims SHALL disclose that KMS signing authority is not isolated from the trusted Amplify build boundary.
 
@@ -94,9 +98,9 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 6.2. The inference API SHALL use POST bodies, SHALL NOT echo prompt text in error paths, and SHALL NOT log request/response bodies or unsanitized dependency errors.
 
-6.3. Bedrock model invocation logging SHALL be disabled for this workload. Disabled means that `GetModelInvocationLoggingConfiguration` returns no `loggingConfig` in each of the six Regions of the approved profile (`eu-central-1`, `eu-north-1`, `eu-south-1`, `eu-south-2`, `eu-west-1`, `eu-west-3`; six in total, including the source Region). An existing configuration does not satisfy this requirement, even if all its delivery flags are `false`.
+6.3. Bedrock model invocation logging SHALL be disabled for this workload. Disabled means that `GetModelInvocationLoggingConfiguration` returns no `loggingConfig` in `eu-west-1`, the only processing Region of the In-Region target. An existing configuration does not satisfy this requirement, even if all its delivery flags are `false`. *(Amended 2026-12-31, Task 7.M M4: previously checked in the six Regions of the Nova profile.)*
 
-6.4. Before release, the Bedrock invocation scope SHALL have effective data-retention mode exactly `none`. The selected model, Nova 2 Lite, runs on `bedrock-runtime` only, and that endpoint exposes no per-model `allowed_modes` signal. Its compatibility with `none` SHALL therefore be established only by the cumulative evidence in design section 8.4, which closes U-2. The effective mode SHALL be proven by reading both the default project (ID `default`, status `active`, `dataRetention.mode` exactly `inherit`) and the account mode (exactly `none`) in `eu-west-1`. For cross-Region inference, release additionally requires official AWS documentation or an AWS Support answer that explicitly establishes that the source Region's effective `none` governs all processing in every destination Region, that no destination-Region setting weakens or replaces it, and that inputs and outputs are not retained in any of those Regions except for the documented CSAM exception (U-3, gate G0). An answer that describes anything else is a stop, not a pass. Compatibility SHALL NOT be inferred from the model ID, the profile or a successful invocation alone. A model that requires retention SHALL fail the release gate rather than weaken the claim. The documented AWS Service Terms exception for content detected as potential CSAM SHALL be disclosed; the application SHALL NOT claim an exception-free guarantee beyond AWS's documented boundary. See [Bedrock data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and [abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html).
+6.4. Before release, the Bedrock invocation scope SHALL have effective data-retention mode exactly `none`: in `eu-west-1`, the default project (ID `default`, status `active`, `dataRetention.mode` exactly `inherit`) and the account mode exactly `none`. For `openai.gpt-oss-20b-1:0`, compatibility with `none` SHALL be established only by the cumulative evidence in design section 8.4 (U-2): the direct model in `eu-west-1`, the effective `none` readback, the model card and abuse-detection documentation, a successful real call under `none`, the documented blocking rule, and invocation logging absent. Compatibility SHALL NOT be inferred from the model ID or a successful invocation alone. A model that requires retention SHALL fail the release gate rather than weaken the claim. The AWS documentation excludes `gpt-oss-20b` from the 30-day retention of classifier-flagged traffic that applies to other OpenAI models; the documented AWS Service Terms exception for content detected as potential CSAM SHALL still be disclosed, and the application SHALL NOT claim an exception-free guarantee. Reasoning content returned by the model SHALL be validated and discarded in memory and SHALL NOT be returned, bound, signed, stored or logged. See [Bedrock data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and [abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html). *(Amended 2026-12-31, Task 7.M M4.)*
 
 6.5. THE SYSTEM SHALL use non-streaming inference so that no answer is released before policy validation, signing, and required persistence complete.
 
@@ -182,6 +186,8 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 12.2. Export SHALL use stable sequence/receipt-ID ordering and cursor pagination until all rows allowed by that user's RLS policy are included. It SHALL contain no prompt/response text or identity fields.
 
+12.3. Export SHALL include receipts of schema `1.0` (historical) and `2.0` (current) in one chain, and SHALL read each stored payload only through the strict version-dispatching parser. *(Added 2026-12-31, Task 7.M M4; export is implemented in Task 9.2 and does not exist yet.)*
+
 ### R13. Minimal health check
 
 13.1. `GET /api/health` SHALL require no account, return a small status-only JSON response, and disclose no account IDs, resource names, profile IDs, keys, database details, or stack traces.
@@ -194,11 +200,13 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 ### R14. Region evidence
 
-14.1. The signed receipt SHALL declare the application source Region, exact `eu.*` inference profile, requested EU geography, model ID, and Bedrock request ID. It SHALL NOT label the application source Region as the effective inference Region.
+*(Amended 2026-12-31 by Task 7.M M4 for the In-Region target. Receipts issued before the migration keep schema `1.0` and its profile fields.)*
 
-14.2. Operational evidence SHALL correlate sample Bedrock request IDs with CloudTrail source-Region events and check `additionalEventData.inferenceRegion` against the approved destination Region set, as documented by [Amazon Bedrock cross-Region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html).
+14.1. The signed receipt (schema `2.0`) SHALL declare the application Region, the routing mode `in-region`, the source Region `eu-west-1`, `profile_id: null`, the exact model ID, the requested EU geography, policy `eu-in-region-v1`, and the Bedrock request ID. It SHALL NOT claim to prove where inference ran.
 
-14.3. The README, UI, receipt schema description, article, and video SHALL state that Amplify's CDN is global and TLS may terminate outside the EU. The EU-only claim applies to the selected Bedrock geography and application/backend storage configuration, subject to verified AWS service behavior.
+14.2. Operational evidence SHALL correlate sample Bedrock request IDs with source-Region CloudTrail `Converse` events and check `awsRegion` `eu-west-1`, the exact model ID and the absence of an inference profile. If `additionalEventData.inferenceRegion` is present it SHALL be `eu-west-1`; the In-Region claim SHALL NOT depend on it.
+
+14.3. The README, UI, receipt schema description, article, and video SHALL state that Amplify's CDN is global and TLS may terminate outside the EU. The EU claim applies to the selected In-Region Bedrock call in `eu-west-1` and the application/backend storage configuration, subject to verified AWS service behavior.
 
 ### R15. Receipt claim limitation
 
@@ -231,7 +239,7 @@ All tests SHALL run against a preview environment first and the release-relevant
 | AT-1 | Change a signed semantic payload value, alter the DER signature so it no longer verifies, then change one word of verifier-supplied text. | Payload/signature mutation invalidates verification; text mutation reports a binding mismatch. JSON whitespace or object-key reordering alone does not count as receipt alteration because JCS removes those representation differences. |
 | AT-2 | As User B, query the Data API for User A's known receipt ID. | HTTP success with zero rows, without disclosing whether the row exists. |
 | AT-3 | Attempt an unauthenticated receipt-table write through the Data API. | Denied; no row is created. |
-| AT-4 | Submit a global/non-European profile override, then attempt direct invocation under the preview runtime identity using the reviewed production-policy template. | Application returns 403 before Bedrock; AWS returns access denied. Before production, normalized preview and production policy hashes match after only approved environment-specific ARN substitutions. |
+| AT-4 | Submit a model, profile, Region, project or routing override; then, under the preview runtime identity using the reviewed production-policy template, attempt a direct invocation of another model, an invocation through any inference profile (global or non-European included), an invocation in another Region, and a streaming call. | Application returns 403 before Bedrock; AWS returns access denied for every attempt. Before production, normalized preview and production policy hashes match after only approved environment-specific ARN substitutions. *(Amended 2026-12-31, Task 7.M M4.)* |
 | AT-5 | Make a sixth guest request from one test IP within one hour. | HTTP 429; Bedrock is not invoked. |
 | AT-6 | Inject KMS unavailability after a successful model response. | `NO_RECEIPT`; no answer is released and no receipt row is stored. |
 | AT-7 | Send unique canary prompt/response text, then search database, runtime/access/database logs, audit evidence, and configured model-invocation logs. | Canary text does not appear. |

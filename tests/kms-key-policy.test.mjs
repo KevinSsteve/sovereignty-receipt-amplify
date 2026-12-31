@@ -556,7 +556,7 @@ test("Resource '*' is accepted only in key policies; the execution role still re
   const roleTemplates = {
     role: read("infra/iam/execution-role-policy.template.json"),
     trust: read("infra/iam/execution-role-trust.template.json"),
-    profile: JSON.parse(read("infra/iam/bedrock-profile.json")),
+    model: JSON.parse(read("infra/iam/bedrock-model.json")),
     allowlist: JSON.parse(read("infra/iam/substitution-allowlist.json")),
   };
   const doc = JSON.parse(roleTemplates.role);

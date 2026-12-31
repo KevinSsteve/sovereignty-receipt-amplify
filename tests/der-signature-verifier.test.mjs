@@ -647,7 +647,8 @@ const CLAIM = "single_supplied_link";
 const chainOf = async (current, manifest, predecessor) =>
   (await verifyChainLink(current, manifest, predecessor)).chain;
 
-// Runtime TEST-ONLY signer: an ephemeral non-exportable key, discarded after the run.
+// Runtime TEST-ONLY signer: an ephemeral key pair whose private key is
+// non-exportable; only the public key is exported, for the synthetic manifest.
 async function ephemeralSigner() {
   const pair = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },

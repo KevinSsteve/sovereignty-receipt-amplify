@@ -808,7 +808,7 @@ function pipelineDeps({ session = "none", admission, invocations }) {
     },
     policy: INFERENCE_POLICY,
     readIntegrationConfig: () => ({
-      modelId: "eu.amazon.nova-2-lite-v1:0",
+      modelId: "openai.gpt-oss-20b-1:0",
       region: "eu-west-1",
     }),
     admission,
