@@ -1,5 +1,7 @@
 # Task 7.M M5-C: preview Bedrock integration replaced with the In-Region model
 
+> **Later update (2026-12-31):** M5-D ran after M5-C and deployed the In-Region source to preview as deployment `h9z04n79wy`. See `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md`. The M5-C record below, including its intermediate-effect section, stays the correct historical record of the state right after M5-C.
+
 ## Status
 
 - **Date:** 2026-12-31.

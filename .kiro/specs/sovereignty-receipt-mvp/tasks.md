@@ -269,8 +269,8 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Sequencing:** PR #29 is reviewed first and, if approved, merged with its local v1/Nova implementation; the M4 PR then adapts those modules to receipt v2.
   - **Targets by layer:**
     - **local source target:** the direct In-Region model `openai.gpt-oss-20b-1:0` after M4;
-    - **deployed preview target:** the Nova 2 Lite EU profile until M5;
-    - **G0** stays `awaiting response` and applies to the deployed Nova path until M5; G0/U-3 become not applicable only after M5.
+    - **deployed preview target:** the direct In-Region model since M5-D (role M5-B, integration M5-C, active deployment `h9z04n79wy`); no inference route; production untouched;
+    - **G0:** G0 stays administratively `awaiting response`, but no Nova path is deployed any more after M5-D; by decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E.
   - **Progress (2026-12-31), task still open:**
     - **M0, M1, M2 passed:** M0 by the PR #30 merge; M1 by the Product Owner's confirmation that the account is dedicated (Bedrock Runtime in `eu-west-1`); M2 by the sanitized read-only inventory and the Pricing query. Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md`.
     - **M3 passed (2026-12-31):**
@@ -285,31 +285,30 @@ A task may perform local work in parallel only when its declared dependencies ar
       - Evidence: `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md`.
     - **M5-B passed (2026-12-31):** one `iam put-role-policy` on the preview role. The readback hash is the M4 target `5f286d71…7ece`, the trust is unchanged and no rollback was needed. Evidence: `docs/evidence/security/in-region-gpt-oss-m5b-iam.md`.
     - **M5-C passed (2026-12-31):** one disconnect of the Nova integration and one connect of `sovereignty-receipt-bedrock-gpt-oss-preview` (`openai.gpt-oss-20b-1:0`, `eu-west-1`, preview only). The old integration is kept and disconnected, the IAM hashes are unchanged and no rollback was needed. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md`.
-    - **M5-D is next; M5-E is pending.**
-      - The source, the live preview role and the preview integration are on gpt-oss.
-      - The active deployment `vn4doi1xxl` is still the old Nova build, so a Bedrock call from it would fail closed. The new integration variables reach the app only at the next deploy.
-      - No application inference route exists.
-      - The local source target is gpt-oss, and production is untouched.
-      - G0 stays `awaiting response` for the deployed Nova build.
+    - **M5-D passed (2026-12-31):** one manual deploy of a clean export of `70a6322` to preview, giving active deployment `h9z04n79wy`. Readbacks passed, `GET /api/health` returned 200 and `POST /api/infer` returned 404, and no rollback was needed. The AWS API exposes no Git SHA; provenance rests on the byte-identical clean export. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md`.
+    - **M5-E is next and still needs a design and its own authorization.**
+      - The source, the preview role, the preview integration and the active deployment are all on gpt-oss.
+      - No application inference route exists, and production is untouched.
+      - G0: G0 stays administratively `awaiting response`, but no Nova path is deployed any more after M5-D; by decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E.
     - **Assumption status:**
       - the candidate U-2 evidence is complete for the direct path;
       - the candidate U-5 correlation passed;
       - final activation and the runtime identity still depend on M5, so U-2, U-3 and U-5 stay open globally;
-      - G0 stays in force for Nova until M5.
+      - G0 is administratively `awaiting response` until M5-E, with no Nova path deployed.
     - No other task changes status because of this migration.
   - **Validate:** M0–M5 all pass; a preview readback confirms the direct In-Region model and no active profile; U-2 closes on the D3 cumulative evidence; U-5 closes on the revised In-Region correlation.
 
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.
   - **Plan and gates:** `docs/evidence/inference/task-7-4-live-validation-plan.md`, gates G0–G7. Each gate needs explicit Product Owner authorization.
-  - **G0 first:** U-3 must first be resolved by official documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + the system-defined EU profile. G0 passes only if that source explicitly establishes that the source Region's effective `none` governs all processing in every destination Region, that no destination-Region setting weakens or replaces it, and that inputs and outputs are not retained in any Region except for the documented CSAM exception. Any other answer, even a complete one, is a stop that requires a new architectural review. Question: `docs/evidence/inference/aws-support-question-cross-region-retention.md`, submitted once on 2026-12-30; G0 is `awaiting response` and no substantive response has been received or evaluated (`docs/evidence/inference/aws-support-case-submission.md`). **Before G0, none of the following may happen for the deployed Nova cross-Region path, even with a synthetic prompt:**
+  - **G0 first:** U-3 must first be resolved by official documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + the system-defined EU profile. G0 passes only if that source explicitly establishes that the source Region's effective `none` governs all processing in every destination Region, that no destination-Region setting weakens or replaces it, and that inputs and outputs are not retained in any Region except for the documented CSAM exception. Any other answer, even a complete one, is a stop that requires a new architectural review. Question: `docs/evidence/inference/aws-support-question-cross-region-retention.md`, submitted once on 2026-12-30; G0 is `awaiting response` and no substantive response has been received or evaluated (`docs/evidence/inference/aws-support-case-submission.md`). **Before G0, none of the following may happen for the Nova cross-Region path (no longer deployed since Task 7.M M5-D), even with a synthetic prompt:**
     - no deployment;
-    - no invocation through the deployed Nova cross-Region application or runtime path;
+    - no invocation through the Nova cross-Region application or runtime path (no longer deployed since Task 7.M M5-D);
     - no Task 7.4 Nova harness.
 
     This prohibition does not cover the direct In-Region synthetic call separately authorized under Task 7.M / M3-C. M3-C used no application route, no runtime role, no Amplify integration and no Nova profile. M3-C does not make G0 pass, and G0 keeps applying to the Nova path until M5 of Task 7.M.
 
-    Since Task 7.M M4 (2026-12-31) the source code targets the direct In-Region model; the deployed preview still uses the Nova profile, so G0 still applies to it until M5. M4 authorizes no deployment and no invocation.
+    Since Task 7.M M4 (2026-12-31) the source code targets the direct In-Region model, and since M5-D the deployed preview does too (role, integration and active deployment); no Nova path is deployed any more. By decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E; until then G0 stays administratively `awaiting response`.
   - **U-2 cumulative evidence (design section 8.4):** no `projectIdentifier` (default project); G1 reads, read-only with the isolated official CLI 2.44.10, the default project (`get-project --project-identifier default`: `id` exactly `default`, `status` exactly `active`, `dataRetention.mode` exactly `inherit`) and the account mode (`get-account-data-retention`: exactly `none`), so the effective mode is `none`; any other value stops, and the project is never updated; Nova 2 Lite runtime-only with no per-model `allowed_modes`; a successful real invocation under `none` (G5); the documented rule that a model requiring retention is blocked. Never run `put-account-data-retention` in this task.
   - **Logging absent:** confirm (G2) that `loggingConfig` is absent/null in each of the six profile Regions (`eu-central-1`, `eu-north-1`, `eu-south-1`, `eu-south-2`, `eu-west-1`, `eu-west-3`). Any existing configuration stops, even with every delivery flag `false`. Recheck the profile (G3).
   - **CloudTrail (G6):** correlate all six successful provider request IDs (1 cold + 5 warm) with CloudTrail `requestID` in `eu-west-1`, checking `eventSource`, `eventName`, `awsRegion`, `eventType`, `managementEvent` and `additionalEventData.inferenceRegion` against the six profile Regions. Poll every 15 seconds, at most 40 times, over one fixed window, with no new invocation; record the first-visible upper bound per call.
@@ -352,7 +351,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Progress (2026-12-30), task still open:**
     - **Done:** the local implementation of the internal modules (payload builder, active-key selection with post-signature verification, the two-statement receipt store, and the receipt-or-nothing orchestrator with at most 3 attempts), tested with mocks only. Evidence: `docs/evidence/receipts/authenticated-persistence-local.md`.
     - **Still pending:** the real database, runtime composition, the permanent route and live concurrency.
-    - **G0 blocks any live inference through the deployed Nova preview path.** The only historical exception is the M3-C direct-model compatibility call (Task 7.M), which was separately authorized and used no application route.
+    - **G0 blocked any live inference through the Nova preview path, which is no longer deployed since Task 7.M M5-D.** The only historical exception is the M3-C direct-model compatibility call (Task 7.M), which was separately authorized and used no application route.
     - `/api/infer` is still absent. Runtime composition and the live database are still pending.
     - **Adapted by Task 7.M M4 (2026-12-31):** the payload builder, signer and active-key check now produce and require receipt schema `2.0` (`eu-in-region-v1`); the verifier accepts `1.0` and `2.0`, and a chain may cross from `1.0` to `2.0`. The store, retry and orchestrator were not reimplemented. Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
 

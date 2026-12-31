@@ -524,7 +524,7 @@ Amplify also gives `deploy.install` and `deploy.build` the environment role's at
 
 ### 8.2 Bedrock policy shape
 
-*(Amended 2026-12-31, Task 7.M M4. The preview role keeps the earlier profile shape until M5.)*
+*(Amended 2026-12-31, Task 7.M M4. The preview role carries this shape since M5-B.)*
 
 The role has one positive Bedrock grant: `bedrock:InvokeModel` on the exact foundation-model ARN `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0`, with no condition and no wildcard. `Converse` is authorized by `bedrock:InvokeModel`.
 
@@ -563,7 +563,7 @@ Before release:
   - (g) model invocation logging absent in `eu-west-1`.
 
   Compatibility is never inferred from the model ID or an invocation alone. No Bedrock API key, Bedrock project or `projectIdentifier` is used. Status: M3 produced this evidence for a direct synthetic call; the application path is confirmed in M5.
-- **U-3: cross-Region behavior.** It has no subject under In-Region routing: there is no profile and no destination Region. It becomes **not applicable only after M5** (the preview integration, role and runtime migrated, with no active profile). Until then, gate G0 keeps applying to the preview Nova path, exactly as written in `docs/evidence/inference/task-7-4-live-validation-plan.md`.
+- **U-3: cross-Region behavior.** It has no subject under In-Region routing: there is no profile and no destination Region. It becomes **not applicable only after M5** (the preview integration, role and runtime migrated, with no active profile). The preview integration, role and runtime were migrated in M5-B, M5-C and M5-D, so no Nova path is deployed any more; by decision D2, U-3 and gate G0 (`docs/evidence/inference/task-7-4-live-validation-plan.md`) are formally marked not applicable only after M5-E, and G0 stays administratively `awaiting response` until then.
 - ensure model invocation logging is off: `GetModelInvocationLoggingConfiguration` returns no `loggingConfig` in `eu-west-1`. Any existing configuration is a stop, even with every delivery flag `false`;
 - record sanitized command output in release evidence.
 
@@ -701,7 +701,7 @@ These points must be verified during implementation. The Spec deliberately does 
 |---|---|---|
 | U-1 | Is the selected model available In-Region on demand in `eu-west-1`? *(Amended 2026-12-31, Task 7.M M4; the earlier `eu.*` profile question is superseded.)* | `GetFoundationModel` for `openai.gpt-oss-20b-1:0` in `eu-west-1`: lifecycle `ACTIVE`, `ON_DEMAND`, text in and out. Read in M2 on 2026-12-31; re-check before preview deployment, the release candidate and submission. No profile and no global routing. |
 | U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Close only with the cumulative evidence of section 8.4 (a)–(g) for `openai.gpt-oss-20b-1:0`. A retention-required model is rejected. M3 provided the direct-path evidence; the application path is confirmed in M5. |
-| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Not applicable to the In-Region target, but only after M5. Until then G0 (`docs/evidence/inference/task-7-4-live-validation-plan.md`) keeps applying to the preview Nova path; the Support question stays as submitted. Do not claim provider zero retention before U-2 closes. |
+| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Not applicable to the In-Region target, formally only after M5 (M5-E). No Nova path is deployed since M5-D; G0 (`docs/evidence/inference/task-7-4-live-validation-plan.md`) stays administratively `awaiting response` until then; the Support question stays as submitted. Do not claim provider zero retention before U-2 closes. |
 | U-4 | Which request property supplied to Amplify Gen 3 server code is the trustworthy viewer IP for guest limiting, and can clients spoof it? | Validate against current Amplify docs and a deployed request. If no trustworthy source exists, stop and revise the guest-limit architecture before release. **Resolved (2026-12-30) for the current Amplify-hosted architecture:** `CloudFront-Viewer-Address`, normalized and HMAC-pseudonymized per section 7.2; revalidate on any architecture change. Evidence: `docs/evidence/preview/client-ip-source-decision.md`. |
 | U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate the provider request ID with CloudTrail `requestID` in `eu-west-1`: `eventName` `Converse`, `awsRegion` `eu-west-1`, exact model ID, no profile; `inferenceRegion`, if present, `eu-west-1`. M3 correlated one direct call; the application path (runtime identity) is confirmed in M5. |
 | U-6 | Does the Amplify Bedrock integration and custom full-mode role exactly permit the selected direct model and nothing else? | Inspect the integration (exact foundation-model ARN, no profile), confirm full mode is active, and inspect the custom role and KMS key policy after deployment (M5). Full mode has no limiting runtime session policy, so do not treat `SessionPolicy` as enforcement. |
