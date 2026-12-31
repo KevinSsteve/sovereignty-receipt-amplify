@@ -825,7 +825,7 @@ test("integration: the real pipeline success outcome goes straight into create()
       policy: INFERENCE_POLICY,
       readIntegrationConfig: () =>
         integrationConfigFromEnv({
-          BEDROCK_MODEL_ID: "eu.amazon.nova-2-lite-v1:0",
+          BEDROCK_MODEL_ID: "openai.gpt-oss-20b-1:0",
           BEDROCK_REGION: "eu-west-1",
         }),
       admission: { admit: async () => "admitted" },

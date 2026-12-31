@@ -20,6 +20,7 @@ import {
   categorizeError,
   createBedrockInference,
   parseConverseOutput,
+  reasoningSize,
   validateInferenceInput,
 } from "../lib/server/bedrock-inference.mjs";
 import { createLazyValue } from "../lib/server/lazy-value.mjs";
@@ -52,7 +53,7 @@ for (const method of ["log", "info", "warn", "error", "debug", "trace"]) {
 
 const input = (overrides = {}) =>
   Object.freeze({
-    profileId: "eu.amazon.nova-2-lite-v1:0",
+    modelId: "openai.gpt-oss-20b-1:0",
     sourceRegion: "eu-west-1",
     prompt: PROMPT,
     maxOutputTokens: 512,
@@ -82,6 +83,16 @@ function response({
     ...extra,
   };
 }
+
+const REASONING_CANARY = "REASONING-CANARY never in the answer";
+const REASONING = ({ text = REASONING_CANARY, signature } = {}) => ({
+  reasoningContent: {
+    reasoningText: signature === undefined ? { text } : { text, signature },
+  },
+});
+const REDACTED = () => ({
+  reasoningContent: { redactedContent: new Uint8Array([1, 2, 3, 4]) },
+});
 
 /** Mock Bedrock client recording every send. */
 function mockClient(behavior = () => response()) {
@@ -125,7 +136,7 @@ const sdkError = (name, extra = {}) =>
 
 // ------------------------------------------------------ request construction
 
-test("one ConverseCommand with the exact profile, prompt, cap and temperature", async () => {
+test("one ConverseCommand with the exact direct model, prompt, cap and temperature", async () => {
   const { createClient, log } = mockClient();
   const { timers, log: t } = fakeTimers();
   const adapter = createBedrockInference({ createClient, timers });
@@ -135,7 +146,7 @@ test("one ConverseCommand with the exact profile, prompt, cap and temperature", 
   const { command, options } = log.sends[0];
   assert.ok(command instanceof ConverseCommand);
   assert.deepEqual(command.input, {
-    modelId: "eu.amazon.nova-2-lite-v1:0",
+    modelId: "openai.gpt-oss-20b-1:0",
     messages: [{ role: "user", content: [{ text: PROMPT }] }],
     inferenceConfig: { maxTokens: 512, temperature: 0 },
   });
@@ -152,6 +163,7 @@ test("one ConverseCommand with the exact profile, prompt, cap and temperature", 
     "requestMetadata",
     "performanceConfig",
     "promptVariables",
+    "serviceTier",
   ]) {
     assert.equal(key in command.input, false, key);
   }
@@ -169,7 +181,7 @@ test("settings: eu-west-1, one attempt, 512 tokens, temperature 0, 45 s", () => 
     { ...BEDROCK_SETTINGS },
     {
       region: "eu-west-1",
-      profileId: "eu.amazon.nova-2-lite-v1:0",
+      modelId: "openai.gpt-oss-20b-1:0",
       maxOutputTokens: 512,
       temperature: 0,
       maxAttempts: 1,
@@ -177,7 +189,7 @@ test("settings: eu-west-1, one attempt, 512 tokens, temperature 0, 45 s", () => 
     },
   );
   assert.ok(Object.isFrozen(BEDROCK_SETTINGS));
-  assert.equal(BEDROCK_SETTINGS.profileId, INFERENCE_POLICY.profileId);
+  assert.equal(BEDROCK_SETTINGS.modelId, INFERENCE_POLICY.modelId);
   assert.equal(BEDROCK_SETTINGS.region, INFERENCE_POLICY.sourceRegion);
   assert.equal(
     BEDROCK_SETTINGS.maxOutputTokens,
@@ -223,9 +235,17 @@ test("the client is created lazily once and reused across calls", async () => {
 
 test("the adapter revalidates its input and refuses before any send", async () => {
   const bad = {
-    "wrong profile": input({ profileId: "eu.amazon.nova-lite-v1:0" }),
-    "global profile": input({ profileId: "global.amazon.nova-2-lite-v1:0" }),
-    "foundation model": input({ profileId: "amazon.nova-2-lite-v1:0" }),
+    "old EU profile": input({ modelId: "eu.amazon.nova-2-lite-v1:0" }),
+    "global profile": input({ modelId: "global.openai.gpt-oss-20b-1:0" }),
+    "other model": input({ modelId: "openai.gpt-oss-120b-1:0" }),
+    "model ARN": input({
+      modelId:
+        "arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0",
+    }),
+    "profileId instead of modelId": (() => {
+      const { modelId, ...rest } = input();
+      return { ...rest, profileId: modelId };
+    })(),
     "wrong Region": input({ sourceRegion: "eu-central-1" }),
     "non-EU Region": input({ sourceRegion: "us-east-1" }),
     "max tokens 1024": input({ maxOutputTokens: 1024 }),
@@ -238,10 +258,10 @@ test("the adapter revalidates its input and refuses before any send", async () =
     "non-string prompt": input({ prompt: 42 }),
     "extra field": {
       ...input(),
-      fallbackProfileId: "global.amazon.nova-2-lite-v1:0",
+      fallbackModelId: "openai.gpt-oss-120b-1:0",
     },
     "missing field": {
-      profileId: "eu.amazon.nova-2-lite-v1:0",
+      modelId: "openai.gpt-oss-20b-1:0",
       sourceRegion: "eu-west-1",
       prompt: PROMPT,
       maxOutputTokens: 512,
@@ -319,16 +339,229 @@ test("one or several text blocks give the exact concatenated answer", () => {
   );
 });
 
-test("an empty text answer is accepted when the structure is valid", () => {
-  const result = parseConverseOutput(
-    response({
-      content: [{ text: "" }],
-      usage: { inputTokens: 3, outputTokens: 0 },
-    }),
+test("an empty answer is refused for this model (at least one non-empty text block)", () => {
+  for (const content of [
+    [{ text: "" }],
+    [{ text: "" }, { text: "" }],
+    [REASONING()],
+    [REASONING(), { text: "" }],
+  ]) {
+    const result = parseConverseOutput(
+      response({ content, usage: { inputTokens: 3, outputTokens: 0 } }),
+    );
+    assert.deepEqual(result, { ok: false, category: "invalid_response" });
+  }
+});
+
+// ------------------------------------------------------------- reasoning
+
+test("reasoningText blocks are validated and discarded; only text forms the answer", () => {
+  const cases = [
+    [REASONING(), { text: ANSWER }],
+    [REASONING({ signature: "SIG-CANARY-signature-value" }), { text: ANSWER }],
+    [{ text: "ANSWER-" }, REASONING(), { text: "CANARY 4" }],
+    [REDACTED(), { text: ANSWER }],
+    [REASONING(), REDACTED(), REASONING(), { text: ANSWER }],
+  ];
+  for (const content of cases) {
+    const result = parseConverseOutput(response({ content }));
+    assert.equal(result.ok, true);
+    const text = JSON.stringify(result);
+    for (const banned of [REASONING_CANARY, "SIG-CANARY", "reasoning"]) {
+      assert.equal(text.includes(banned), false, banned);
+    }
+    assert.deepEqual(Object.keys(result.value).sort(), [
+      "answer",
+      "inputTokens",
+      "outputTokens",
+      "providerRequestId",
+      "stopReason",
+    ]);
+  }
+  assert.equal(
+    parseConverseOutput(response({ content: cases[2] })).value.answer,
+    "ANSWER-CANARY 4",
+    "text blocks concatenate with no separator; reasoning is skipped",
   );
-  assert.equal(result.ok, true);
-  assert.equal(result.value.answer, "");
-  assert.equal(result.value.outputTokens, 0);
+  assert.equal(
+    parseConverseOutput(response({ content: cases[0] })).value.answer,
+    ANSWER,
+  );
+});
+
+test("reasoningContent must be an exact union with one valid member", () => {
+  const runs = { count: 0 };
+  const bad = {
+    "both members": {
+      reasoningContent: {
+        reasoningText: { text: "r" },
+        redactedContent: new Uint8Array([1]),
+      },
+    },
+    "no member": { reasoningContent: {} },
+    "unknown member": { reasoningContent: { other: { text: "r" } } },
+    "extra member key": {
+      reasoningContent: { reasoningText: { text: "r" }, extra: 1 },
+    },
+    "null value": { reasoningContent: null },
+    "array value": { reasoningContent: [] },
+    "string value": { reasoningContent: "r" },
+    "null-prototype union": {
+      reasoningContent: Object.assign(Object.create(null), {
+        reasoningText: { text: "r" },
+      }),
+    },
+    "missing text": { reasoningContent: { reasoningText: {} } },
+    "only signature": {
+      reasoningContent: { reasoningText: { signature: "s" } },
+    },
+    "non-string text": { reasoningContent: { reasoningText: { text: 1 } } },
+    "lone surrogate text": {
+      reasoningContent: { reasoningText: { text: "\ud800" } },
+    },
+    "oversized text": {
+      reasoningContent: { reasoningText: { text: "r".repeat(64 * 1024 + 1) } },
+    },
+    "non-string signature": {
+      reasoningContent: { reasoningText: { text: "r", signature: 1 } },
+    },
+    "oversized signature": {
+      reasoningContent: {
+        reasoningText: { text: "r", signature: "s".repeat(16 * 1024 + 1) },
+      },
+    },
+    "extra reasoningText key": {
+      reasoningContent: { reasoningText: { text: "r", trace: "x" } },
+    },
+    "reasoningText array": { reasoningContent: { reasoningText: ["r"] } },
+    "reasoningText null-prototype": {
+      reasoningContent: {
+        reasoningText: Object.assign(Object.create(null), { text: "r" }),
+      },
+    },
+    "accessor text": {
+      reasoningContent: {
+        reasoningText: Object.defineProperty({}, "text", {
+          enumerable: true,
+          get() {
+            runs.count += 1;
+            return "r";
+          },
+        }),
+      },
+    },
+    "non-enumerable text": {
+      reasoningContent: {
+        reasoningText: Object.defineProperty({}, "text", { value: "r" }),
+      },
+    },
+    "redacted string": { reasoningContent: { redactedContent: "AAAA" } },
+    "redacted array": { reasoningContent: { redactedContent: [1, 2] } },
+    "redacted empty": {
+      reasoningContent: { redactedContent: new Uint8Array(0) },
+    },
+    "redacted oversized": {
+      reasoningContent: { redactedContent: new Uint8Array(64 * 1024 + 1) },
+    },
+    "redacted fake typed array": {
+      reasoningContent: {
+        redactedContent: Object.setPrototypeOf(
+          { length: 2 },
+          Uint8Array.prototype,
+        ),
+      },
+    },
+    "redacted Uint16Array": {
+      reasoningContent: { redactedContent: new Uint16Array(2) },
+    },
+    "redacted Proxy": {
+      reasoningContent: { redactedContent: new Proxy(new Uint8Array(2), {}) },
+    },
+    "reasoning block extra key": {
+      reasoningContent: { reasoningText: { text: "r" } },
+      text: ANSWER,
+    },
+    "hostile union Proxy": {
+      reasoningContent: new Proxy(
+        { reasoningText: { text: "r" } },
+        {
+          ownKeys() {
+            throw new Error(SECRET_TEXT);
+          },
+        },
+      ),
+    },
+  };
+  for (const [label, block] of Object.entries(bad)) {
+    const result = parseConverseOutput(
+      response({ content: [block, { text: ANSWER }] }),
+    );
+    assert.deepEqual(
+      result,
+      { ok: false, category: "invalid_response" },
+      label,
+    );
+  }
+  assert.equal(runs.count, 0, "no getter ran");
+  assert.equal(reasoningSize({ reasoningText: { text: "abc" } }), 3);
+  assert.equal(reasoningSize({ redactedContent: new Uint8Array(5) }), 5);
+});
+
+test("total reasoning is bounded and the block count includes reasoning", () => {
+  const big = () => REASONING({ text: "r".repeat(64 * 1024) });
+  assert.equal(
+    parseConverseOutput(response({ content: [big(), { text: ANSWER }] })).ok,
+    true,
+  );
+  assert.deepEqual(
+    parseConverseOutput(
+      response({ content: [big(), big(), big(), { text: ANSWER }] }),
+    ),
+    { ok: false, category: "invalid_response" },
+  );
+  const many = [
+    ...Array.from({ length: 64 }, () => REASONING()),
+    { text: ANSWER },
+  ];
+  assert.deepEqual(parseConverseOutput(response({ content: many })), {
+    ok: false,
+    category: "invalid_response",
+  });
+  assert.equal(
+    parseConverseOutput(
+      response({
+        content: [
+          ...Array.from({ length: 63 }, () => REASONING()),
+          { text: ANSWER },
+        ],
+      }),
+    ).ok,
+    true,
+  );
+});
+
+test("tool, image, citation, document and other blocks are still refused alongside reasoning", () => {
+  for (const block of [
+    { toolUse: { toolUseId: "t", name: "n", input: {} } },
+    { image: { format: "png", source: { bytes: new Uint8Array(1) } } },
+    { citationsContent: { content: [{ text: ANSWER }] } },
+    {
+      document: {
+        name: "d",
+        format: "txt",
+        source: { bytes: new Uint8Array(1) },
+      },
+    },
+    { guardContent: { text: { text: "x" } } },
+    { $unknown: ["x", 1] },
+  ]) {
+    assert.deepEqual(
+      parseConverseOutput(
+        response({ content: [REASONING(), block, { text: ANSWER }] }),
+      ),
+      { ok: false, category: "invalid_response" },
+    );
+  }
 });
 
 test("the role must be exactly assistant; a missing role is refused", () => {
@@ -718,7 +951,7 @@ test("regression: inherited, accessor and extra-key text blocks are refused", ()
 
 test("regression: an expected input field that is non-enumerable is refused", async () => {
   for (const key of [
-    "profileId",
+    "modelId",
     "sourceRegion",
     "prompt",
     "maxOutputTokens",
@@ -809,10 +1042,16 @@ test("regression: the byte limit is enforced per block before appending", () => 
     ).ok,
     false,
   );
+  // Empty blocks concatenate to nothing; with no non-empty text the
+  // response is refused for this model.
+  assert.deepEqual(
+    parseConverseOutput(response({ content: [{ text: "" }, { text: "" }] })),
+    { ok: false, category: "invalid_response" },
+  );
   assert.equal(
-    parseConverseOutput(response({ content: [{ text: "" }, { text: "" }] }))
+    parseConverseOutput(response({ content: [{ text: "" }, { text: "a" }] }))
       .value.answer,
-    "",
+    "a",
   );
 });
 
@@ -884,7 +1123,7 @@ test("the logger writes one JSON line with allowlisted, valid fields only", () =
       durationMs: 1234,
       inputTokens: 12,
       outputTokens: 5,
-      policyId: "eu-only-v1",
+      policyId: "eu-in-region-v1",
       receiptId: "9b2f0c1e-3a4d-4b5c-8d6e-7f8091a2b3c4",
       dependency: "throttled",
     }),
@@ -901,7 +1140,7 @@ test("the logger writes one JSON line with allowlisted, valid fields only", () =
     durationMs: 1234,
     inputTokens: 12,
     outputTokens: 5,
-    policyId: "eu-only-v1",
+    policyId: "eu-in-region-v1",
     receiptId: "9b2f0c1e-3a4d-4b5c-8d6e-7f8091a2b3c4",
     dependency: "throttled",
   });
@@ -1022,7 +1261,7 @@ test("invalid values for allowed fields are omitted", () => {
     durationMs: -1,
     inputTokens: 1.5,
     outputTokens: "5",
-    policyId: "eu-only-v2",
+    policyId: "eu-only-v1",
     receiptId: REQUEST_ID.toUpperCase(),
     dependency: "ThrottlingException",
   });
@@ -1151,7 +1390,7 @@ function deps({ admission = "admitted", inference }) {
       },
       policy: INFERENCE_POLICY,
       readIntegrationConfig: () => ({
-        modelId: "eu.amazon.nova-2-lite-v1:0",
+        modelId: "openai.gpt-oss-20b-1:0",
         region: "eu-west-1",
       }),
       admission: {
@@ -1289,7 +1528,7 @@ test("the lazy value builds once, reuses, and does not cache a failure", () => {
 
 test("buildConverseInput uses only the approved values", () => {
   assert.deepEqual(buildConverseInput("x"), {
-    modelId: "eu.amazon.nova-2-lite-v1:0",
+    modelId: "openai.gpt-oss-20b-1:0",
     messages: [{ role: "user", content: [{ text: "x" }] }],
     inferenceConfig: { maxTokens: 512, temperature: 0 },
   });

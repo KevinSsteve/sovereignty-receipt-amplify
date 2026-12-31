@@ -109,20 +109,14 @@ test("the only model/profile literal is the approved one (no fallback)", () => {
         /["'`]((?:global|eu|us|apac|jp|au|ca|us-gov)\.[a-z0-9.-]+:\d+)["'`]/g,
       ),
     ].map((m) => m[1]);
-    for (const profile of profiles) {
-      assert.equal(
-        profile,
-        "eu.amazon.nova-2-lite-v1:0",
-        `${path}: ${profile}`,
-      );
-    }
+    assert.deepEqual(profiles, [], `${path}: no inference profile literal`);
     const models = [
       ...text.matchAll(
         /["'`]((?:amazon|anthropic|meta|mistral|cohere|ai21|deepseek|openai|qwen|writer)\.[a-z0-9.-]+:\d+)["'`]/g,
       ),
     ].map((m) => m[1]);
     for (const model of models) {
-      assert.equal(model, "amazon.nova-2-lite-v1:0", `${path}: ${model}`);
+      assert.equal(model, "openai.gpt-oss-20b-1:0", `${path}: ${model}`);
     }
     assert.doesNotMatch(text, /fallback/i, path);
   }
@@ -134,7 +128,8 @@ test("inference input is built only from the approved policy", () => {
     pipeline.indexOf("const input = Object.freeze({"),
   );
   const literal = block.slice(0, block.indexOf("});") + 3);
-  assert.match(literal, /profileId: approved\.profileId,/);
+  assert.match(literal, /modelId: approved\.modelId,/);
+  assert.doesNotMatch(literal, /profile/i);
   assert.match(literal, /sourceRegion: approved\.sourceRegion,/);
   assert.match(literal, /maxOutputTokens: approved\.maxOutputTokens,/);
   assert.match(literal, /stream: false,/);

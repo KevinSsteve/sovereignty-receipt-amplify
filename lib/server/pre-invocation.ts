@@ -21,7 +21,7 @@ import { createUsageAdmissionAdapter } from "./usage-admission.mjs";
 
 type InferenceAdapter = {
   invoke(input: {
-    profileId: string;
+    modelId: string;
     sourceRegion: string;
     prompt: string;
     maxOutputTokens: number;
