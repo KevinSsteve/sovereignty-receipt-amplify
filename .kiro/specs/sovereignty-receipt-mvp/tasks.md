@@ -348,7 +348,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Complete (2026-12-30) for implementation:** `lib/server/kms-receipt-signer.mjs`. Evidence: `docs/evidence/crypto/kms-signing-adapter-local.md`.
     - **Adapter:** `createKmsReceiptSigner({ keyArn, keyId })`; one `SignCommand` with the key ARN, the exact canonical bytes, `RAW` and `ECDSA_SHA_256`; `maxAttempts` 1; 5 s abort timeout; a strict response check (`KeyId`, algorithm, strict DER, high-S preserved); a strict, deeply frozen envelope; fixed internal categories.
     - **Tested with mocked clients only.** No new KMS signature was created and the adapter was not invoked live. The live semantics come from the existing Task 6.2 vector, which still verifies in Node.js and in the browser against `public/keys/v1.json`.
-    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist.
+    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist. *(Later status (2026-12-31): Task 8.2 implemented and deployed the authenticated receipt-or-nothing route; see `docs/evidence/receipts/authenticated-infer-route-live.md`.)*
 
 - [x] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
   - **Depends on:** 4.3, 8.1.
@@ -356,7 +356,7 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Do not return answer/receipt before commit.
   - **Permanent route:** the permanent public `POST /api/infer` route is wired here, only after signing and required persistence exist. It never returns an answer or a receipt before the mandatory steps complete (receipt-or-nothing). It reuses `serverPreInvocationDeps` once per server instance.
   - **Validate:** Parallel requests produce a continuous unique sequence; stale signatures are not stored; no update/delete path exists.
-  - **Progress (2026-12-30), task still open:**
+  - **Historical progress (2026-12-30), local internal-module phase; the task was still open then:**
     - **Done:** the local implementation of the internal modules (payload builder, active-key selection with post-signature verification, the two-statement receipt store, and the receipt-or-nothing orchestrator with at most 3 attempts), tested with mocks only. Evidence: `docs/evidence/receipts/authenticated-persistence-local.md`.
     - **Still pending:** the real database, runtime composition, the permanent route and live concurrency.
     - **G0 is superseded / not applicable after Task 7.M M5-E** (no Nova path is deployed). It no longer blocks the deployed preview.
@@ -364,7 +364,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - `/api/infer` stays absent until Task 8.2 implements it. Runtime composition and the live database are still pending. *(Later status, 2026-12-31: the route and the runtime composition are implemented locally; see the route-phase progress below.)*
     - **Next:** Task 8.2 is the immediate next implementation task after Task 7.M (M5-E evidence merged), starting with local and mocked work.
     - **Adapted by Task 7.M M4 (2026-12-31):** the payload builder, signer and active-key check now produce and require receipt schema `2.0` (`eu-in-region-v1`); the verifier accepts `1.0` and `2.0`, and a chain may cross from `1.0` to `2.0`. The store, retry and orchestrator were not reimplemented. Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
-  - **Progress (2026-12-31), route phase, task still open:**
+  - **Historical progress (2026-12-31), local route phase before live acceptance; the task was still open then:**
     - **Done locally, with mocks only:** the permanent `POST /api/infer` route (`app/api/infer/route.ts`), the request flow (`lib/server/infer-handler.mjs`), the receipt runtime composition (`lib/server/receipt-runtime.mjs`) and the authenticated-only entry point `runAuthenticatedPreInvocationPipeline`. Evidence: `docs/evidence/receipts/authenticated-infer-route-local.md`.
     - **The route is authenticated-only until Task 10.1:** no session cookie returns 401 `INVALID_SESSION` before the guest source, admission, Bedrock, KMS and the database. `runPreInvocationPipeline` is unchanged for Task 10.1.
     - **Fail closed before admission and Bedrock:** a malformed `SOVEREIGNTY_KMS_KEY_ARN` or `SOVEREIGNTY_APPLICATION_VERSION`, an invalid manifest, or an active key that fails `importManifestKey` (fingerprint, canonical P-256 SPKI, Web Crypto import) returns 503 `SERVICE_UNAVAILABLE`. The receipt runtime is initialized once per instance (async, shared by concurrent requests), only from the readiness check after Auth, policy and integration.
