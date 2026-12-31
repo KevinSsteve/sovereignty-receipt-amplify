@@ -9,6 +9,13 @@ import {
   verifyChainLink,
   verifyReceipt,
 } from "../lib/crypto/receipt-verifier.mjs";
+import { verifyContentBinding } from "../lib/crypto/content-binding.mjs";
+import { runPreInvocationPipeline } from "../lib/inference/pipeline.mjs";
+import {
+  INFERENCE_POLICY,
+  integrationConfigFromEnv,
+} from "../lib/inference/policy.mjs";
+import { createBedrockInference } from "../lib/server/bedrock-inference.mjs";
 import {
   MAX_RECEIPT_ATTEMPTS,
   RECEIPT_FAILURES,
@@ -51,7 +58,7 @@ const MANIFEST = manifestOf(RETIRED, KEY);
 const request = (overrides = {}) => ({
   actor: actor(),
   prompt: PROMPT,
-  inferenceResult: inferenceResult(),
+  result: inferenceResult(),
   ...overrides,
 });
 
@@ -502,7 +509,7 @@ test("malformed internal input is SERVICE_UNAVAILABLE before any read", async ()
     request({ actor: { type: "guest" } }),
     request({ actor: { type: "authenticated", userId: "" } }),
     request({ prompt: "" }),
-    request({ inferenceResult: { ...inferenceResult(), raw: "x" } }),
+    request({ result: { ...inferenceResult(), raw: "x" } }),
     request({
       actor: Object.defineProperty({ type: "authenticated" }, "userId", {
         enumerable: true,
@@ -539,7 +546,7 @@ test("the owner is the authoritative actor's userId and nothing else", async () 
   failed(
     await instance.create(
       request({
-        inferenceResult: { ...inferenceResult(), userId: "attacker" },
+        result: { ...inferenceResult(), userId: "attacker" },
       }),
     ),
     RECEIPT_FAILURES.SERVICE_UNAVAILABLE,
@@ -551,28 +558,306 @@ test("the owner is the authoritative actor's userId and nothing else", async () 
   );
 });
 
-test("a long prompt or answer echoed into a payload field is refused (content canary)", async () => {
-  const longText = "CANARY-".repeat(10);
+// ---------------- no substring heuristics: structural guarantees ----------------
+const ROW_COLUMNS = [
+  "receipt_id",
+  "owner_id",
+  "sequence",
+  "previous_receipt_hash",
+  "canonical_payload",
+  "payload_hash",
+  "signature_der",
+  "key_id",
+];
+
+async function createdWith(overrides) {
   const { instance, store } = service();
-  // The provider request ID cannot hold spaces but can hold this text.
-  failed(
-    await instance.create(
-      request({
-        prompt: longText,
-        inferenceResult: inferenceResult({ providerRequestId: longText }),
-      }),
-    ),
-    RECEIPT_FAILURES.NO_RECEIPT,
+  const result = await instance.create(request(overrides));
+  return { result, store };
+}
+
+test("false positive regression: the active key ID as the prompt still creates a receipt", async () => {
+  const { result, store } = await createdWith({ prompt: KEY.keyId });
+  assert.equal(result.ok, true);
+  assert.equal(store.rows.length, 1);
+  // The public key ID legitimately equals the prompt; that is not a flow.
+  assert.equal(store.rows[0].key_id, KEY.keyId);
+  const binding = await verifyContentBinding(
+    result.value.envelope.payload.content_binding,
+    { prompt: KEY.keyId, response: ANSWER },
   );
-  assert.equal(store.log.inserts, 0);
-  // A short prompt that happens to equal fixed field text still works.
-  assert.equal((await instance.create(request({ prompt: "user" }))).ok, true);
+  assert.deepEqual({ ...binding.value }, { input: "match", output: "match" });
+});
+
+test("false positive regression: the active key ID as the answer still creates a receipt", async () => {
+  const { result, store } = await createdWith({
+    result: inferenceResult({ answer: KEY.keyId }),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.answer, KEY.keyId);
+  assert.equal(store.rows[0].key_id, KEY.keyId);
+});
+
+test("false positive regression: a long prompt equal to fixed public payload text is valid", async () => {
+  const fixedText = '"policy":{"decision":"allow","id":"eu-only-v1"}';
+  assert.ok(fixedText.length >= 32);
+  const { result, store } = await createdWith({
+    prompt: fixedText,
+    result: inferenceResult({
+      answer: "eu.amazon.nova-2-lite-v1:0 Sovereignty Receipt",
+    }),
+  });
+  assert.equal(result.ok, true);
+  assert.ok(store.rows[0].canonical_payload.includes(fixedText));
+  // A provider request ID equal to the prompt is also not refused.
+  const same = "CANARY-".repeat(10);
+  const echoed = await createdWith({
+    prompt: same,
+    result: inferenceResult({ providerRequestId: same.slice(0, 64) }),
+  });
+  assert.equal(echoed.result.ok, true);
+});
+
+test("structure: the canonical payload and row hold only the approved fields", async () => {
+  const { result, store } = await createdWith({});
+  const payload = JSON.parse(store.rows[0].canonical_payload);
+  assert.deepEqual(Object.keys(payload).sort(), [
+    "application",
+    "chain_scope",
+    "content_binding",
+    "inference",
+    "issued_at",
+    "policy",
+    "previous_receipt_hash",
+    "receipt_id",
+    "schema_version",
+    "sequence",
+    "signing",
+    "usage",
+  ]);
+  assert.deepEqual(Object.keys(payload.content_binding).sort(), [
+    "algorithm",
+    "input_hash",
+    "output_hash",
+    "salt",
+    "text_encoding",
+  ]);
+  assert.deepEqual(Object.keys(payload.inference).sort(), [
+    "model_id",
+    "profile_id",
+    "provider",
+    "provider_request_id",
+    "requested_geography",
+  ]);
+  assert.deepEqual(Object.keys(store.rows[0]), ROW_COLUMNS);
+  assert.deepEqual(
+    payload,
+    JSON.parse(JSON.stringify(result.value.envelope.payload)),
+  );
+});
+
+test("structure: no field is derived from the prompt or answer; only salted hashes bind them", async () => {
+  // Two receipts that differ only in prompt and answer differ only in the
+  // content-binding hashes (and the fresh per-attempt identifiers).
+  const fixedSeams = () => ({
+    clock: () => new Date(Date.UTC(2030, 0, 1)),
+    generateReceiptId: () => "00000000-0000-4000-8000-000000000001",
+    randomBytes: (n) => new Uint8Array(n).fill(3),
+  });
+  const one = service({ extraSeams: fixedSeams() });
+  const two = service({ extraSeams: fixedSeams() });
+  const a = (await one.instance.create(request())).value.envelope.payload;
+  const b = (
+    await two.instance.create(
+      request({
+        prompt: "a completely different prompt",
+        result: inferenceResult({ answer: "a different answer" }),
+      }),
+    )
+  ).value.envelope.payload;
+  const strip = (payload) => {
+    const copy = JSON.parse(JSON.stringify(payload));
+    delete copy.content_binding.input_hash;
+    delete copy.content_binding.output_hash;
+    return copy;
+  };
+  assert.deepEqual(strip(a), strip(b));
+  assert.notEqual(a.content_binding.input_hash, b.content_binding.input_hash);
+  assert.notEqual(a.content_binding.output_hash, b.content_binding.output_hash);
+  // The binding still verifies the exact texts and refuses any other text.
+  const verify = (payload, prompt, response) =>
+    verifyContentBinding(payload.content_binding, { prompt, response });
+  assert.deepEqual(
+    { ...(await verify(a, PROMPT, ANSWER)).value },
+    { input: "match", output: "match" },
+  );
+  assert.deepEqual(
+    { ...(await verify(a, PROMPT + " ", ANSWER + " ")).value },
+    { input: "mismatch", output: "mismatch" },
+  );
+});
+
+// ---------------- one strict frozen envelope copy ----------------
+test("a hostile signer that mutates its envelope after validation cannot change the row or result", async () => {
+  const inner = mockKms(KEY).createSigner(KEY.keyId);
+  let original;
+  let mutate = () => {};
+  const store = memoryStore();
+  const realInsert = store.insertComplete;
+  store.insertComplete = async (row) => {
+    mutate(); // the signer's object changes after validation, before insert
+    return realInsert(row);
+  };
+  const instance = createAuthenticatedReceiptService({
+    store,
+    createSigner: () => ({
+      async sign(input) {
+        const signed = await inner.sign(input);
+        // A valid but fully mutable deep copy of the envelope.
+        original = JSON.parse(JSON.stringify(signed.value));
+        mutate = () => {
+          original.payload.sequence = 99;
+          original.payload.previous_receipt_hash = "H".repeat(42) + "A";
+          original.receipt_hash = "R".repeat(42) + "A";
+          original.signature.value = "MEUCIQ";
+          original.signature.key_id = "K".repeat(42) + "A";
+        };
+        return { ok: true, value: original };
+      },
+    }),
+    manifest: MANIFEST,
+    applicationVersion: APP_VERSION,
+    seams: seams(),
+  });
+  const result = await instance.create(request());
+  assert.equal(result.ok, true);
+  assert.equal(original.payload.sequence, 99, "the signer's object did change");
+  const [row] = store.rows;
+  const env = result.value.envelope;
+  assert.notEqual(env, original);
+  assert.ok(
+    Object.isFrozen(env) &&
+      Object.isFrozen(env.payload) &&
+      Object.isFrozen(env.signature),
+  );
+  assert.equal(env.payload.sequence, 1);
+  assert.equal(env.payload.previous_receipt_hash, null);
+  assert.equal(row.sequence, 1);
+  assert.equal(row.previous_receipt_hash, null);
+  assert.equal(row.payload_hash, env.receipt_hash);
+  assert.equal(row.signature_der, env.signature.value);
+  assert.equal(row.key_id, KEY.keyId);
+  assert.notEqual(row.signature_der, "MEUCIQ");
+  assert.equal(await isVerified(env), true);
+});
+
+test("a malformed signer envelope is NO_RECEIPT with no insert", async () => {
+  const valid = (
+    await mockKms(KEY)
+      .createSigner(KEY.keyId)
+      .sign({
+        payload: (await service().instance.create(request())).value.envelope
+          .payload,
+        prompt: PROMPT,
+        response: ANSWER,
+      })
+  ).value;
+  for (const bad of [
+    { ...JSON.parse(JSON.stringify(valid)), extra: 1 },
+    { payload: valid.payload, receipt_hash: valid.receipt_hash },
+    {
+      ...JSON.parse(JSON.stringify(valid)),
+      signature: { ...valid.signature, encoding: "P1363" },
+    },
+    Object.defineProperty(JSON.parse(JSON.stringify(valid)), "receipt_hash", {
+      enumerable: true,
+      get: () => valid.receipt_hash,
+    }),
+    null,
+    "envelope",
+  ]) {
+    const store = memoryStore();
+    const instance = createAuthenticatedReceiptService({
+      store,
+      createSigner: () => ({ sign: async () => ({ ok: true, value: bad }) }),
+      manifest: MANIFEST,
+      applicationVersion: APP_VERSION,
+    });
+    failed(await instance.create(request()), RECEIPT_FAILURES.NO_RECEIPT);
+    assert.equal(store.log.inserts, 0);
+  }
+});
+
+// ---------------- pipeline -> receipt service, directly ----------------
+test("integration: the real pipeline success outcome goes straight into create()", async () => {
+  const converse = {
+    $metadata: { requestId: "0f8fad5b-d9cb-469f-a165-70867728950e" },
+    output: { message: { role: "assistant", content: [{ text: ANSWER }] } },
+    stopReason: "end_turn",
+    usage: { inputTokens: 12, outputTokens: 9 },
+  };
+  const inference = createBedrockInference({
+    createClient: () => ({ send: async () => converse }),
+    timers: { setTimeout: () => 0, clearTimeout: () => {} },
+  });
+  const reads = { guestSource: 0 };
+  const body = new TextEncoder().encode(JSON.stringify({ prompt: PROMPT }));
+  const outcome = await runPreInvocationPipeline(
+    {
+      method: "POST",
+      contentType: "application/json",
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(body);
+          controller.close();
+        },
+      }),
+      readGuestSource: () => {
+        reads.guestSource += 1;
+        return null;
+      },
+    },
+    {
+      auth: {
+        hasSessionCookie: async () => true,
+        lookupVerifiedUser: async () => ({ userId: OWNER }),
+      },
+      policy: INFERENCE_POLICY,
+      readIntegrationConfig: () =>
+        integrationConfigFromEnv({
+          BEDROCK_MODEL_ID: "eu.amazon.nova-2-lite-v1:0",
+          BEDROCK_REGION: "eu-west-1",
+        }),
+      admission: { admit: async () => "admitted" },
+      inference,
+    },
+  );
+  assert.equal(outcome.ok, true);
+  const { ok, ...fields } = outcome;
+  assert.equal(ok, true);
+  assert.deepEqual(Object.keys(fields).sort(), ["actor", "prompt", "result"]);
+  const { instance, store } = service();
+  const created = await instance.create(fields);
+  assert.equal(created.ok, true);
+  assert.equal(store.log.inserts, 1);
+  assert.deepEqual(
+    store.rows.map((r) => r.owner_id),
+    [OWNER],
+  );
+  assert.equal(reads.guestSource, 0, "no header or address read for an owner");
+  assert.equal(created.value.answer, ANSWER);
+  // The old field name is refused: no implicit adapter exists.
+  const { result, ...rest } = fields;
+  failed(
+    await instance.create({ ...rest, inferenceResult: result }),
+    RECEIPT_FAILURES.SERVICE_UNAVAILABLE,
+  );
 });
 
 test("an empty answer is a valid receipt", async () => {
   const { instance } = service();
   const result = await instance.create(
-    request({ inferenceResult: inferenceResult({ answer: "" }) }),
+    request({ result: inferenceResult({ answer: "" }) }),
   );
   assert.equal(result.ok, true);
   assert.equal(result.value.answer, "");

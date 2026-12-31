@@ -183,8 +183,8 @@ test("at most three attempts; only a confirmed conflict retries", () => {
   );
   assert.equal(
     orchestrator.match(/\bfor \(/g).length,
-    2,
-    "the attempt loop and the row scan",
+    1,
+    "only the attempt loop",
   );
   assert.doesNotMatch(orchestrator, /\bwhile\s*\(|setTimeout|retry\(|\bdo \{/);
   const loop = between(
@@ -221,7 +221,9 @@ test("the answer is returned only after a confirmed insert", () => {
 
 test("every signature is verified against the manifest before the row is built", () => {
   const signAt = orchestrator.indexOf("signer.sign(");
-  const verifyAt = orchestrator.indexOf("verifySignedEnvelope(envelope, key)");
+  const verifyAt = orchestrator.indexOf(
+    "await verifySignedEnvelope(signedResult.value, key)",
+  );
   const rowAt = orchestrator.indexOf("deriveReceiptRow({\n        envelope");
   const insertAt = orchestrator.indexOf("store.insertComplete(row)");
   assert.ok(
@@ -229,13 +231,16 @@ test("every signature is verified against the manifest before the row is built",
   );
   assert.match(
     orchestrator,
-    /if \(!\(await verifySignedEnvelope\(envelope, key\)\)\) \{\s*return failure\(RECEIPT_FAILURES\.NO_RECEIPT\);/,
+    /const envelope = await verifySignedEnvelope\(signedResult\.value, key\);\s*if \(envelope === null\) \{\s*return failure\(RECEIPT_FAILURES\.NO_RECEIPT\);/,
   );
   const signingKey = code(SIGNING_KEY);
+  // One strict frozen copy is validated, verified and returned.
   assert.match(
     signingKey,
-    /await verifyReceipt\(envelope, signingKey\.manifest\)/,
+    /const validated = validateReceiptEnvelopeV1\(envelope\);\s*if \(!validated\.ok\) \{\s*return null;\s*\}\s*const copy = validated\.value;\s*const verdict = await verifyReceipt\(copy, signingKey\.manifest\);/,
   );
+  assert.match(signingKey, /return copy;/);
+  assert.doesNotMatch(signingKey, /verifyReceipt\(envelope/);
   assert.match(signingKey, /v\.verified === true &&/);
   assert.match(
     signingKey,
@@ -304,7 +309,17 @@ test("prompt and answer never reach a row, SQL, logger or error", () => {
       path,
     );
   }
-  const rowBuild = between(orchestrator, "const row = Object.freeze({", "});");
+  const derive = between(
+    orchestrator,
+    "export async function deriveReceiptRow",
+    "export function createAuthenticatedReceiptService",
+  );
+  assert.doesNotMatch(
+    derive,
+    /\bprompt\b|\banswer\b/,
+    "no content input to the row",
+  );
+  const rowBuild = between(derive, "return Object.freeze({", "});");
   assert.doesNotMatch(rowBuild, /prompt|answer/);
   assert.deepEqual(
     [...rowBuild.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]),
@@ -320,6 +335,78 @@ test("prompt and answer never reach a row, SQL, logger or error", () => {
     ],
   );
   assert.doesNotMatch(store, /prompt|answer/);
+});
+
+test("no substring content heuristic exists; the guarantee is structural", () => {
+  for (const path of NEW_MODULES) {
+    const text = code(path);
+    assert.doesNotMatch(text, /CONTENT_CANARY|containsContent/, path);
+    assert.doesNotMatch(text, /\.includes\((prompt|answer|text)\b/, path);
+  }
+});
+
+test("after signing only the validated copy is used for the row, insert and result", () => {
+  const loop = between(
+    orchestrator,
+    "for (let attempt = 1;",
+    "async create(input)",
+  );
+  const call = "await verifySignedEnvelope(signedResult.value, key)";
+  const afterVerify = loop.slice(loop.indexOf(call) + call.length);
+  assert.doesNotMatch(afterVerify, /signedResult|\bsigned\b/);
+  assert.equal(loop.match(/signedResult\.value/g).length, 1);
+  assert.match(afterVerify, /deriveReceiptRow\(\{\s*envelope,/);
+  assert.match(afterVerify, /\{ answer: built\.value\.answer, envelope \}/);
+});
+
+test("the receipt service input is exactly the pipeline fields { actor, prompt, result }", () => {
+  assert.match(
+    orchestrator,
+    /const CREATE_KEYS = Object\.freeze\(\["actor", "prompt", "result"\]\);/,
+  );
+  assert.match(
+    code(PAYLOAD),
+    /const SOURCE_KEYS = Object\.freeze\(\["actor", "prompt", "result"\]\);/,
+  );
+  for (const path of NEW_MODULES) {
+    assert.doesNotMatch(code(path), /\binferenceResult\b/, path);
+  }
+  assert.match(
+    code("lib/inference/pipeline.mjs"),
+    /return Object\.freeze\(\{ ok: true, actor, prompt, result \}\);/,
+  );
+});
+
+test("one provider request ID contract, shared by the adapter and the receipt layer", () => {
+  const shared = code("lib/inference/provider-request-id.mjs");
+  assert.match(
+    shared,
+    /const PROVIDER_REQUEST_ID = \/\^\[A-Za-z0-9\]\[A-Za-z0-9\._:-\]\{7,127\}\$\/;/,
+  );
+  for (const path of ["lib/server/bedrock-inference.mjs", PAYLOAD]) {
+    const text = code(path);
+    assert.match(
+      text,
+      /import \{ isProviderRequestId \} from "\.\.\/inference\/provider-request-id\.mjs";/,
+      path,
+    );
+    assert.doesNotMatch(text, /PROVIDER_REQUEST_ID|\\x21|\\x7e/, path);
+  }
+});
+
+test("the store validates signature_der with the strict DER parser before connecting", () => {
+  assert.match(
+    store,
+    /import \{ derBytesToP1363 \} from "\.\.\/crypto\/der-signature\.mjs";/,
+  );
+  assert.match(store, /return der !== null && derBytesToP1363\(der\)\.ok;/);
+  assert.match(
+    store,
+    /!isStrictDerSignatureValue\(values\.signature_der\) \|\|/,
+  );
+  // Validation only: the stored value is the original text.
+  assert.match(store, /values\.signature_der,\s*values\.key_id,\s*\];/);
+  assert.doesNotMatch(store, /normalizeS|lowS|toBytes\(|encodeBase64Url/);
 });
 
 test("no module reads the environment or fetches the manifest", () => {

@@ -37,7 +37,7 @@ for (const method of ["log", "info", "warn", "error", "debug", "trace"]) {
 const input = (overrides = {}) => ({
   actor: actor(),
   prompt: PROMPT,
-  inferenceResult: inferenceResult(),
+  result: inferenceResult(),
   applicationVersion: APP_VERSION,
   sequence: 1,
   previousReceiptHash: null,
@@ -151,37 +151,37 @@ test("invalid values are refused with one fixed category and no content", async 
     "prompt over 4000 bytes": { prompt: "a".repeat(4001) },
     "lone surrogate prompt": { prompt: "a\udc00" },
     "answer over 16 KiB": {
-      inferenceResult: inferenceResult({ answer: "a".repeat(16 * 1024 + 1) }),
+      result: inferenceResult({ answer: "a".repeat(16 * 1024 + 1) }),
     },
     "lone surrogate answer": {
-      inferenceResult: inferenceResult({ answer: "\ud800" }),
+      result: inferenceResult({ answer: "\ud800" }),
     },
     "short provider ID": {
-      inferenceResult: inferenceResult({ providerRequestId: "short" }),
+      result: inferenceResult({ providerRequestId: "short" }),
     },
     "provider ID with space": {
-      inferenceResult: inferenceResult({ providerRequestId: "has a space x" }),
+      result: inferenceResult({ providerRequestId: "has a space x" }),
     },
     "provider ID over 128": {
-      inferenceResult: inferenceResult({ providerRequestId: "a".repeat(129) }),
+      result: inferenceResult({ providerRequestId: "a".repeat(129) }),
     },
     "non-ASCII provider ID": {
-      inferenceResult: inferenceResult({ providerRequestId: "requestidé0" }),
+      result: inferenceResult({ providerRequestId: "requestidé0" }),
     },
     "negative tokens": {
-      inferenceResult: inferenceResult({ inputTokens: -1 }),
+      result: inferenceResult({ inputTokens: -1 }),
     },
     "output tokens over 512": {
-      inferenceResult: inferenceResult({ outputTokens: 513 }),
+      result: inferenceResult({ outputTokens: 513 }),
     },
     "fractional tokens": {
-      inferenceResult: inferenceResult({ inputTokens: 1.5 }),
+      result: inferenceResult({ inputTokens: 1.5 }),
     },
     "stop reason": {
-      inferenceResult: inferenceResult({ stopReason: "tool_use" }),
+      result: inferenceResult({ stopReason: "tool_use" }),
     },
     "result extra field": {
-      inferenceResult: { ...inferenceResult(), raw: SECRET },
+      result: { ...inferenceResult(), raw: SECRET },
     },
     "uppercase version": { applicationVersion: "A".repeat(40) },
     "short version": { applicationVersion: "a".repeat(39) },
@@ -248,7 +248,7 @@ test("input objects: exact plain data only; getters never run; Proxies fail clos
       }),
     }),
     input({
-      inferenceResult: new Proxy(inferenceResult(), {
+      result: new Proxy(inferenceResult(), {
         ownKeys() {
           throw new Error(SECRET);
         },
@@ -279,7 +279,7 @@ test("the owner ID is used exactly as given: no trim or normalization", () => {
     const source = validateReceiptSource({
       actor: actor(userId),
       prompt: PROMPT,
-      inferenceResult: inferenceResult(),
+      result: inferenceResult(),
     });
     assert.equal(source.ownerId, userId);
   }
@@ -288,7 +288,7 @@ test("the owner ID is used exactly as given: no trim or normalization", () => {
     validateReceiptSource({
       actor: actor(),
       prompt: PROMPT,
-      inferenceResult: inferenceResult({ answer: "" }),
+      result: inferenceResult({ answer: "" }),
     }),
   );
 });

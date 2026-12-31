@@ -25,10 +25,12 @@
 | `lib/server/receipt-signing-key.mjs` | Active-key selection and post-signature verification |
 | `lib/server/receipt-store.mjs` | The two fixed SQL statements over `public.receipts` |
 | `lib/server/authenticated-receipt.mjs` | The receipt-or-nothing orchestrator with bounded conflict retry |
+| `lib/inference/provider-request-id.mjs` | The single provider request ID contract, shared with the Bedrock adapter |
 | `tests/authenticated-receipt-payload.test.mjs` | 11 tests: builder, source validation, active-key selection |
-| `tests/receipt-store.test.mjs` | 14 tests: SQL, connection lifecycle, hostile result shapes |
-| `tests/authenticated-receipt.test.mjs` | 22 tests: orchestration, failures and simulated concurrency |
-| `tests/authenticated-receipt-guards.test.mjs` | 13 source guards |
+| `tests/receipt-store.test.mjs` | 16 tests: SQL, connection lifecycle, hostile result shapes, strict DER |
+| `tests/authenticated-receipt.test.mjs` | 29 tests: orchestration, failures, simulated concurrency, the frozen envelope copy, the pipeline integration |
+| `tests/provider-request-id.test.mjs` | 5 tests: the shared provider request ID contract |
+| `tests/authenticated-receipt-guards.test.mjs` | 18 source guards |
 | `tests/helpers/receipt-fixtures.mjs` | Synthetic key, manifest, mocked KMS and in-memory store |
 
 Existing tests and guards were updated only where the new shape or the new store required it:
@@ -50,7 +52,7 @@ The success outcome of `runPreInvocationPipeline` is now `{ ok: true, actor, pro
 
 ## Payload builder
 
-`buildAuthenticatedReceiptPayload({ actor, prompt, inferenceResult, applicationVersion, sequence, previousReceiptHash, keyId }, seams?)`:
+`buildAuthenticatedReceiptPayload({ actor, prompt, result, applicationVersion, sequence, previousReceiptHash, keyId }, seams?)`:
 - **On success:** returns `{ ok: true, value: { payload, ownerId, prompt, answer } }`.
 - **On failure:** returns only `{ ok: false, category: "invalid_input" }`.
 - **Seams (tests only):** `clock`, `generateReceiptId` and `randomBytes`.
@@ -59,9 +61,9 @@ The success outcome of `runPreInvocationPipeline` is now `{ ok: true, actor, pro
 - `actor`: exactly `{ type: "authenticated", userId }`.
 - `userId`: Unicode scalars, 1–512 UTF-8 bytes, used exactly as given (no trim, no normalization).
 - `prompt`: Unicode scalars, 1–4,000 UTF-8 bytes.
-- `inferenceResult`: exactly `{ answer, providerRequestId, inputTokens, outputTokens, stopReason }`.
+- `result`: exactly `{ answer, providerRequestId, inputTokens, outputTokens, stopReason }`, the Bedrock adapter's typed value.
   - `answer`: Unicode scalars, 0–16 KiB.
-  - `providerRequestId`: printable ASCII without spaces, 8–128 characters.
+  - `providerRequestId`: `isProviderRequestId` from `lib/inference/provider-request-id.mjs`, the same function the Bedrock adapter uses: `^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$`. That is 8–128 ASCII characters, the first alphanumeric, the rest alphanumerics or `.` `_` `:` `-`. No space, quote, backslash, slash, control character or non-ASCII. The receipt layer never widens the adapter's contract; one test runs both layers over the same accepted and refused values.
   - tokens: non-negative safe integers, with output at most 512.
   - `stopReason`: `end_turn` or `max_tokens`.
 - `applicationVersion`: exactly 40 lowercase hex characters.
@@ -88,7 +90,13 @@ The result passes through `validateReceiptPayloadV1`.
 
 The manifest is never fetched over HTTP; the future composition passes the local `public/keys/v1.json`. The KMS key ARN stays injected separately into the signer. None of these modules reads the environment.
 
-**Binding.** After every signature and before any insert, `verifySignedEnvelope` runs `verifyReceipt(envelope, validatedManifest)`. It requires exactly `verified: true`, schema `valid`, payload hash `match`, key `found` and signature `valid`, and both key IDs must equal the active key ID.
+**Binding.** After every signature and before any insert, `verifySignedEnvelope(signerValue, key)`:
+1. runs `validateReceiptEnvelopeV1` on the signer's value and keeps only the strict, deeply frozen copy;
+2. runs `verifyReceipt(copy, validatedManifest)` and requires exactly `verified: true`, schema `valid`, payload hash `match`, key `found` and signature `valid`;
+3. requires both key IDs of the copy to equal the active key ID;
+4. returns that verified copy, or `null`.
+
+The orchestrator uses **only** the returned copy for the row, the insert and the success result. The signer's own object is never read again. A test signer returns a valid but mutable envelope and changes its sequence, predecessor, hash, signature and key ID after validation: the row and the result stay bound to the frozen copy and still verify. A malformed signer envelope is `NO_RECEIPT` with no insert.
 
 This is what ties the ARN the signer used to the manifest fingerprint. If the ARN points to any other key, the signature does not verify and nothing is inserted. The test signs with an unrelated key and with the retired key: both give `NO_RECEIPT` with zero inserts.
 
@@ -124,7 +132,14 @@ insert into public.receipts
 - Anything else or any exception → `unavailable`. A `23505` unique-violation exception is also `unavailable`; it is never read as a conflict.
 - Error text and SQL detail are never read.
 
-The row is validated before any connection opens. It must have exactly the eight columns, a UUID v4, a valid owner, a consistent sequence and predecessor, a canonical payload of 1–4,096 bytes, strict hashes and key ID, and a strict DER value.
+The row is validated before any connection opens. It must have exactly the eight columns, a UUID v4, a valid owner, a consistent sequence and predecessor, a canonical payload of 1–4,096 bytes, and strict hashes and key ID.
+
+**DER validation in the store.** `isStrictDerSignatureValue` (in `receipt-store.mjs`, called by `receiptRowParameters`) requires `signature_der` to be strict unpadded base64url of 1–80 bytes **and** to pass the existing strict P-256 parser `derBytesToP1363`. That parser checks exact tags, minimal lengths and integers, no trailing bytes and `1 <= r, s <= n - 1`, and requires byte-identical re-encoding.
+- Parsing is validation only: the P1363 output is discarded, and the original base64url text is the insert parameter.
+- High-S is accepted, never normalized. The real Task 6.2 KMS value (high-S) and a synthetic high-S value both pass, unchanged.
+- Base64url that is not DER (`MEUCIQ`, random bytes, raw P1363), truncated or trailing-byte DER, wrong tags, non-minimal lengths or integers, and zero or out-of-range scalars fail before any connector or `client.query` call.
+
+DER is therefore validated in three places: the KMS adapter's response parser (Task 8.1), `verifyReceipt` on the frozen copy, and the store before connecting.
 
 The store has:
 - no UPDATE, DELETE, TRUNCATE, DDL, advisory lock, Data API, transaction or pool;
@@ -154,13 +169,29 @@ Before the insert, `deriveReceiptRow` checks again that:
 - the signature key ID equals the payload signing key ID;
 - the row has exactly the eight approved columns.
 
-**Prompt and answer in the row.** The primary guarantee is structural: the strict payload schema has no field that can hold the prompt or the answer. As a defense-in-depth canary, a prompt or answer of at least 32 characters that appears verbatim in any row value refuses the receipt (`NO_RECEIPT`).
+**Prompt and answer in the row.** The guarantee is structural, and there is no text search:
+- the payload schema is closed and has no field that can hold the prompt or the answer;
+- the content binding stores only salted SHA-256 hashes of them;
+- `deriveReceiptRow` does not receive the prompt or the answer at all, and builds every column from the verified envelope and the authoritative owner ID;
+- no code assigns the prompt or the answer to any metadata field (guarded).
 
-Shorter texts are not searched, because they can coincide with fixed field text such as `user`; a 4-character prompt `user` is tested to still succeed. The tests also assert that the canary prompt and answer never appear in a stored row.
+An earlier draft also refused a receipt when a long prompt or answer appeared verbatim in a row value. That check was removed. Equal values do not mean content flowed into metadata, and legitimate public values can be equal to user text: for example, a user may paste the public active key ID as the prompt.
+
+Regression tests confirm that all of these still create a receipt:
+- the active key ID used as the prompt;
+- the active key ID used as the answer;
+- a long prompt equal to fixed canonical payload text;
+- a provider request ID equal to part of the prompt.
+
+The same tests check that the canonical payload and the row hold only the approved fields, that two receipts differing only in prompt and answer differ only in the two content-binding hashes, and that the binding still verifies the exact texts and refuses any other.
 
 ## Orchestrator and retry bound
 
-`createAuthenticatedReceiptService({ store, createSigner, manifest, applicationVersion, seams? })` returns a frozen `{ create }`. `create({ actor, prompt, inferenceResult })` returns:
+`createAuthenticatedReceiptService({ store, createSigner, manifest, applicationVersion, seams? })` returns a frozen `{ create }`.
+
+`create({ actor, prompt, result })` takes exactly the fields of the pipeline's success outcome `{ ok: true, actor, prompt, result }`, with exact own enumerable keys and no adapter or rename in between. The old name `inferenceResult` is refused. An integration test takes the real `runPreInvocationPipeline` success outcome (verified session, admission, the real Bedrock adapter with a mocked client), passes `{ actor, prompt, result }` straight to `create`, and reaches `inserted`. The owner comes only from the Auth lookup, and the guest address source is never read.
+
+It returns:
 - `{ ok: true, value: { answer, envelope } }`, only after `inserted`;
 - `{ ok: false, error }`, with one of three fixed codes:
   - `NO_RECEIPT`: a signer, configuration, manifest, verification or row-consistency failure;
@@ -204,27 +235,34 @@ These tests use the real KMS signer with a mocked client backed by a local P-256
 
 ## Mutations
 
-Each mutation was applied and run, and the file was restored and checked by SHA-256. All 12 were killed.
+Each mutation was applied and run, and the file was restored and checked by SHA-256. All 19 were killed.
 
 | Mutation | Failing tests |
 | --- | --- |
-| answer returned before the insert | 11 |
+| answer returned before the insert | 17 |
 | `conflict` treated as success | 5 |
-| stale envelope reused after a conflict | 4 |
+| stale envelope reused after a conflict | 5 |
 | stale-envelope comparison removed | 2 |
 | unbounded retries (100 attempts) | 2 |
 | database error retried | 2 |
-| owner accepted from a non-authoritative field | 1 |
-| signature verification removed | 3 |
+| owner accepted from a non-authoritative field | 2 |
+| signature verification removed | 1 |
 | wrong predecessor hash | 4 |
 | sequence skips a number | 5 |
 | SQL built by string interpolation | 3 |
 | `app/api/infer/route.ts` created | 3 |
+| provider request ID widened to printable ASCII | 2 |
+| provider request ID accepts quote and backslash | 2 |
+| substring content canary reintroduced | 4 |
+| original signer envelope used after validation | 3 |
+| `validateReceiptEnvelopeV1` removed | 2 |
+| store accepts base64url that is not DER | 2 |
+| external interface renamed back to `inferenceResult` | 26 |
 
 ## Validation
 
 - `npm ci --ignore-scripts`, format check, lint (1 existing warning), typecheck and build: pass.
-- Node tests: 469/469 (408 before + 1 pipeline test + 60 new).
+- Node tests: 488/488 (408 before Task 8.2 + 80 for this phase).
 - Browser harnesses: Task 5.2 17/17, KMS vector 17/17, verifier 40/40.
 - `git diff --check`: clean.
 - Audit: unchanged, with 3 entries for the one documented advisory GHSA-q747-mqgr-4gh7.
@@ -237,4 +275,4 @@ Each mutation was applied and run, and the file was restored and checked by SHA-
 - **Simulated concurrency:** the in-memory store reproduces the unique rule and interleaving, not PostgreSQL isolation or latency.
 - **Mocked KMS:** the adapter's real-KMS semantics rest on the separate Task 6.2 vector.
 - **No composition:** nothing wires these modules to the environment, the KMS key ARN or the embedded manifest yet.
-- **Content canary:** the substring check covers texts of at least 32 characters only. The structural schema guarantee covers every length.
+- **Content safety is structural:** it rests on the closed schema, row derivation from the envelope only, and source guards, not on any runtime text search.

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+
+import { p256 } from "@noble/curves/nist.js";
 
 import {
   INSERT_RESULTS,
@@ -8,8 +11,10 @@ import {
   RECEIPT_READ_LATEST_SQL,
   RECEIPT_ROW_COLUMNS,
   createReceiptStore,
+  isStrictDerSignatureValue,
   receiptRowParameters,
 } from "../lib/server/receipt-store.mjs";
+import { encodeBase64Url } from "../lib/schema/primitives.mjs";
 import { OWNER } from "./helpers/receipt-fixtures.mjs";
 
 // Synthetic values only. No database is contacted.
@@ -17,6 +22,23 @@ const SECRET = "SECRET-CANARY detail owner payload";
 const HASH = "H".repeat(42) + "A";
 const KEY_ID = "K".repeat(42) + "A";
 const RECEIPT_ID = "00000000-0000-4000-8000-000000000001";
+const N = p256.Point.Fn.ORDER;
+const SECRET_KEY = p256.utils.randomSecretKey();
+const derOf = (r, s) => new p256.Signature(r, s).toBytes("der");
+const lowS = p256.Signature.fromBytes(
+  p256.sign(new Uint8Array([1, 2, 3]), SECRET_KEY, { lowS: true }),
+  "compact",
+);
+/** A strict DER signature value (low-S), as the store receives it. */
+const DER = encodeBase64Url(derOf(lowS.r, lowS.s));
+const HIGH_S_DER = encodeBase64Url(derOf(lowS.r, N - lowS.s));
+/** The real Task 6.2 KMS signature value (high-S DER). */
+const KMS_DER = JSON.parse(
+  readFileSync(
+    new URL("./vectors/kms/preview-kms-vector-v1.json", import.meta.url),
+    "utf8",
+  ),
+).envelope.signature.value;
 
 let fetchCalls = 0;
 globalThis.fetch = async () => {
@@ -35,7 +57,7 @@ const row = (overrides = {}) => ({
   previous_receipt_hash: null,
   canonical_payload: '{"schema_version":"1.0"}',
   payload_hash: HASH,
-  signature_der: "MEUCIQ",
+  signature_der: DER,
   key_id: KEY_ID,
   ...overrides,
 });
@@ -294,7 +316,7 @@ test("insertComplete: exact parameters, inserted only for the expected receipt I
         null,
         '{"schema_version":"1.0"}',
         HASH,
-        "MEUCIQ",
+        DER,
         KEY_ID,
       ],
     },
@@ -409,6 +431,91 @@ test("insertComplete: an invalid row never reaches the database", async () => {
   }
   assert.equal(receiptRowParameters(row()).length, 8);
   assert.equal(getterRuns.count, 0);
+});
+
+test("signature_der: strict DER only; valid KMS and high-S DER pass and are stored unchanged", async () => {
+  for (const value of [DER, HIGH_S_DER, KMS_DER]) {
+    assert.equal(isStrictDerSignatureValue(value), true);
+    const { store, log } = mockPg(() => ({
+      rows: [{ receipt_id: RECEIPT_ID }],
+    }));
+    assert.equal(
+      await store.insertComplete(row({ signature_der: value })),
+      INSERT_RESULTS.INSERTED,
+    );
+    // Parsing is validation only: the exact base64url text is the parameter.
+    assert.equal(log.queries[0].values[6], value);
+  }
+  const kmsDer = Buffer.from(KMS_DER, "base64url");
+  assert.ok(
+    p256.Signature.fromBytes(kmsDer, "der").s > N / 2n,
+    "KMS DER is high-S",
+  );
+});
+
+test("signature_der: base64url that is not strict DER never reaches a connection", async () => {
+  const der = Buffer.from(DER, "base64url");
+  const body = der.subarray(2);
+  const nonMinimalR = (() => {
+    const sig = p256.Signature.fromBytes(der, "der");
+    const hex = (n) =>
+      n
+        .toString(16)
+        .padStart(64, "0")
+        .match(/../g)
+        .map((x) => parseInt(x, 16));
+    const rb = [0, 0, ...hex(sig.r)];
+    const sb = [0, ...hex(sig.s)];
+    const inner = [0x02, rb.length, ...rb, 0x02, sb.length, ...sb];
+    return Uint8Array.from([0x30, inner.length, ...inner]);
+  })();
+  const cases = {
+    "short base64url (not DER)": "MEUCIQ",
+    "random 64 bytes": encodeBase64Url(new Uint8Array(64).fill(7)),
+    "raw P1363": encodeBase64Url(p256.sign(new Uint8Array([1]), SECRET_KEY)),
+    truncated: encodeBase64Url(der.subarray(0, der.length - 1)),
+    "trailing byte": encodeBase64Url(Uint8Array.from([...der, 0])),
+    "wrong outer tag": encodeBase64Url(
+      Uint8Array.from([0x31, ...der.subarray(1)]),
+    ),
+    "non-minimal length": encodeBase64Url(
+      Uint8Array.from([0x30, 0x81, body.length, ...body]),
+    ),
+    "non-minimal integer": encodeBase64Url(nonMinimalR),
+    "zero r": encodeBase64Url(
+      Uint8Array.from([0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01]),
+    ),
+    "r out of range": encodeBase64Url(
+      (() => {
+        const n = N.toString(16)
+          .match(/../g)
+          .map((x) => parseInt(x, 16));
+        const r = [0, ...n];
+        const inner = [0x02, r.length, ...r, 0x02, 0x01, 0x01];
+        return Uint8Array.from([0x30, inner.length, ...inner]);
+      })(),
+    ),
+    "padded base64": DER + "=",
+    "standard base64 alphabet":
+      Buffer.from(der)
+        .toString("base64")
+        .replace(/=+$/, "")
+        .replace(/-/g, "+") + "+",
+    empty: "",
+  };
+  for (const [name, value] of Object.entries(cases)) {
+    assert.equal(isStrictDerSignatureValue(value), false, name);
+    const { store, log } = mockPg(() => ({
+      rows: [{ receipt_id: RECEIPT_ID }],
+    }));
+    assert.equal(
+      await store.insertComplete(row({ signature_der: value })),
+      INSERT_RESULTS.UNAVAILABLE,
+      name,
+    );
+    assert.equal(log.connectors, 0, name);
+    assert.equal(log.queries.length, 0, name);
+  }
 });
 
 test("results never carry owner, payload, SQL or error detail", async () => {
