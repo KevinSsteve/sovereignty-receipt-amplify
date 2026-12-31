@@ -17,21 +17,10 @@
       "Resource": "{{signin_service_principal_arn}}"
     },
     {
-      "Sid": "BedrockInvokeApprovedProfile",
+      "Sid": "BedrockInvokeApprovedModelInRegion",
       "Effect": "Allow",
       "Action": "bedrock:InvokeModel",
-      "Resource": "{{bedrock_profile_arn}}"
-    },
-    {
-      "Sid": "BedrockInvokeDestinationModelsViaProfile",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": ["{{bedrock_destination_model_arns}}"],
-      "Condition": {
-        "StringEquals": {
-          "bedrock:InferenceProfileArn": "{{bedrock_profile_arn}}"
-        }
-      }
+      "Resource": "{{bedrock_model_arn}}"
     },
     {
       "Sid": "KmsSignEnvironmentKey",
@@ -72,24 +61,25 @@
       "Resource": "{{environment_arn}}/deployment/*"
     },
     {
-      "Sid": "DenyBedrockOutsideApprovedRoute",
+      "Sid": "DenyBedrockOutsideApprovedModel",
       "Effect": "Deny",
       "Action": "bedrock:InvokeModel*",
-      "NotResource": [
-        "{{bedrock_profile_arn}}",
-        "{{bedrock_destination_model_arns}}"
-      ]
+      "NotResource": "{{bedrock_model_arn}}"
     },
     {
-      "Sid": "DenyFoundationModelWithoutApprovedProfile",
+      "Sid": "DenyAnyInferenceProfile",
       "Effect": "Deny",
       "Action": "bedrock:InvokeModel*",
-      "Resource": "arn:aws:bedrock:*::foundation-model/*",
+      "Resource": "*",
       "Condition": {
-        "StringNotEquals": {
-          "bedrock:InferenceProfileArn": "{{bedrock_profile_arn}}"
-        }
+        "Null": { "bedrock:InferenceProfileArn": "false" }
       }
+    },
+    {
+      "Sid": "DenyBedrockStreaming",
+      "Effect": "Deny",
+      "Action": "bedrock:InvokeModelWithResponseStream",
+      "Resource": "*"
     },
     {
       "Sid": "DenyKmsSignOtherKeys",

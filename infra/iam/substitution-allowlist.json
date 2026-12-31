@@ -22,10 +22,6 @@
     },
     { "symbol": "<<ACCOUNT:ID>>", "template": "{{account}}" },
     {
-      "symbol": "<<ACCOUNT:BEDROCK_PROFILE_ARN>>",
-      "template": "{{bedrock_profile_arn}}"
-    },
-    {
       "symbol": "<<ACCOUNT:BUILD_LOG_GROUP>>",
       "template": "{{build_log_group_arn}}:*"
     },
