@@ -202,11 +202,25 @@ test("historical v1 material is unchanged in the repository", () => {
   }
 });
 
-test("/api/infer exists (Task 8.2 complete); Task 7.M complete with M5-E evidence; Tasks 7.4 and 8.3 stay open", () => {
-  assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
+test("/api/infer exists (Task 8.2 reopened); Task 7.M complete with M5-E evidence; Tasks 7.4, 8.3 and 10.1 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.M /m, "7.M");
-  assert.match(tasks, /^- \[x\] \*\*8\.2 /m, "8.2");
+  assert.match(tasks, /^- \[ \] \*\*8\.2 /m, "8.2 reopened");
+  for (const id of ["7.4", "8.3", "10.1"]) {
+    assert.match(
+      tasks,
+      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      id,
+    );
+  }
+  assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
+  for (const doc of [
+    "docs/evidence/receipts/authenticated-infer-route-live.md",
+    "docs/evidence/receipts/receipt-chain-order-defect.md",
+  ]) {
+    assert.ok(tasks.includes(doc), doc);
+    assert.equal(existsSync(join(root, doc)), true, doc);
+  }
   for (const id of ["7.4", "8.3"]) {
     assert.match(
       tasks,
