@@ -1,9 +1,19 @@
 // Task 8.2: the receipt runtime composition (configuration, manifest and
 // lazy construction). Mocks only: no database, no KMS, no network.
 
+// Tripwires first: installed before any module under test evaluates.
+import { consoleCalls, network } from "./helpers/tripwires.mjs";
+
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+
+import { encodeBase64 } from "../lib/crypto/base64.mjs";
+import {
+  importManifestKey,
+  spkiFingerprint,
+} from "../lib/crypto/key-manifest.mjs";
+import { createAsyncLazyValue } from "../lib/server/lazy-value.mjs";
 
 import { RECEIPT_FAILURES } from "../lib/server/authenticated-receipt.mjs";
 import { createKmsReceiptSigner } from "../lib/server/kms-receipt-signer.mjs";
@@ -17,11 +27,7 @@ import {
 } from "../lib/server/receipt-runtime.mjs";
 import { createReceiptStore } from "../lib/server/receipt-store.mjs";
 import { verifyReceipt } from "../lib/crypto/receipt-verifier.mjs";
-import {
-  RUNTIME_APP_VERSION,
-  blockNetwork,
-  captureConsole,
-} from "./helpers/infer-fixtures.mjs";
+import { RUNTIME_APP_VERSION } from "./helpers/infer-fixtures.mjs";
 import {
   ACCOUNT,
   ANSWER,
@@ -35,8 +41,6 @@ import {
   mockKms,
 } from "./helpers/receipt-fixtures.mjs";
 
-const network = blockNetwork();
-const consoleCalls = captureConsole();
 const COMMITTED = JSON.parse(
   readFileSync(new URL("../public/keys/v1.json", import.meta.url), "utf8"),
 );
@@ -126,8 +130,6 @@ const BAD_VERSIONS = [
   null,
   0,
   "0".repeat(40),
-  "a".repeat(40),
-  "f".repeat(40),
   RUNTIME_APP_VERSION.slice(1),
   `${RUNTIME_APP_VERSION}0`,
   RUNTIME_APP_VERSION.toUpperCase(),
@@ -214,9 +216,9 @@ test("an accessor variable is refused without running the getter", () => {
   }
 });
 
-test("a valid configuration builds once: store, signer factory, service; nothing connects or signs", () => {
+test("a valid configuration builds once: store, signer factory, service; nothing connects or signs", async () => {
   const { calls, createStore, createSigner } = spies();
-  const runtime = createReceiptRuntime({
+  const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest: COMMITTED,
     createStore,
@@ -231,12 +233,12 @@ test("a valid configuration builds once: store, signer factory, service; nothing
   assert.equal(calls.connector, 0, "no database connection at build");
   assert.equal(calls.pgClient, 0);
   assert.equal(calls.kms, 0, "no KMS client at build");
-  assert.equal(network.fetchCalls, 0);
+  assert.deepEqual(network.attempts, []);
 });
 
-test("the runtime exposes only isReady and create, and never the ARN or version", () => {
+test("the runtime exposes only isReady and create, and never the ARN or version", async () => {
   const { createStore, createSigner } = spies();
-  const runtime = createReceiptRuntime({
+  const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest: COMMITTED,
     createStore,
@@ -276,7 +278,7 @@ for (const [label, env, manifest] of [
 ]) {
   test(`${label} builds a not-ready runtime that builds nothing`, async () => {
     const { calls, createStore, createSigner } = spies();
-    const runtime = createReceiptRuntime({
+    const runtime = await createReceiptRuntime({
       env,
       manifest: manifest ?? COMMITTED,
       createStore,
@@ -302,7 +304,7 @@ test("two active keys build a not-ready runtime", async () => {
   const a = await makeKey("active");
   const b = await makeKey("active");
   const { calls, createStore, createSigner } = spies();
-  const runtime = createReceiptRuntime({
+  const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest: manifestOf(a, b),
     createStore,
@@ -312,8 +314,8 @@ test("two active keys build a not-ready runtime", async () => {
   assert.equal(calls.store, 0);
 });
 
-test("a throwing store factory builds a not-ready runtime", () => {
-  const runtime = createReceiptRuntime({
+test("a throwing store factory builds a not-ready runtime", async () => {
+  const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest: COMMITTED,
     createStore: () => {
@@ -329,7 +331,7 @@ test("create() signs with the configured ARN and the manifest key, and persists 
   const kms = mockKms(key);
   const store = memoryStore();
   const signers = [];
-  const runtime = createReceiptRuntime({
+  const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest,
     createStore: () => store,
@@ -357,7 +359,7 @@ test("create() signs with the configured ARN and the manifest key, and persists 
   assert.equal(verdict.verified, true);
 });
 
-test("serverReceiptRuntime is one lazy value: nothing at import, one build per instance", () => {
+test("serverReceiptRuntime is one async lazy value: nothing at import, one build per instance", async () => {
   const saved = {
     arn: process.env[KMS_KEY_ARN_ENV],
     version: process.env[APPLICATION_VERSION_ENV],
@@ -365,11 +367,14 @@ test("serverReceiptRuntime is one lazy value: nothing at import, one build per i
   delete process.env[KMS_KEY_ARN_ENV];
   delete process.env[APPLICATION_VERSION_ENV];
   try {
-    const first = serverReceiptRuntime.get();
+    const pending = serverReceiptRuntime.get();
+    assert.ok(pending instanceof Promise);
+    assert.equal(serverReceiptRuntime.get(), pending, "one shared promise");
+    const first = await pending;
     assert.equal(first.isReady(), false, "fails closed without variables");
     process.env[KMS_KEY_ARN_ENV] = KEY_ARN;
     process.env[APPLICATION_VERSION_ENV] = RUNTIME_APP_VERSION;
-    assert.equal(serverReceiptRuntime.get(), first, "built once, reused");
+    assert.equal(await serverReceiptRuntime.get(), first, "built once, reused");
   } finally {
     for (const [name, value] of [
       [KMS_KEY_ARN_ENV, saved.arn],
@@ -378,6 +383,234 @@ test("serverReceiptRuntime is one lazy value: nothing at import, one build per i
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+  }
+});
+
+test("the async lazy value shares one initialization between concurrent callers", async () => {
+  let runs = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const lazy = createAsyncLazyValue(async () => {
+    runs += 1;
+    await gate;
+    return { value: runs };
+  });
+  const callers = [lazy.get(), lazy.get(), lazy.get()];
+  assert.equal(runs, 1);
+  release();
+  const values = await Promise.all(callers);
+  assert.equal(values[0], values[1]);
+  assert.equal(values[1], values[2]);
+  assert.equal(await lazy.get(), values[0]);
+  assert.equal(runs, 1);
+});
+
+test("a rejected initialization is not cached, and a sync throw becomes a rejection", async () => {
+  let runs = 0;
+  const lazy = createAsyncLazyValue(() => {
+    runs += 1;
+    if (runs === 1) throw new Error("first fails");
+    return Promise.resolve("ok");
+  });
+  await assert.rejects(lazy.get());
+  assert.equal(await lazy.get(), "ok");
+  assert.equal(await lazy.get(), "ok");
+  assert.equal(runs, 2);
+});
+
+// Manifest key import: fingerprint, canonical P-256 SPKI, Web Crypto.
+
+/** A manifest whose single active entry has the given SPKI bytes and ID. */
+const manifestWith = (spki, keyId) => ({
+  schema_version: "1.0",
+  keys: [
+    {
+      key_id: keyId,
+      key_spec: "ECC_NIST_P256",
+      key_usage: "SIGN_VERIFY",
+      algorithm: "ECDSA_SHA_256",
+      spki_der: encodeBase64(spki),
+      status: "active",
+      valid_from: "2030-01-01T00:00:00.000Z",
+    },
+  ],
+});
+const spkiOf = (key) =>
+  Uint8Array.from(Buffer.from(key.entry.spki_der, "base64"));
+async function exportedSpki(algorithm) {
+  const pair = await crypto.subtle.generateKey(algorithm, true, [
+    "sign",
+    "verify",
+  ]);
+  return new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+}
+
+test("the committed manifest passes importManifestKey and builds a ready runtime", async () => {
+  const imported = await importManifestKey(COMMITTED, COMMITTED_KEY_ID);
+  assert.equal(imported.ok, true);
+  const seen = [];
+  const { createStore, createSigner } = spies();
+  const runtime = await createReceiptRuntime({
+    env: validEnv(),
+    manifest: COMMITTED,
+    createStore,
+    createSigner,
+    importKey: async (manifest, keyId) => {
+      seen.push([manifest, keyId]);
+      return importManifestKey(manifest, keyId);
+    },
+  });
+  assert.equal(runtime.isReady(), true);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0][1], COMMITTED_KEY_ID);
+  assert.notEqual(seen[0][0], COMMITTED, "the validated copy, not the input");
+  assert.ok(Object.isFrozen(seen[0][0]) && Object.isFrozen(seen[0][0].keys));
+  assert.deepEqual(seen[0][0], COMMITTED);
+});
+
+const KEY_CASES = [
+  [
+    "a fingerprint mismatch",
+    async () => {
+      const key = await makeKey("active");
+      return manifestWith(spkiOf(key), "A".repeat(43));
+    },
+  ],
+  [
+    "a stale key ID (the previous key's fingerprint over a new SPKI)",
+    async () => {
+      const previous = await makeKey("active");
+      const next = await makeKey("active");
+      return manifestWith(spkiOf(next), previous.keyId);
+    },
+  ],
+  [
+    "a malformed SPKI with a matching fingerprint",
+    async () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(91));
+      return manifestWith(bytes, await spkiFingerprint(bytes));
+    },
+  ],
+  [
+    "a P-384 SPKI with a matching fingerprint",
+    async () => {
+      const spki = await exportedSpki({ name: "ECDSA", namedCurve: "P-384" });
+      return manifestWith(spki, await spkiFingerprint(spki));
+    },
+  ],
+  [
+    "an Ed25519 SPKI with a matching fingerprint",
+    async () => {
+      const spki = await exportedSpki({ name: "Ed25519" });
+      return manifestWith(spki, await spkiFingerprint(spki));
+    },
+  ],
+  [
+    "a non-canonical P-256 SPKI (trailing byte) with a matching fingerprint",
+    async () => {
+      const key = await makeKey("active");
+      const spki = new Uint8Array([...spkiOf(key), 0]);
+      return manifestWith(spki, await spkiFingerprint(spki));
+    },
+  ],
+];
+for (const [label, build] of KEY_CASES) {
+  test(`${label} builds a not-ready runtime: no store, no signer`, async () => {
+    const manifest = await build();
+    const keyId = manifest.keys[0].key_id;
+    assert.equal((await importManifestKey(manifest, keyId)).ok, false);
+    const { calls, createStore, createSigner } = spies();
+    const runtime = await createReceiptRuntime({
+      env: validEnv(),
+      manifest,
+      createStore,
+      createSigner,
+    });
+    assert.equal(runtime.isReady(), false);
+    assert.equal(calls.store, 0);
+    assert.deepEqual(calls.signer, []);
+    assert.equal(calls.kms, 0);
+  });
+}
+
+for (const [label, importKey] of [
+  [
+    "an import failure result",
+    async () => ({ ok: false, error: "INVALID_KEY" }),
+  ],
+  [
+    "a rejected import",
+    async () => {
+      throw new Error("RAW-ERROR-CANARY");
+    },
+  ],
+  ["a malformed import result", async () => ({ ok: "true" })],
+  ["a null import result", async () => null],
+]) {
+  test(`${label} builds a not-ready runtime: no store, no signer`, async () => {
+    const { calls, createStore, createSigner } = spies();
+    const runtime = await createReceiptRuntime({
+      env: validEnv(),
+      manifest: COMMITTED,
+      createStore,
+      createSigner,
+      importKey,
+    });
+    assert.equal(runtime.isReady(), false);
+    assert.equal(calls.store, 0);
+    assert.deepEqual(calls.signer, []);
+  });
+}
+
+test("an invalid manifest never reaches the key import", async () => {
+  const seen = [];
+  const runtime = await createReceiptRuntime({
+    env: validEnv(),
+    manifest: { schema_version: "1.0", keys: [] },
+    importKey: async (...args) => {
+      seen.push(args);
+      return { ok: true };
+    },
+  });
+  assert.equal(runtime.isReady(), false);
+  assert.equal(seen.length, 0);
+});
+
+test("the service uses the validated copy: later input mutation has no effect", async () => {
+  const key = await makeKey("active");
+  const manifest = manifestOf(key);
+  const kms = mockKms(key);
+  const runtime = await createReceiptRuntime({
+    env: validEnv(),
+    manifest,
+    createStore: () => memoryStore(),
+    createSigner: ({ keyId }) => kms.createSigner(keyId),
+  });
+  const other = await makeKey("active");
+  manifest.keys[0].spki_der = other.entry.spki_der;
+  manifest.keys[0].key_id = other.keyId;
+  const created = await runtime.create({
+    actor: actor(),
+    prompt: PROMPT,
+    result: inferenceResult(),
+  });
+  assert.equal(created.ok, true);
+  assert.equal(created.value.envelope.signature.key_id, key.keyId);
+});
+
+test("SHA-shaped values other than all-zero are accepted, repeated characters included", () => {
+  for (const value of [
+    RUNTIME_APP_VERSION,
+    "a".repeat(40),
+    "f".repeat(40),
+    "1".repeat(40),
+    `${"0".repeat(39)}1`,
+  ]) {
+    assert.equal(isDeployableApplicationVersion(value), true, value);
+    const env = validEnv({ [APPLICATION_VERSION_ENV]: value });
+    assert.equal(receiptRuntimeConfigFrom(env).ok, true, value);
   }
 });
 
@@ -391,5 +624,5 @@ test("the committed manifest has exactly one active key and is not modified", ()
 
 test("nothing logs and nothing reaches the network", () => {
   assert.equal(consoleCalls.length, 0);
-  assert.equal(network.fetchCalls, 0);
+  assert.deepEqual(network.attempts, []);
 });

@@ -165,22 +165,3 @@ export function fakeReadiness(answer = true, order = null) {
     }),
   };
 }
-
-/** No network: every fetch is recorded and refused. */
-export function blockNetwork() {
-  const state = { fetchCalls: 0 };
-  globalThis.fetch = async () => {
-    state.fetchCalls += 1;
-    throw new Error("network disabled in tests");
-  };
-  return state;
-}
-
-/** Records every console call so tests can prove nothing else is printed. */
-export function captureConsole() {
-  const calls = [];
-  for (const method of ["log", "info", "warn", "error", "debug", "trace"]) {
-    console[method] = (...args) => calls.push([method, args]);
-  }
-  return calls;
-}

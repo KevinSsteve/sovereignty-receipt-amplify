@@ -367,9 +367,10 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Progress (2026-12-31), route phase, task still open:**
     - **Done locally, with mocks only:** the permanent `POST /api/infer` route (`app/api/infer/route.ts`), the request flow (`lib/server/infer-handler.mjs`), the receipt runtime composition (`lib/server/receipt-runtime.mjs`) and the authenticated-only entry point `runAuthenticatedPreInvocationPipeline`. Evidence: `docs/evidence/receipts/authenticated-infer-route-local.md`.
     - **The route is authenticated-only until Task 10.1:** no session cookie returns 401 `INVALID_SESSION` before the guest source, admission, Bedrock, KMS and the database. `runPreInvocationPipeline` is unchanged for Task 10.1.
-    - **Fail closed:** an invalid `SOVEREIGNTY_KMS_KEY_ARN`, `SOVEREIGNTY_APPLICATION_VERSION` or key manifest returns 503 `SERVICE_UNAVAILABLE` before admission and Bedrock.
+    - **Fail closed before admission and Bedrock:** a malformed `SOVEREIGNTY_KMS_KEY_ARN` or `SOVEREIGNTY_APPLICATION_VERSION`, an invalid manifest, or an active key that fails `importManifestKey` (fingerprint, canonical P-256 SPKI, Web Crypto import) returns 503 `SERVICE_UNAVAILABLE`. The receipt runtime is initialized once per instance (async, shared by concurrent requests), only from the readiness check after Auth, policy and integration.
+    - **Known limits (revised 2026-12-31 after review):** a well-formed ARN of the wrong key is detected only after signing: no answer or receipt is released (`NO_RECEIPT`), but admission and Bedrock have already run. The application version is SHA-shaped only (40 lowercase hex, not all-zero) and is not proven to be a Git commit; manual Amplify deploys have no AWS-native Git attestation.
     - **Receipt-or-nothing:** the answer is returned only with the verified envelope and `persisted: true`, after the insert is confirmed.
-    - **Still pending:** the preview variables, the real database run, a deployed run of the full path and live concurrency. Each needs its own explicit authorization.
+    - **Still pending:** a live `GetPublicKey` fingerprint preflight against the active manifest key, comparing the version with the reviewed head and clean export commit, the preview variables, the real database run, a deployed run of the full path and live concurrency. Each needs its own explicit authorization.
 
 - [ ] **8.3 Prove signing and persistence failure behavior.**
   - **Depends on:** 8.2.

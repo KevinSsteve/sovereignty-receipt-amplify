@@ -2,6 +2,9 @@
 // admission and inference, the real receipt runtime and receipt service, an
 // in-memory store and a mocked KMS client. No database, no AWS, no network.
 
+// Tripwires first: installed before any module under test evaluates.
+import { consoleCalls, network } from "./helpers/tripwires.mjs";
+
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -10,9 +13,13 @@ import { ADMISSION_RESULTS } from "../lib/inference/pipeline.mjs";
 import { RECEIPT_FAILURES } from "../lib/server/authenticated-receipt.mjs";
 import {
   INFER_FAILURES,
+  REQUEST_ID_HEADER,
   createInferHandler,
 } from "../lib/server/infer-handler.mjs";
-import { createLazyValue } from "../lib/server/lazy-value.mjs";
+import {
+  createAsyncLazyValue,
+  createLazyValue,
+} from "../lib/server/lazy-value.mjs";
 import {
   APPLICATION_VERSION_ENV,
   KMS_KEY_ARN_ENV,
@@ -24,8 +31,6 @@ import {
   COOKIE_CANARY,
   ERROR_CANARY,
   RUNTIME_APP_VERSION,
-  blockNetwork,
-  captureConsole,
   fakeDeps,
   webRequest,
 } from "./helpers/infer-fixtures.mjs";
@@ -42,8 +47,6 @@ import {
   mockKms,
 } from "./helpers/receipt-fixtures.mjs";
 
-const network = blockNetwork();
-const consoleCalls = captureConsole();
 const REQUEST_ID = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e";
 const QUERY_CANARY = "QUERY-CANARY";
 const key = await makeKey("active");
@@ -75,24 +78,31 @@ function setup({
 } = {}) {
   const { deps, calls } = fakeDeps(depOptions);
   const kms = mockKms(key, { fail: kmsFail });
-  const builds = { deps: 0, runtime: 0 };
+  const builds = { deps: 0, runtime: 0, gets: 0 };
   const lines = [];
+  const lazyRuntime = createAsyncLazyValue(async () => {
+    builds.runtime += 1;
+    return (
+      runtime ??
+      createReceiptRuntime({
+        env,
+        manifest,
+        createStore: () => store,
+        createSigner: ({ keyId }) => kms.createSigner(keyId),
+      })
+    );
+  });
   const handler = createInferHandler({
     preInvocation: createLazyValue(() => {
       builds.deps += 1;
       return deps;
     }),
-    receiptRuntime: createLazyValue(() => {
-      builds.runtime += 1;
-      return (
-        runtime ??
-        createReceiptRuntime({
-          env,
-          manifest,
-          createStore: () => store,
-          createSigner: ({ keyId }) => kms.createSigner(keyId),
-        })
-      );
+    receiptRuntime: Object.freeze({
+      get() {
+        builds.gets += 1;
+        calls.order.push("runtime.get");
+        return lazyRuntime.get();
+      },
     }),
     logger: createLogger({
       sink: (line) => lines.push(line),
@@ -125,6 +135,8 @@ function assertFailure(
 ) {
   assert.equal(response.status, entry.status, entry.error);
   assertFixedHeaders(response);
+  assert.equal(response.headers.get(REQUEST_ID_HEADER), requestId);
+  assert.doesNotMatch(text, /bedrock|kms|database|dependency/i);
   assert.deepEqual(
     body,
     requestId === null
@@ -386,17 +398,43 @@ test("pipeline failures return their fixed status and code plus the request ID",
   }
 });
 
-test("dependency categories are logged from the fixed sets only", async () => {
-  const inference = setup({
-    deps: {
-      inference: { ok: false, category: "throttled", detail: ERROR_CANARY },
-    },
-  });
-  assertFailure(await call(inference.handler), INFER_FAILURES.INFERENCE_FAILED);
-  assert.equal(logOf(inference.lines).dependency, "throttled");
-  const admission = setup({ deps: { admission: "throws" } });
-  await call(admission.handler);
-  assert.equal(logOf(admission.lines).dependency, "admission_unavailable");
+test("dependency categories are logged coarsely and never returned", async () => {
+  const cases = [
+    [
+      { deps: { inference: { ok: false, category: "throttled" } } },
+      INFER_FAILURES.INFERENCE_FAILED,
+      "bedrock",
+    ],
+    [
+      { deps: { inference: "throws" } },
+      INFER_FAILURES.INFERENCE_FAILED,
+      "bedrock",
+    ],
+    [
+      { deps: { admission: "throws" } },
+      INFER_FAILURES.ADMISSION_UNAVAILABLE,
+      "database",
+    ],
+    [{ kmsFail: "AccessDeniedException" }, INFER_FAILURES.NO_RECEIPT, "kms"],
+    [
+      { store: memoryStore({ conflictAlways: true }) },
+      INFER_FAILURES.RECEIPT_PERSISTENCE_FAILED,
+      "database",
+    ],
+    [{ env: {} }, INFER_FAILURES.SERVICE_UNAVAILABLE, undefined],
+    [{ deps: { session: "none" } }, INFER_FAILURES.INVALID_SESSION, undefined],
+    [
+      { deps: { admission: ADMISSION_RESULTS.RATE_LIMITED } },
+      INFER_FAILURES.RATE_LIMITED,
+      undefined,
+    ],
+  ];
+  for (const [options, entry, dependency] of cases) {
+    const { handler, lines } = setup(options);
+    const result = await call(handler);
+    assertFailure(result, entry);
+    assert.equal(logOf(lines).dependency, dependency, entry.error);
+  }
 });
 
 test("the receipt runtime receives exactly { actor, prompt, result }", async () => {
@@ -554,7 +592,8 @@ test("dependencies are built once per instance and reused across requests", asyn
   await call(handler);
   await call(handler, { body: "{" });
   await call(handler);
-  assert.deepEqual(builds, { deps: 1, runtime: 1 });
+  // The invalid body never reaches readiness, so it never calls get().
+  assert.deepEqual(builds, { deps: 1, runtime: 1, gets: 2 });
 });
 
 test("cookies, other headers and the query string never reach a response or a log", async () => {
@@ -576,7 +615,221 @@ test("cookies, other headers and the query string never reach a response or a lo
   assert.doesNotMatch(lines.join("\n"), /203\.0\.113|198\.51/);
 });
 
+test("early refusals never initialize or even request the receipt runtime", async () => {
+  const cases = [
+    ["non-POST", { method: "GET" }, {}, INFER_FAILURES.METHOD_NOT_ALLOWED],
+    ["invalid body", { body: "{" }, {}, INFER_FAILURES.INVALID_REQUEST],
+    [
+      "policy override",
+      { body: JSON.stringify({ prompt: PROMPT, model: "x" }) },
+      {},
+      INFER_FAILURES.POLICY_DENIED,
+    ],
+    ["no cookie", {}, { session: "none" }, INFER_FAILURES.INVALID_SESSION],
+    [
+      "invalid session",
+      {},
+      { session: "invalid" },
+      INFER_FAILURES.INVALID_SESSION,
+    ],
+    ["policy failure", {}, { policy: {} }, INFER_FAILURES.POLICY_UNAVAILABLE],
+    [
+      "integration failure",
+      {},
+      { env: { BEDROCK_MODEL_ID: "other", BEDROCK_REGION: "eu-west-1" } },
+      INFER_FAILURES.POLICY_UNAVAILABLE,
+    ],
+  ];
+  for (const [label, requestOptions, depOptions, entry] of cases) {
+    const { handler, builds, calls } = setup({ deps: depOptions });
+    assertFailure(await call(handler, requestOptions), entry);
+    assert.equal(builds.gets, 0, label);
+    assert.equal(builds.runtime, 0, label);
+    assert.equal(calls.admit.length, 0, label);
+  }
+});
+
+test("the runtime is requested once, after Auth, policy and integration", async () => {
+  const { handler, builds, calls } = setup();
+  const result = await call(handler);
+  assert.equal(result.response.status, 200);
+  assert.equal(builds.gets, 1);
+  assert.deepEqual(calls.order, [
+    "hasSessionCookie",
+    "lookup",
+    "config",
+    "runtime.get",
+    "admit",
+    "invoke",
+  ]);
+});
+
+test("the runtime resolved by readiness is the one that creates the receipt", async () => {
+  const runtimes = [];
+  const makeRuntime = () => {
+    const entry = { creates: 0 };
+    entry.runtime = Object.freeze({
+      isReady: () => true,
+      async create() {
+        entry.creates += 1;
+        return { ok: false, error: RECEIPT_FAILURES.NO_RECEIPT };
+      },
+    });
+    runtimes.push(entry);
+    return entry.runtime;
+  };
+  const { deps } = fakeDeps();
+  const handler = createInferHandler({
+    preInvocation: createLazyValue(() => deps),
+    // A getter that would hand out a different runtime on every call.
+    receiptRuntime: Object.freeze({ get: async () => makeRuntime() }),
+    logger: createLogger({ sink: () => {} }),
+    seams: { createRequestId: () => REQUEST_ID },
+  });
+  assertFailure(await call(handler), INFER_FAILURES.NO_RECEIPT);
+  assert.equal(runtimes.length, 1, "get() called exactly once");
+  assert.equal(runtimes[0].creates, 1);
+});
+
+test("concurrent first requests share one runtime initialization", async () => {
+  let builds = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const store = memoryStore();
+  const kms = mockKms(key);
+  const lazy = createAsyncLazyValue(async () => {
+    builds += 1;
+    await gate;
+    return createReceiptRuntime({
+      env: ENV,
+      manifest,
+      createStore: () => store,
+      createSigner: ({ keyId }) => kms.createSigner(keyId),
+    });
+  });
+  const { deps } = fakeDeps();
+  const handler = createInferHandler({
+    preInvocation: createLazyValue(() => deps),
+    receiptRuntime: lazy,
+    logger: createLogger({ sink: () => {} }),
+    seams: { createRequestId: () => REQUEST_ID },
+  });
+  const pending = [call(handler), call(handler), call(handler)];
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(builds, 1);
+  release();
+  const results = await Promise.all(pending);
+  for (const result of results) assert.equal(result.response.status, 200);
+  assert.equal(builds, 1);
+  assert.deepEqual(store.rows.map((row) => row.sequence).sort(), [1, 2, 3]);
+});
+
+for (const [label, get] of [
+  [
+    "rejects",
+    async () => {
+      throw new Error(ERROR_CANARY);
+    },
+  ],
+  [
+    "throws synchronously",
+    () => {
+      throw new Error(ERROR_CANARY);
+    },
+  ],
+  ["resolves to a malformed runtime", async () => ({ isReady: () => true })],
+  [
+    "resolves to a not-ready runtime",
+    async () => ({ isReady: () => false, create: async () => null }),
+  ],
+  [
+    "resolves to an async not-ready runtime",
+    async () => ({ isReady: async () => false, create: async () => null }),
+  ],
+]) {
+  test(`a receipt runtime getter that ${label} is 503 before admission`, async () => {
+    const { deps, calls } = fakeDeps();
+    const lines = [];
+    const handler = createInferHandler({
+      preInvocation: createLazyValue(() => deps),
+      receiptRuntime: Object.freeze({ get }),
+      logger: createLogger({ sink: (line) => lines.push(line) }),
+      seams: { createRequestId: () => REQUEST_ID },
+    });
+    assertFailure(await call(handler), INFER_FAILURES.SERVICE_UNAVAILABLE);
+    assert.equal(calls.admit.length, 0);
+    assert.equal(calls.invoke.length, 0);
+    const log = logOf(lines);
+    assert.equal(log.result, "SERVICE_UNAVAILABLE");
+    assert.equal(log.dependency, undefined);
+  });
+}
+
+test("a runtime whose isReady resolves to true is awaited and used", async () => {
+  const inputs = [];
+  const runtime = Object.freeze({
+    isReady: async () => true,
+    async create(input) {
+      inputs.push(input);
+      return { ok: false, error: RECEIPT_FAILURES.RECEIPT_PERSISTENCE_FAILED };
+    },
+  });
+  const { handler, calls } = setup({ runtime });
+  assertFailure(await call(handler), INFER_FAILURES.RECEIPT_PERSISTENCE_FAILED);
+  assert.equal(calls.admit.length, 1);
+  assert.equal(inputs.length, 1);
+});
+
+test("HEAD is 405 with Allow, fixed headers and the request-ID header", async () => {
+  const { handler, builds } = setup();
+  const response = await handler.handle(
+    new Request("https://example.invalid/api/infer", { method: "HEAD" }),
+  );
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get("allow"), "POST");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get(REQUEST_ID_HEADER), REQUEST_ID);
+  assert.equal(builds.gets, 0);
+});
+
+test("the request-ID header matches the body on every failure; no provider ID in headers", async () => {
+  const { handler } = setup({
+    deps: { session: "none" },
+    requestId: "default",
+  });
+  const result = await call(handler);
+  assert.ok(isApplicationRequestId(result.body.request_id));
+  assert.equal(
+    result.response.headers.get(REQUEST_ID_HEADER),
+    result.body.request_id,
+  );
+  const success = await call(setup().handler);
+  assert.equal(success.response.status, 200);
+  for (const [name, value] of success.response.headers) {
+    assert.doesNotMatch(
+      `${name}: ${value}`,
+      new RegExp(`${PROVIDER_REQUEST_ID}|request-id`, "i"),
+    );
+  }
+});
+
+test("an invalid generated request ID is treated as none: no header, no body field", async () => {
+  for (const requestId of [
+    () => "not-a-uuid",
+    () => REQUEST_ID.toUpperCase(),
+    () => 42,
+  ]) {
+    const { handler, calls } = setup({ requestId });
+    const result = await call(handler);
+    assertFailure(result, INFER_FAILURES.SERVICE_UNAVAILABLE, null);
+    assert.equal(calls.hasSessionCookie.length, 0);
+  }
+});
+
 test("nothing prints to the console and nothing reaches the network", () => {
   assert.equal(consoleCalls.length, 0);
-  assert.equal(network.fetchCalls, 0);
+  assert.deepEqual(network.attempts, []);
 });

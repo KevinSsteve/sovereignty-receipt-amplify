@@ -1,6 +1,9 @@
 // Task 8.2: the authenticated-only pipeline entry point and its readiness
 // check, next to the unchanged guest-capable entry point. Mocks only.
 
+// Tripwires first: installed before any module under test evaluates.
+import { consoleCalls, network } from "./helpers/tripwires.mjs";
+
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -12,16 +15,11 @@ import {
 } from "../lib/inference/pipeline.mjs";
 import {
   ERROR_CANARY,
-  blockNetwork,
-  captureConsole,
   fakeDeps,
   fakeReadiness,
   viewRequest,
 } from "./helpers/infer-fixtures.mjs";
 import { OWNER, PROMPT } from "./helpers/receipt-fixtures.mjs";
-
-const network = blockNetwork();
-const consoleCalls = captureConsole();
 
 const failed = (entry) => ({
   ok: false,
@@ -141,7 +139,11 @@ test("both entry points give the same outcome for a verified session", async () 
 const NOT_READY = [
   ["false", false],
   ["a throw", "throws"],
-  ["a promise of true", () => Promise.resolve(true)],
+  ["a promise of false", () => Promise.resolve(false)],
+  ["a rejected promise", () => Promise.reject(new Error(ERROR_CANARY))],
+  ['a promise of "true"', () => Promise.resolve("true")],
+  ["a promise of 1", () => Promise.resolve(1)],
+  ["a thenable of an object", () => Promise.resolve({ ready: true })],
   ['the string "true"', () => "true"],
   ["1", () => 1],
   ["an object", () => ({ ready: true })],
@@ -162,6 +164,43 @@ for (const [label, answer] of NOT_READY) {
     assert.equal(calls.invoke.length, 0);
   });
 }
+
+test("readiness may return a promise of true; it is awaited before admission", async () => {
+  const { deps, calls } = fakeDeps({ session: "verified" });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { readiness, calls: readinessCalls } = fakeReadiness(() => gate);
+  const pending = runAuthenticatedPreInvocationPipeline(
+    viewRequest().request,
+    deps,
+    readiness,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(readinessCalls.length, 1);
+  assert.equal(calls.admit.length, 0, "admission waits for readiness");
+  assert.equal(calls.invoke.length, 0);
+  release(true);
+  const outcome = await pending;
+  assert.equal(outcome.ok, true);
+  assert.equal(calls.admit.length, 1);
+  assert.equal(calls.invoke.length, 1);
+});
+
+test("an async isReady resolving to true passes", async () => {
+  const { deps } = fakeDeps({ session: "verified" });
+  const outcome = await runAuthenticatedPreInvocationPipeline(
+    viewRequest().request,
+    deps,
+    Object.freeze({
+      async isReady() {
+        return true;
+      },
+    }),
+  );
+  assert.equal(outcome.ok, true);
+});
 
 for (const [label, readiness] of [
   ["missing", undefined],
@@ -279,5 +318,5 @@ test("no failure outcome carries content, and nothing logs or reaches the networ
   const text = JSON.stringify(outcome);
   assert.doesNotMatch(text, new RegExp(`${PROMPT}|${OWNER}|${ERROR_CANARY}`));
   assert.equal(consoleCalls.length, 0);
-  assert.equal(network.fetchCalls, 0);
+  assert.deepEqual(network.attempts, []);
 });

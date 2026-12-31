@@ -33,6 +33,12 @@ const HANDLER = "lib/server/infer-handler.mjs";
 const RUNTIME = "lib/server/receipt-runtime.mjs";
 const importsOf = (path) =>
   [...code(path).matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
+function between(text, start, end) {
+  const from = text.indexOf(start);
+  const to = text.indexOf(end, from + start.length);
+  assert.ok(from >= 0 && to > from, `section ${start}`);
+  return text.slice(from, to);
+}
 const topLevel = (path) =>
   code(path)
     .split("\n")
@@ -67,6 +73,7 @@ test("the route is thin: dynamic, Node.js, one module-level composition", () => 
     "export const PATCH = handle;",
     "export const DELETE = handle;",
     "export const OPTIONS = handle;",
+    "export const HEAD = handle;",
   ]);
   assert.doesNotMatch(
     route,
@@ -94,7 +101,7 @@ test("the handler uses only the authenticated entry point until Task 10.1", () =
   assert.doesNotMatch(handler, /guest|persisted: false|chain_scope/i);
 });
 
-test("the handler never reads the URL, query, cookies or other headers", () => {
+test("the handler does not directly read the URL, query, cookie values or arbitrary headers", () => {
   const handler = code(HANDLER);
   assert.doesNotMatch(
     handler,
@@ -135,11 +142,26 @@ test("receipt-or-nothing: the answer leaves only through the confirmed-receipt p
     /runtime\.create\(\{\s*actor: outcome\.actor,\s*prompt: outcome\.prompt,\s*result: outcome\.result,\s*\}\)/,
   );
   assert.equal(flow.match(/runtime\.create\(/g).length, 1);
-  // The pipeline sees only a readiness answer, never create().
-  assert.match(
+  // The receipt runtime is requested exactly once, inside the readiness
+  // callback, and that resolved runtime is retained for create().
+  assert.equal(handler.match(/receiptRuntime\.get\(\)/g).length, 1);
+  const readiness = between(
     handler,
-    /const readiness = Object\.freeze\(\{\s*isReady: \(\) => runtime\.isReady\(\) === true,\s*\}\);/,
+    "const readiness = Object.freeze({",
+    "\n    });",
   );
+  assert.match(
+    readiness,
+    /async isReady\(\) \{\s*const resolved = await receiptRuntime\.get\(\);/,
+  );
+  assert.match(readiness, /\(await resolved\.isReady\(\)\) !== true/);
+  assert.match(readiness, /runtime = resolved;\s*return true;/);
+  assert.ok(
+    flow.indexOf("receiptRuntime.get()") >
+      flow.indexOf("const readiness = Object.freeze({"),
+    "no get() before the readiness callback",
+  );
+  assert.match(flow, /runtime === null\) \{/);
   // Content references are dropped after use.
   assert.match(flow, /outcome = null;/);
   assert.match(flow, /created = null;/);
@@ -161,11 +183,26 @@ test("public failures are the design's stable codes only", () => {
   for (const name of ["NO_RECEIPT", "RECEIPT_PERSISTENCE_FAILED"]) {
     assert.ok(design.includes(`\`${name}\``), name);
   }
-  // Failure bodies carry exactly error and request_id.
+  // Failure bodies carry exactly error and request_id, and the same valid
+  // application request ID goes into one header; none without a valid ID.
+  const handler = code(HANDLER);
   assert.match(
-    code(HANDLER),
+    handler,
     /\? \{ error: entry\.error \}\s*: \{ error: entry\.error, request_id: requestId \};/,
   );
+  assert.match(
+    handler,
+    /export const REQUEST_ID_HEADER = "X-Application-Request-Id";/,
+  );
+  assert.match(
+    handler,
+    /if \(requestId !== null\) \{\s*headers\[REQUEST_ID_HEADER\] = requestId;\s*\}/,
+  );
+  assert.match(
+    handler,
+    /const requestId = isApplicationRequestId\(candidate\)/,
+  );
+  assert.doesNotMatch(handler, /providerRequestId|provider_request_id/);
 });
 
 test("the logger accepts the receipt failure codes and nothing new", () => {
@@ -181,6 +218,31 @@ test("the logger accepts the receipt failure codes and nothing new", () => {
     assert.equal(LOG_FIELDS.result(name), true, name);
   }
   assert.equal(LOG_FIELDS.result("WEIRD"), false);
+  // Task 8.2 adds exactly the three coarse dependency names.
+  assert.match(
+    logger,
+    /"admission_unavailable",\s*"bedrock",\s*"kms",\s*"database",\s*\]\);/,
+  );
+  for (const name of ["bedrock", "kms", "database"]) {
+    assert.equal(LOG_FIELDS.dependency(name), true, name);
+  }
+  assert.equal(LOG_FIELDS.dependency("dsql"), false);
+  // The handler maps them in one place and never puts them in a response.
+  const handler = code(HANDLER);
+  assert.match(
+    handler,
+    /if \(entry === INFER_FAILURES\.INFERENCE_FAILED\) \{\s*return "bedrock";\s*\}\s*if \(entry === INFER_FAILURES\.ADMISSION_UNAVAILABLE\) \{\s*return "database";/,
+  );
+  assert.match(
+    handler,
+    /const RECEIPT_DEPENDENCIES = Object\.freeze\(\{\s*NO_RECEIPT: "kms",\s*RECEIPT_PERSISTENCE_FAILED: "database",\s*\}\);/,
+  );
+  const responses = between(
+    handler,
+    "export function inferFailureResponse",
+    "function successResponse",
+  );
+  assert.doesNotMatch(responses, /dependency|bedrock|kms|database/);
   assert.deepEqual(Object.keys(LOG_FIELDS), [
     "event",
     "requestId",
@@ -217,7 +279,7 @@ test("the runtime reads two named variables and imports the manifest statically"
     runtime,
     /fetch\(|console\.|AWS_|npm_package|VERCEL|GIT_|package\.json|Date\.now|new Date|deployment/i,
   );
-  // Nothing runs at import except the lazy value.
+  // Nothing runs at import except the async lazy value.
   const calls = topLevel(RUNTIME).filter(
     (line) =>
       !/^(import|export (async )?function|function|const [A-Z_]+ = |export const [A-Z_]+ = )/.test(
@@ -225,8 +287,27 @@ test("the runtime reads two named variables and imports the manifest statically"
       ),
   );
   assert.deepEqual(calls, [
-    "export const serverReceiptRuntime = createLazyValue(() =>",
+    "export const serverReceiptRuntime = createAsyncLazyValue(() =>",
   ]);
+  // The active key passes importManifestKey before anything is built, and
+  // the service receives the validated copy.
+  assert.match(runtime, /importKey = importManifestKey,/);
+  const build = runtime.slice(
+    runtime.indexOf("export async function createReceiptRuntime"),
+  );
+  const importAt = build.indexOf("await importKey(");
+  assert.ok(importAt > 0);
+  assert.ok(build.indexOf("createStore()") > importAt);
+  assert.ok(build.indexOf("createSigner({") > importAt);
+  assert.match(build, /imported\.ok !== true/);
+  assert.match(build, /manifest: validated,/);
+  // Beyond the shape, the version rule refuses only the all-zero sentinel.
+  assert.match(runtime, /const ALL_ZERO_VERSION = "0"\.repeat\(40\);/);
+  assert.match(
+    runtime,
+    /return isApplicationVersion\(value\) && value !== ALL_ZERO_VERSION;/,
+  );
+  assert.doesNotMatch(runtime, /\\1\*/);
   for (const path of [...walk("app"), ...walk("lib")]) {
     if (!/\.(ts|tsx|mjs|js)$/.test(path)) continue;
     assert.doesNotMatch(code(path), /fetch\([^)]*keys\/v1\.json/, path);
