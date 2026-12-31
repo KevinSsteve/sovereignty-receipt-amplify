@@ -8,7 +8,7 @@ https://preview-ubad--sovereignty-receipt.amplify.app
 
 The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in only; it does not yet provide inference, signed receipts, receipt storage, or verification.
 
-## Inference target (Task 7.M, M4 local; M5 pending)
+## Inference target (Task 7.M, M5-D deployed; M5-E pending)
 
 - **Source code target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.
 - **Receipts:** new receipts use schema `2.0`. Historical schema `1.0` receipts and vectors (including the real preview KMS vector) stay verifiable.

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
 - **Status:** plan with approved decisions D1–D8. Gates M0–M4 have passed (M4 merged in PR #33), and M5-A (read-only preview baseline), M5-B (runtime role policy), M5-C (integration replacement) and M5-D (preview deploy) have passed. **M5-E is pending, so the migration is not complete.** M5-E is the next subgate.
-- **Current status, by layer (after M4):**
+- **Current status, by layer (after M5-D):**
   - **Source code on `main` (since PR #33):** targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`, policy `eu-in-region-v1`, receipt schema `2.0` for new receipts (`1.0` stays verifiable for history). Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
   - **Deployed preview:** the runtime role policy has the M4 target hash `5f286d71…7ece` (M5-B), the only connected Bedrock integration is `sovereignty-receipt-bedrock-gpt-oss-preview` → `openai.gpt-oss-20b-1:0` (M5-C), and the active deployment `h9z04n79wy` (2026-12-31) is a build of the In-Region source `70a6322` (M5-D). No application inference route exists. G0 stays administratively `awaiting response`, but no Nova path is deployed any more after M5-D; by decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E.
   - **Production:** untouched (M5-A readback).
@@ -30,7 +30,7 @@
   | M5-E | `pending` (runtime acceptance; next; needs a design and an authorization) |
   | M5 | `not complete` |
 
-  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2), `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3), `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md` (M5-A) `docs/evidence/security/in-region-gpt-oss-m5b-iam.md` (M5-B) `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md` (M5-C) and `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md` (M5-D). The only AWS writes so far are the M3-R retention write, the M5-B role-policy write, the two M5-C integration writes and the M5-D deploy, and the only model invocation is the M3-C call.
+  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2), `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3), `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md` (M5-A), `docs/evidence/security/in-region-gpt-oss-m5b-iam.md` (M5-B), `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md` (M5-C) and `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md` (M5-D). The only AWS writes so far are the M3-R retention write, the M5-B role-policy write, the two M5-C integration writes and the M5-D deploy, and the only model invocation is the M3-C call.
 
 ## Target (approved decision)
 

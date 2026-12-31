@@ -34,7 +34,7 @@
 
 ## Preconditions
 
-The preconditions ran twice: in the dry run and in the real run immediately before the deploy. Both passed all 11 checks:
+The complete precondition suite passed twice: once in the repeated dry run from the clean export and once in the real run immediately before the deploy. Both successful runs passed all 12 checks. An earlier dry-run attempt stopped before completing the suite, as recorded below.
 
 | Check | Value |
 | --- | --- |
