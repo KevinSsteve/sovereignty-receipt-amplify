@@ -19,15 +19,16 @@ The preview is public competition evidence. It is not the final MVP. It provides
   - **M5 and Task 7.M are complete.**
   - AWS qualifies `none` with "except as the AWS Service Terms describe for content that automated systems flag as potential CSAM" (see the migration plan); that exception stays disclosed. This is evidence for the documented path only: not general production availability, and no stronger provider guarantee than the cited cumulative evidence.
 - **Deployed preview:**
-  - active deployment `t6plmizzol`, a manual clean export of `main` `3a0d4810470471d72e23e8293cfc607c91f50459` (Task 8.2);
+  - active deployment `ggszi78agy`, a manual clean export of `main` `94667a582636e4db99ee7474bf377b4c15d26045`, deployed during Task 8.3 to restore the real configuration. The Task 8.3 fault deployment `wayta1fpcq` is permanently retired;
   - the direct gpt-oss role and integration stay active;
   - the temporary harness deployment `wlya0zeqf5` is permanently retired.
-- **`/api/infer` is deployed to preview (Task 8.2 complete).**
+- **`/api/infer` is deployed to preview. Task 8.2 is reopened.**
+  - **Known defect in the deployed preview `ggszi78agy`:** an authenticated user's receipt chain stops at 10 receipts; from the 11th request on, the route returns 503 `RECEIPT_PERSISTENCE_FAILED` (no answer, no wrong link). The read-latest statement ordered by the text cast of the sequence. The fix is in review and not yet deployed. Defect record: [`docs/evidence/receipts/receipt-chain-order-defect.md`](docs/evidence/receipts/receipt-chain-order-defect.md).
   - It is authenticated-only until Task 10.1. A request without a verified session gets 401 `INVALID_SESSION`, and guest inference is not available yet.
   - Receipt-or-nothing acceptance passed live for one single request and for three concurrent requests, which produced the continuous chain 1 → 2 → 3.
   - Evidence: [`docs/evidence/receipts/authenticated-infer-route-live.md`](docs/evidence/receipts/authenticated-infer-route-live.md). It contains no test content or identifiers, and none may be added.
 - **G0 and U-3:** superseded / not applicable. The AWS Support case is not a dependency.
-- **Next:** Task 8.3 (signing and persistence failure behavior, and full-path latency).
+- **Next:** deploy the chain-order fix and validate it live past sequence 10 (closes Task 8.2 again). Task 8.3 (signing and persistence failure behavior, and full-path latency) remains open.
 - **Production:** untouched. The Better Auth advisory still blocks production.
 
 Plan: [`docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`](docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md). M4 evidence: [`docs/evidence/inference/in-region-gpt-oss-m4-local.md`](docs/evidence/inference/in-region-gpt-oss-m4-local.md).
@@ -149,7 +150,7 @@ Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecy
 - **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
 - **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
 - **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
-- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `t6plmizzol` (Task 8.2) carries these variables plus `SOVEREIGNTY_KMS_KEY_ARN` (sensitive) and `SOVEREIGNTY_APPLICATION_VERSION`. The app invokes Bedrock only through the authenticated `/api/infer` route.
+- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `ggszi78agy` carries these variables plus `SOVEREIGNTY_KMS_KEY_ARN` (sensitive) and `SOVEREIGNTY_APPLICATION_VERSION`. The app invokes Bedrock only through the authenticated `/api/infer` route.
 - **Runtime-policy test (Task 6.3, Nova-era role):** global, non-EU, other-EU and direct-model calls were denied under the earlier Nova policy. Since M5-B the preview role carries the M4 policy for the direct In-Region model; M5-E exercised its allowed path live (one direct-model call through the runtime role); its denials have not been exercised live. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
 - **Production:** untouched, with no key, no custom role and no integration.
 

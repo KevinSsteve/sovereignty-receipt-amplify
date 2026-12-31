@@ -105,10 +105,79 @@ function mockPg(behavior, { endThrows = false, connectThrows = false } = {}) {
   };
 }
 
+// Every ORDER BY, GROUP BY or DISTINCT ON term in every store statement must
+// be a table-qualified column of a table declared with an alias in FROM:
+// never an output alias (PostgreSQL resolves a bare name to the output
+// column first) and never an ordinal. Task 8.2 defect:
+// docs/evidence/receipts/receipt-chain-order-defect.md.
+test("store SQL orders and groups only by table-qualified columns", async () => {
+  const store = await import("../lib/server/receipt-store.mjs");
+  const statements = Object.entries(store).filter(
+    ([name, value]) => name.endsWith("_SQL") && typeof value === "string",
+  );
+  assert.deepEqual(statements.map(([name]) => name).sort(), [
+    "RECEIPT_INSERT_SQL",
+    "RECEIPT_READ_LATEST_SQL",
+  ]);
+  let checkedTerms = 0;
+  for (const [name, sql] of statements) {
+    const text = sql.replace(/\s+/g, " ").trim();
+    const aliases = new Set(
+      [...text.matchAll(/\b(?:from|join) [\w.]+ as (\w+)\b/gi)].map(
+        (m) => m[1],
+      ),
+    );
+    const outputAliases = new Set(
+      [...text.matchAll(/\bas (\w+)\b/gi)]
+        .map((m) => m[1])
+        .filter((a) => !aliases.has(a)),
+    );
+    const clauses = [
+      ...text.matchAll(
+        /\b(order by|group by|distinct on) (.+?)(?= limit\b| offset\b| having\b| order by\b| for\b|\)|$)/gi,
+      ),
+    ];
+    for (const [, , list] of clauses) {
+      for (const raw of list.split(",")) {
+        const term = raw
+          .trim()
+          .replace(/\s+(asc|desc)\b/i, "")
+          .replace(/\s+nulls\s+(first|last)\b/i, "")
+          .trim();
+        checkedTerms += 1;
+        assert.doesNotMatch(term, /^\d+$/, `${name}: ordinal ${term}`);
+        const match = /^(\w+)\.(\w+)$/.exec(term);
+        assert.ok(
+          match,
+          `${name}: "${term}" is not a plain table-qualified column`,
+        );
+        assert.ok(
+          aliases.has(match[1]),
+          `${name}: "${match[1]}" is not a FROM alias`,
+        );
+        assert.ok(
+          !outputAliases.has(term),
+          `${name}: ${term} is an output alias`,
+        );
+      }
+    }
+  }
+  assert.equal(
+    checkedTerms,
+    1,
+    "the read statement has exactly one ORDER BY term",
+  );
+  // The read statement keeps exactly one row, the numerically newest.
+  assert.match(
+    store.RECEIPT_READ_LATEST_SQL,
+    /\border by r\.sequence desc\s+limit 1$/,
+  );
+});
+
 test("the two statements are exactly the approved SQL", () => {
   assert.equal(
     RECEIPT_READ_LATEST_SQL,
-    "select sequence::text as sequence, payload_hash\n from public.receipts\n where owner_id = $1::text\n order by sequence desc\n limit 1",
+    "select r.sequence::text as sequence, r.payload_hash\n from public.receipts as r\n where r.owner_id = $1::text\n order by r.sequence desc\n limit 1",
   );
   assert.equal(
     RECEIPT_INSERT_SQL,

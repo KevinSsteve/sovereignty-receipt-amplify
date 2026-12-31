@@ -139,7 +139,7 @@ test("SQL exists only in the store, and only the two approved statements", () =>
   }
   assert.equal(
     store.match(
-      /export const RECEIPT_READ_LATEST_SQL = `select sequence::text as sequence, payload_hash\n from public\.receipts\n where owner_id = \$1::text\n order by sequence desc\n limit 1`;/g,
+      /export const RECEIPT_READ_LATEST_SQL = `select r\.sequence::text as sequence, r\.payload_hash\n from public\.receipts as r\n where r\.owner_id = \$1::text\n order by r\.sequence desc\n limit 1`;/g,
     )?.length,
     1,
   );
@@ -472,13 +472,26 @@ test("no module reads the environment or fetches the manifest", () => {
   }
 });
 
-test("Task 8.2 is complete with live evidence; Tasks 7.4 and 8.3 stay open", () => {
+test("Task 8.2 is reopened by the chain-order defect; Tasks 7.4, 8.3 and 10.1 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  assert.match(tasks, /^- \[x\] \*\*8\.2 /m);
-  assert.match(tasks, /^- \[ \] \*\*7\.4 /m);
-  assert.match(tasks, /^- \[ \] \*\*8\.3 /m);
-  const LIVE = "docs/evidence/receipts/authenticated-infer-route-live.md";
-  assert.ok(tasks.includes(LIVE));
-  assert.equal(existsSync(join(root, LIVE)), true);
-  assert.match(read(LIVE), /\*\*Task 8\.2 live acceptance passes\.\*\*/);
+  assert.match(tasks, /^- \[ \] \*\*8\.2 /m, "8.2 reopened");
+  for (const id of ["7.4", "8.3", "10.1"]) {
+    assert.match(
+      tasks,
+      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      id,
+    );
+  }
+  assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
+  for (const doc of [
+    "docs/evidence/receipts/authenticated-infer-route-live.md",
+    "docs/evidence/receipts/receipt-chain-order-defect.md",
+  ]) {
+    assert.ok(tasks.includes(doc), doc);
+    assert.equal(existsSync(join(root, doc)), true, doc);
+  }
+  assert.match(
+    tasks,
+    /\*\*Reopened \(2026-12-31\): the chain stops at 10 receipts\.\*\*/,
+  );
 });
