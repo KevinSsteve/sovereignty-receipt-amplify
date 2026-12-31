@@ -1,12 +1,12 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status: plan only. The migration has not started and is not complete.**
-- **What this document does not change:** runtime code, schema code, IAM templates, policies, AWS resources, migrations, the Spec's requirements, or any task status.
+- **Status:** plan with approved decisions D1–D8. **The migration has not started and is not complete.** Approving this plan does not change the current runtime, which still uses the Nova 2 Lite EU profile.
+- **What this plan PR changes:** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
+- **What it does not change:** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task.
 - **Activity:** no AWS command (not even read-only), no API key, no Bedrock invocation, no retention or IAM change, no deployment, and no database connection. The AWS Support case was not read.
-- **PR #29** (`build/authenticated-receipt-persistence`) is untouched. Its impact is listed in a separate section.
-- **G0** stays `awaiting response`. This plan proposes retiring it on approval, but does not change its status.
-- **Instruction note:** the instruction for this phase was cut off inside section 3 (the schema v2 block) in both deliveries. Sections 1 and 2 follow the instruction exactly. Section 3 starts from the `inference` block that was received. Everything after it is a proposal, listed under "Decisions for the Product Owner".
+- **PR #29** (`build/authenticated-receipt-persistence`) is untouched. Its sequencing is decided in D8.
+- **G0** stays `awaiting response` for the current architecture (D2).
 
 ## Target (approved decision)
 
@@ -20,7 +20,7 @@
 | Model ID | `openai.gpt-oss-20b-1:0` |
 | Streaming | none |
 | Output cap | 512 tokens |
-| Temperature | 0 (Converse supports `temperature` for this model, see D5) |
+| Temperature | 0 (Converse maps `temperature` for this model; confirmed live in M3, D5) |
 | Fallback, tools, system prompt | none |
 | Retention target | effective mode exactly `none` |
 
@@ -98,60 +98,25 @@ Source: [OpenAI models](https://docs.aws.amazon.com/bedrock/latest/userguide/mod
 - **Other fields** go in `additionalModelRequestFields`. The MVP sends none (see D4).
 - **Reasoning text:** the page states that with InvokeModel, reasoning in `<reasoning>` tags precedes the text. It does not describe the Converse response shape for reasoning (see D4).
 
-## 2. Impact inventory (on `main` at `0e049c4`)
+## 2. Impact inventory
 
-Search terms:
-- model and profile IDs: `eu.amazon.nova-2-lite-v1:0`, `amazon.nova-2-lite-v1:0`, `nova`;
-- field names: `profileId`, `profile_id`, `destinationRegions`, `foundationModelId`, `requestedGeography`, `requested_geography`, `inferenceRegion`;
-- IAM and routing: `bedrock:InferenceProfileArn`, `inference-profile`, `cross-Region`;
-- Spec items: AT-4, U-1, U-2, U-3, U-5.
+The full classified table is in `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`. In short:
+- **Runtime code:** `lib/inference/policy.mjs`, `pipeline.mjs`, `lib/server/bedrock-inference.mjs` and `pre-invocation.ts`.
+- **Signed schema:** `lib/schema/receipt.mjs`.
+- **IAM:** `lib/security/execution-role-policy.mjs` and `infra/iam/*`.
+- **Active Spec:** requirements, design and tasks; the Task 7.4 plan.
+- **Tests and guards:** the policy, adapter, pipeline, IAM and schema tests.
+- **Signed v1 fixtures:** kept unchanged.
+- **No change required:** `migrations/`, the client override denylist.
+- **PR #29:** its payload constants and their tests.
 
-The search was case-insensitive and excluded `package-lock.json`. No file in `migrations/` matches.
+## 3. Approved decisions
 
-| File | Terms (count) | Class | Change in the migration |
-| --- | --- | --- | --- |
-| `lib/inference/policy.mjs` | profile and model IDs, `profileId` 9, `foundationModelId` 4, `destinationRegions` 3, `requestedGeography` 3 | runtime code | Replace the profile policy with an In-Region policy: model ID, Region, no profile, no destinations. `isApprovedIntegrationConfig` compares the model ID instead of the profile ID |
-| `lib/inference/pipeline.mjs` | `profileId` 3 | runtime code | `InferenceInput` field `profileId` → `modelId` |
-| `lib/server/bedrock-inference.mjs` | profile ID, `profileId` 6 | runtime code | `modelId: "openai.gpt-oss-20b-1:0"`. The parser must handle reasoning blocks (D4) |
-| `lib/server/pre-invocation.ts` | `profileId` 1 | runtime code | Type rename |
-| `lib/schema/inference-request.mjs` | `profileid` 1 (override denylist) | runtime code | **No change required.** The client override denylist keeps refusing `profileId` |
-| `lib/schema/receipt.mjs` | `profile_id` 5, `requested_geography` 3 | signed schema | Add v2 next to v1 (section 3). v1 validation stays unchanged |
-| `lib/security/execution-role-policy.mjs` | `profile_id` 8, `InferenceProfileArn` 2 | IAM/template | New In-Region policy generator and checks (section 4) |
-| `infra/iam/execution-role-policy.template.json` | `InferenceProfileArn` 2 | IAM/template | Replace the profile and destination statements (section 4) |
-| `infra/iam/bedrock-profile.json` | profile and model IDs, `profile_id` | IAM/template (pinned source data) | Keep as a historical observation. Add a new pinned In-Region model record after a future read-only check |
-| `README.md` | profile ID 1 | UI/README | Update the model and routing text, retention claim and CDN/TLS boundary |
-| `.kiro/specs/sovereignty-receipt-mvp/requirements.md` | Nova, `cross-Region`, `InferenceProfileArn`, `inferenceRegion`, AT-4, U-2, U-3 | active Spec | R4, R5, R6.4, R14 and AT-4 need semantic changes (section 5). **Not changed here** |
-| `.kiro/specs/sovereignty-receipt-mvp/design.md` | Nova, `cross-Region`, `inferenceRegion`, `profile_id`, AT-4, U-1, U-2, U-3, U-5 | active Spec | Design sections 6.1 (payload), 8.x (IAM, retention) and the U table. **Not changed here** |
-| `.kiro/specs/sovereignty-receipt-mvp/tasks.md` | profile ID, Nova, `inferenceRegion`, AT-4, U-1, U-2, U-3, U-5 | active Spec | Tasks 1.1, 1.2, 6.x, 7.1, 7.4 and 8.x need rewording, and new migration tasks. **Not changed here** |
-| `docs/evidence/inference/task-7-4-live-validation-plan.md` | Nova, `cross-Region`, `inferenceRegion` 8, U-2, U-3, U-5 | active plan | G0 and the destination checks in G2, G3 and G6 lose their subject. G1 stays. Needs a revised plan |
-| `docs/evidence/inference/aws-support-question-cross-region-retention.md`, `aws-support-case-submission.md` | `cross-Region`, U-3 | active status | Mark as superseded by the architecture change after approval. The case is not read or changed |
-| `docs/evidence/preflight/bedrock-profile.md`, `bedrock-retention-plan.md`, `amplify-runtime.md` | Nova, profile, U-1, U-2, U-3 | evidence (historical) | No change; it stays a dated record. A new preflight for gpt-oss-20b is needed |
-| `docs/evidence/security/execution-role-policy-design.md`, `preview-runtime-policy.md`, `preview-kms-key-and-vector.md` | profile, `InferenceProfileArn`, AT-4 | evidence (historical) | No change. The preview runtime policy currently allows only the Nova profile and its destinations, so it must be replaced before any gpt-oss-20b call |
-| `docs/evidence/inference/bedrock-adapter-local.md`, `pre-invocation-pipeline.md`, `docs/evidence/preview/deployment.md`, `docs/evidence/crypto/strict-schema-design.md` | profile, U-2, U-3, U-5 | evidence (historical) | No change |
-| `tests/vectors/kms/preview-kms-vector-v1.json`, `preview-kms-vector-payload.template.json` | `profile_id` 7, `requested_geography` 7 | signed fixture (v1) | **Never changed.** The real KMS vector stays a v1 compatibility fixture |
-| `tests/vectors/p256/local-receipts-v1.json`, `generate-local-vectors.mjs` | `profile_id`, `requested_geography` | signed fixture (v1) | Keep v1. Add v2 local vectors |
-| `tests/browser/crypto-browser.mjs` | `profile_id`, `requested_geography` | test/guard | Add v2 cases. v1 cases stay |
-| `tests/receipt-schema.test.mjs`, `jcs-content-hashing.test.mjs`, `kms-receipt-signer.test.mjs`, `kms-key-policy.test.mjs` | `profile_id`, `requested_geography` | test/guard | Add v2 cases. v1 cases stay |
-| `tests/bedrock-inference.test.mjs`, `bedrock-inference-guards.test.mjs`, `pre-invocation-guards.test.mjs`, `pre-invocation-pipeline.test.mjs` | profile and model IDs, `profileId`, `destinationRegions`, `foundationModelId` | test/guard | Rewrite for the In-Region model and add guards that no `eu.`/`global.` profile remains |
-| `tests/execution-role-policy.test.mjs` | profile, model, `InferenceProfileArn`, `profile_id` | test/guard | Rewrite for the In-Region IAM shape |
-| `tests/inference-request.test.mjs` | `profileId`, `profile_id` (override cases) | test/guard | **No change required.** Overrides stay refused |
-| `tests/usage-admission.test.mjs` | profile ID 1 | test/guard | Fixture value only; update with the policy |
-| `tests/auth.test.mjs` | `u-1` 6 | no change required | False match: the synthetic user ID `"u-1"` |
-| `migrations/*.sql` | none | database/migration | **No change required.** `canonical_payload` is `text`, and no column holds a profile, model or Region |
+### D1. Receipt schema v2 and policy ID
 
-**Impact on PR #29 (not on `main`, not modified):** these files on `build/authenticated-receipt-persistence` hard-code the Nova profile and model through `RECEIPT_PAYLOAD_CONSTANTS` and its tests:
-- `lib/server/authenticated-receipt-payload.mjs` (4 matches);
-- `tests/authenticated-receipt-payload.test.mjs` (3 matches).
-
-They change with schema v2 in a later PR. The store SQL, the orchestration, the retry bound and the signing path do not depend on the model.
-
-## 3. Receipt schema v2 (plan)
-
-In-Region has no inference profile. v2 states that explicitly with `profile_id: null` instead of inventing a value. The `inference` block as received:
+Receipt schema `2.0` is approved. Its `inference` block is:
 
 ```text
-schema_version: "2.0"
-
 inference: {
   provider: "amazon-bedrock",
   routing_mode: "in-region",
@@ -163,102 +128,217 @@ inference: {
 }
 ```
 
-**Validation rules (proposal, strict like v1):**
-- `routing_mode` is exactly `"in-region"`.
-- `source_region` is exactly `"eu-west-1"`.
-- `profile_id` is exactly `null`. Any string, including one starting with `eu.`, refuses.
-- `model_id` is exactly `"openai.gpt-oss-20b-1:0"`.
-- `requested_geography` is exactly `"EU"`.
-- `provider_request_id` must pass `isProviderRequestId`, the shared contract on PR #29.
-- The `inference` object has exactly these seven own keys.
+The new policy ID is **`eu-in-region-v1`**.
 
-**Other v2 fields (proposal):** every other v1 field stays with the same rules:
-- `receipt_id`, `issued_at`;
-- `chain_scope`, `sequence`, `previous_receipt_hash`;
-- `application` (`name`, `version`, `region`);
-- `policy`, `usage`, `content_binding`, `signing`.
+**Rules:**
+- **v1 stays valid only for historical receipts and vectors.** After the migration, new receipts use v2 exclusively; the server never produces v1 again.
+- **Chains may mix v1 and v2,** because the link uses `payload_hash`, `sequence` and `previous_receipt_hash`, which are identical in both versions.
+- **No database migration is needed.** The row stores `canonical_payload` as text, with no schema-specific column.
+- **The real v1 KMS vector is never changed or regenerated.**
+- **The verifier and the export support both versions.** `schema_version` selects the validator, and any other value is refused.
+- **Field meanings:**
+  - `requested_geography` is the requested policy;
+  - `routing_mode` and `source_region` describe the actual routing mechanism the application used;
+  - `profile_id: null` states that there is no inference profile;
+  - `application.region` stays the application's Region.
+- **Claim limit:** the receipt does not prove AWS's internal behavior (R15).
 
-`application.region` stays, because it is the application's Region. `inference.source_region` is the inference Region the application declares. The receipt still never claims to prove where inference ran (R14.1, R15).
+**v2 validation (to implement in M4):**
+- `routing_mode` is exactly `"in-region"`;
+- `source_region` is exactly `"eu-west-1"`;
+- `profile_id` is exactly `null`;
+- `model_id` is exactly `"openai.gpt-oss-20b-1:0"`;
+- `requested_geography` is exactly `"EU"`;
+- `provider_request_id` must pass the shared `isProviderRequestId`;
+- `policy.id` is exactly `"eu-in-region-v1"`;
+- the `inference` object has exactly the seven keys above.
 
-**Compatibility (proposal):**
-- `validateReceiptEnvelopeV1` and `verifyReceipt` keep accepting v1 exactly as today. Existing receipts and the real Task 6.2 KMS vector stay verifiable and are never re-signed.
-- A new validator dispatches on `schema_version` (`"1.0"` or `"2.0"`) and refuses anything else.
-- New receipts are always v2 after the switch. The server never produces v1 again.
-- Chains may mix versions: chaining uses `payload_hash`, `sequence` and `previous_receipt_hash`, which are identical in both versions. `verifyChainLink` must accept a v1 predecessor for a v2 receipt.
-- The canonical size bound must be recomputed for v2. It shrinks, because `profile_id` is `null`.
+The canonical size bound is recomputed for v2.
 
-**Database:** no migration is needed. The row stores `canonical_payload` as text, with no schema-specific column.
+### D2. G0 and U-3
 
-## 4. IAM plan (no change made)
+- **Nothing is superseded by this PR.** This PR does not mark G0 or U-3 superseded.
+- **The plan alone changes nothing.** While the Nova profile is still implemented or connected, G0 stays `awaiting response`.
+- **When they change:** G0 and U-3 become `not applicable / superseded by In-Region architecture` **only after M4 and M5 are both complete**. That requires:
+  - the code migrated;
+  - IAM migrated;
+  - the Amplify integration migrated;
+  - a preview readback confirming the direct In-Region model call;
+  - no profile still active anywhere.
+- **The Support case:** it is not read, polled or closed.
+- **History:** all sanitized history is preserved.
 
-The current template allows `bedrock:InvokeModel` on the Nova profile and on the six destination model ARNs, the latter only with `bedrock:InferenceProfileArn`. It also denies foundation models without that condition. In-Region needs the opposite shape:
+### D3. U-2 without a Mantle API key
 
-| Statement (proposal) | Effect | Action | Resource / condition |
-| --- | --- | --- | --- |
-| `BedrockInvokeApprovedModelInRegion` | Allow | `bedrock:InvokeModel` | `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0` |
-| `DenyBedrockOutsideApprovedModel` | Deny | `bedrock:InvokeModel*` | NotResource: that one ARN |
-| `DenyAnyInferenceProfile` | Deny | `bedrock:InvokeModel*` | `*`, when `bedrock:InferenceProfileArn` is present (`Null: false`) |
-| streaming deny | Deny | `bedrock:InvokeModelWithResponseStream` | `*` |
+U-2 for gpt-oss-20b closes on cumulative evidence. **No Bedrock API key is created.** All of the following must hold together:
 
-- Converse is authorized through `bedrock:InvokeModel`.
-- The KMS, logging and Amplify statements do not change.
-- The preview role, the production template and the normalized-hash procedure (R5.7) must be redone, each change with its own authorization.
+1. the direct model `openai.gpt-oss-20b-1:0`, with no profile;
+2. the source Region `eu-west-1`;
+3. a default project and account effective mode of exactly `none` (G1: project `default`/`active`/`inherit`, account `none`);
+4. the model card and the abuse-detection documentation (section 1);
+5. a successful real call under that `none` (M3);
+6. the documented rule that a model incompatible with `none` would be blocked (`ValidationException` on `bedrock-runtime`);
+7. model invocation logging absent (`loggingConfig` absent in `eu-west-1`).
 
-## 5. Spec changes needed (proposed, not applied)
+`allowed_modes` through Mantle may be complementary evidence in future. It is not a requirement, no API key is created for it, and it is never used to govern a runtime call without explicit documentation that it applies to `bedrock-runtime`.
 
-| Item | Today | Proposed |
-| --- | --- | --- |
-| R4.1–R4.4 | One `eu.*` profile; `GetInferenceProfile` destinations | One pinned In-Region model ID and Region. No profile is allowed. Any `eu.`, `global.` or other profile ID in configuration fails closed (503). Release requires a read-only model availability check in `eu-west-1` instead of `GetInferenceProfile` |
-| R5.2–R5.5 | Profile plus destination ARNs with `InferenceProfileArn` | Exactly one foundation-model ARN in `eu-west-1`. Deny any profile, other model or Region |
-| R6.4 | Nova cumulative evidence (U-2) | gpt-oss-20b: G1 effective `none`, plus either the Mantle `allowed_modes` read or the cumulative evidence (D3) |
-| R14.1 | "exact `eu.*` inference profile" | The routing mode `in-region`, the source Region and the model ID; `profile_id: null` |
-| R14.2 | CloudTrail `inferenceRegion` against destinations | CloudTrail `requestID` correlation in `eu-west-1`. `inferenceRegion` is not expected; if present it must be `eu-west-1` (to be confirmed live) |
-| AT-4 | Global/non-EU profile override and direct call denied | Model, profile or Region override → 403. A direct call by the runtime identity to any other model, any profile or any other Region → access denied |
-| U-1 | `eu.*` profile availability | gpt-oss-20b In-Region availability in `eu-west-1` |
-| U-2 | Nova `none` compatibility | gpt-oss-20b `none` compatibility (D3) |
-| U-3 | Cross-Region retention scope | **No subject under In-Region.** Propose closing it as not applicable on approval of the architecture change. The Support case stays open and unread |
-| U-5 | CloudTrail ID correlation and latency | Unchanged in intent, for the new model |
-| U-6 | Amplify Bedrock integration permits the profile | Re-check that the Amplify Bedrock integration can name a foundation model without a profile |
+### D4. Reasoning
 
-## 6. Future gates and authorizations (none granted here)
+No request field or response shape is invented.
 
-1. Product Owner approval of this plan and of decisions D1–D8.
-2. A Spec change PR for R4, R5, R6.4, R14, AT-4 and the U table.
-3. Code PRs, local and mocked only:
-   - the policy and adapter;
-   - receipt schema v2 with v1 compatibility, new vectors and verifier updates;
-   - the IAM generator and template;
-   - rebasing PR #29 onto v2.
-4. **Read-only AWS (separate authorization):**
-   - model availability of `openai.gpt-oss-20b-1:0` in `eu-west-1`;
-   - G1 (default project and account mode);
-   - G2 (invocation logging, now only in `eu-west-1`).
-5. **Bedrock API key (separate authorization), only if D3 chooses it:** one Mantle `GET /v1/models/openai.gpt-oss-20b` read for `allowed_modes`, then delete the key.
-6. **AWS writes (each separately authorized):**
-   - the preview runtime role policy update;
-   - the Amplify Bedrock integration change;
-   - any account retention change (account-wide, needs a blast-radius review).
-7. **Live (separately authorized):**
-   - one real Converse call under effective `none`;
-   - the AT-4 IAM denial;
-   - U-5 CloudTrail correlation;
-   - latency.
+- **M3 observes sanitized metadata only:**
+  - content block types and block counts;
+  - stop reason;
+  - input and output token counts;
+  - whether a text block is present.
 
-## 7. Decisions for the Product Owner
+  No reasoning or answer string appears in a log or in evidence.
+- **Before M3**, the adapter stays fail-closed: any unknown block is `invalid_response`.
+- **If AWS documents a stable `reasoningContent` block and M3 observes it,** M4:
+  - accepts only that exact documented and observed shape, strictly validated;
+  - discards the reasoning in memory, and never returns, signs, persists or logs it;
+  - forms the answer and the output hash only from the concatenated text blocks;
+  - keeps any other block as `invalid_response`.
+- **Reasoning effort:** `low` may be sent only after the field's name, type and semantics are confirmed in official documentation. Until then, no `additionalModelRequestFields` is sent.
+- **Stop condition:** if no usable text answer fits within 512 tokens, the migration to this model stops and needs a new decision.
 
-- **D1. Schema v2 shape and policy ID.** Approve the received `inference` block and the compatibility rules in section 3. Choose whether `policy.id` stays `eu-only-v1` or becomes a new ID (for example `eu-in-region-v1`), since the old ID's meaning included profile routing.
-- **D2. G0 and the Support case.** On approval, mark G0 and U-3 as superseded by the architecture change, without reading or closing the case.
-- **D3. How U-2 closes for gpt-oss-20b.** Two options:
-  - **(a)** one Mantle `allowed_modes` read with a short-lived API key. The doc does not state that this value governs `bedrock-runtime`; the two endpoints keep separate settings, but `allowed_modes` is described as a property of the model.
-  - **(b)** the existing cumulative evidence: G1 effective `none`, a successful real call under `none`, and the documented blocking rule.
+### D5. Output cap
 
-  Option (a) adds a credential type to the project; option (b) adds none.
-- **D4. Reasoning output.** Reasoning is on by default and the card documents no off switch. The Converse response shape for reasoning is not documented on the pages read. The current adapter refuses any non-text content block, so a reasoning block would make every response `invalid_response`. Options:
-  - accept and discard `reasoningContent` blocks: never returned, bound, stored or logged; the answer is the text blocks only;
-  - also set reasoning effort `low` through `additionalModelRequestFields`, so less of the 512-token cap goes to reasoning.
+- **Kept:** `maxTokens: 512`; `temperature: 0`, subject to confirmation in M3; `end_turn` and `max_tokens` accepted. The cap is not raised without a measurement and a new Spec decision.
+- **Recorded risk:** reasoning may consume part of the cap. M3 measures whether the answer is useful, the token counts and the latency.
+- **Empty answers:** an empty answer stays technically valid, as Task 5.2 binds it. But repeated empty or `max_tokens` results without a useful answer reject the model for the product.
 
-  Both need a live shape check.
-- **D5. Output cap.** With reasoning on, 512 output tokens may often end in `max_tokens` with a short or empty answer. Keep 512 (the approved cap) and accept `max_tokens`, or revisit the cap after a measured run.
-- **D6. Abuse-detection wording.** Disclose exactly what the docs say: gpt-oss-20b is excluded from the OpenAI classifier-flagged 30-day retention, and the CSAM exception and AWS Service Terms apply. Make no claim based on the card's "Abuse detection — No" line, whose meaning the card does not define.
-- **D7. Lifecycle risk.** The "EOL no sooner than Aug 05, 2026" date has passed. Accept that an EOL announcement could start a legacy period of at least 6 months during or after the competition, and record a monitoring step.
-- **D8. PR #29.** Merge PR #29 first and then migrate the payload constants to v2, or rebase it onto the v2 schema before merging.
+### D6. Abuse detection
+
+The product uses only this claim:
+- AWS documentation excludes `gpt-oss-20b` from the 30-day retention of classifier-flagged traffic that applies to the other OpenAI models;
+- an effective retention mode of `none` stays mandatory;
+- the CSAM exception and the AWS Service Terms stay disclosed.
+
+The model card's "Abuse detection — No" line is not interpreted beyond its literal text. The product makes no cryptographic or exception-free guarantee.
+
+### D7. Lifecycle
+
+**Accepted as a candidate because:**
+- its status is Active;
+- its EOL date is N/A;
+- it does not depend on Geo or Global routing;
+- it is available In-Region in `eu-west-1`.
+
+**Revalidation gates:** re-read the model card and status:
+- in M2;
+- before any preview deployment;
+- before the release candidate;
+- before submission.
+
+**Stop condition:** if the model becomes Legacy, unavailable, or receives an EOL incompatible with the judging period, stop and choose another model. There is no automatic runtime fallback.
+
+### D8. PR #29
+
+- **Review first:** PR #29 is corrected and reviewed first.
+- **Merge if approved:** it is merged with its local v1/Nova implementation.
+- **Then M4:** after this plan is approved, a dedicated M4 PR migrates the policy, the schema and the adapter. The same PR adapts the modules that came from PR #29 to receipt v2. The store, the retry and the orchestrator are not reimplemented.
+- **Nothing here:** this plan PR does not close or rebase PR #29.
+
+## 4. Retention scope (conditional decision)
+
+- **Dedicated account:** if the AWS account is dedicated to the hackathon, the preferred target is the default project at `inherit` and the account mode `none` in `eu-west-1`.
+- **Shared account:** if the account has any other Bedrock Runtime workload in `eu-west-1`, **stop before `PutAccountDataRetention`**. That setting is account-wide in the Region.
+- **No named project:** no named project is created automatically. Bedrock Projects on `bedrock-runtime` are in preview, and using one would need further architecture, IAM and request changes (`projectIdentifier`).
+- **Human decision first:** confirming that the account is dedicated is a mandatory human decision before M1.
+- **No writes:** this PR authorizes no write.
+
+## 5. Gates M0–M5 (normative for the migration)
+
+Each gate needs the previous one to pass. Every AWS read, write, invocation or deployment needs its own explicit Product Owner authorization. None is granted by this plan.
+
+### M0. Plan
+
+**Passes when:**
+- the plan PR is reviewed and merged;
+- D1–D8 are recorded;
+- the account-versus-project gate (section 4) is recorded;
+- there was zero AWS activity.
+
+### M1. Retention-scope decision
+
+**Requires:**
+- the Product Owner confirming whether the account is dedicated;
+- a blast-radius review;
+- a separate authorization for any write.
+
+**Stop:** if the account is shared and no alternative architecture has been approved.
+
+### M2. Read-only AWS preflight
+
+With a separate authorization. No invocation and no write. Confirm:
+- the model ID `openai.gpt-oss-20b-1:0` is available in `eu-west-1`;
+- the current lifecycle status (D7);
+- the default project (`get-project --project-identifier default`);
+- the account retention mode;
+- model invocation logging is absent in `eu-west-1`;
+- price and quota;
+- the Amplify Bedrock integration accepts a direct model ID with no profile.
+
+### M3. Synthetic compatibility
+
+With a separate authorization. One direct Converse call:
+- **Constraints:**
+  - a fixed synthetic prompt, with no user content;
+  - no application route;
+  - no fallback or retry.
+- **Observe:** the reasoning block metadata only, with no content (D4).
+- **Confirm:**
+  - `temperature: 0` and `maxTokens: 512` are accepted;
+  - a text answer is present;
+  - the stop reason and token counts.
+- **Measure:** latency.
+- **CloudTrail (U-5):** `requestID`, `awsRegion == "eu-west-1"`, the model ID, and that no profile was used.
+
+### M4. Local implementation
+
+One dedicated PR, with zero AWS activity:
+- the normative Spec changes (R4, R5, R6.4, R14, AT-4 and the U table);
+- the policy (`eu-in-region-v1`);
+- the adapter (model ID and D4 handling);
+- receipt schema v2 with v1 compatibility;
+- the verifier and export;
+- the IAM templates and generator: one foundation-model ARN in `eu-west-1`, with any profile, other model, other Region or streaming denied;
+- guards, local v2 vectors and tests;
+- adapting the code merged from PR #29.
+
+### M5. Preview migration
+
+Each step has its own authorization:
+- the retention write, if needed (after M1);
+- the runtime role policy;
+- the Amplify Bedrock integration;
+- variables and configuration;
+- the deployment;
+- live acceptance.
+
+If any gate fails, roll back to the last approved `main`.
+
+**Only after M5:**
+- G0 and U-3 become superseded / not applicable;
+- the current Nova architecture is considered retired;
+- evidence and claims move to In-Region.
+
+## 6. U-5 (revised for In-Region)
+
+- **Correlation:** match the runtime provider request ID with the CloudTrail `requestID`.
+- **Field checks:**
+  - `eventName == "Converse"`;
+  - `awsRegion == "eu-west-1"`;
+  - the exact resource and model ID `openai.gpt-oss-20b-1:0`;
+  - no inference profile.
+- **`inferenceRegion`:** if `additionalEventData.inferenceRegion` is present, require `eu-west-1`. The In-Region claim does not depend on that field.
+- **Latency:** record first-visible latency as an observed upper bound.
+- **Sanitization:** no full event and no identity field enters the evidence. The Task 7.4 G6 sanitization rules apply.
+
+## 7. Screenshots
+
+- **Not committed:** screenshots supplied by the Product Owner are not committed, because they may contain account identifiers.
+- **Not authoritative:** they are manual observation, not authoritative evidence.
+- **Sources of record:** permanent facts come from official documentation and from future sanitized command outputs.
+- **Excluded:** the voice-AI screenshot belongs to Part B and is excluded from this decision.

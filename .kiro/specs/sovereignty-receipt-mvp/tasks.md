@@ -255,6 +255,21 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Receipt-or-nothing:** there is no `/api/infer` and no unsigned answer.
     - **Still for Task 7.4:** live invocation, retention, CloudTrail and latency.
 
+- [ ] **7.M Migrate the selected inference target to gpt-oss-20b In-Region.**
+  - **Plan and decisions:** `docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md` (decisions D1–D8, retention-scope gate, gates M0–M5). Inventory: `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`.
+  - **Target:** Amazon Bedrock `bedrock-runtime` `Converse`, In-Region in `eu-west-1`, direct model `openai.gpt-oss-20b-1:0` with no inference profile; non-streaming; `maxTokens` 512; `temperature` 0; no fallback, tools or system prompt; effective retention mode exactly `none`. Receipt schema `2.0` (`routing_mode: "in-region"`, `source_region: "eu-west-1"`, `profile_id: null`), policy `eu-in-region-v1`; v1 stays valid for historical receipts and vectors only.
+  - **Gates, each needing explicit Product Owner authorization:**
+    - **M0:** plan PR reviewed and merged.
+    - **M1:** retention-scope decision; the account must be confirmed dedicated before any `PutAccountDataRetention`, otherwise stop.
+    - **M2:** read-only AWS preflight.
+    - **M3:** one synthetic direct Converse call.
+    - **M4:** one local implementation PR (Spec, policy, adapter, schema v2, verifier/export, IAM, tests).
+    - **M5:** preview migration with rollback.
+  - **Sequencing:** PR #29 is reviewed first and, if approved, merged with its local v1/Nova implementation; the M4 PR then adapts those modules to receipt v2.
+  - **Current architecture:** until M4 and M5 are complete, the Nova 2 Lite EU profile stays the implemented target and G0 stays `awaiting response`; G0/U-3 become not applicable only after M5.
+  - **Status:** no gate has started and no live gate is authorized. No other task changes status because of this migration.
+  - **Validate:** M0–M5 all pass; a preview readback confirms the direct In-Region model and no active profile; U-2 closes on the D3 cumulative evidence; U-5 closes on the revised In-Region correlation.
+
 - [ ] **7.4 Measure and corroborate the inference path.**
   - **Depends on:** 7.3.
   - **Plan and gates:** `docs/evidence/inference/task-7-4-live-validation-plan.md`, gates G0–G7. Each gate needs explicit Product Owner authorization.
