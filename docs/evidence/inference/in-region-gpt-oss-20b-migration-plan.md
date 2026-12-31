@@ -1,11 +1,12 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status:** plan with approved decisions D1–D8. Gates M0–M3 have passed and the M4 local implementation is complete with its PR open (see "Gate status" below). **M5 has not started, so the migration is not complete.**
+- **Status:** plan with approved decisions D1–D8. Gates M0–M4 have passed (M4 merged in PR #33), and M5-A (read-only preview baseline) has passed. **M5-B to M5-E are pending, so the migration is not complete.**
 - **Current status, by layer (after M4):**
-  - **Source code on the M4 branch:** targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`, policy `eu-in-region-v1`, receipt schema `2.0` for new receipts (`1.0` stays verifiable for history). Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
-  - **Deployed preview:** still the Nova 2 Lite EU profile (runtime role, Amplify Bedrock integration, variables) until M5. G0 stays `awaiting response` and applies to this deployed Nova path only (D2).
-  - **AWS account:** the account retention mode is `none` since M3-R. AWS activity of M1–M3 is recorded only in the evidence files named under "Gate status".
+  - **Source code on `main` (since PR #33):** targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`, policy `eu-in-region-v1`, receipt schema `2.0` for new receipts (`1.0` stays verifiable for history). Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+  - **Deployed preview:** still the Nova 2 Lite EU profile (runtime role, Amplify Bedrock integration, variables) until M5, as read back in M5-A. G0 stays `awaiting response` and applies to this deployed Nova path only (D2).
+  - **Production:** untouched (M5-A readback).
+  - **AWS account:** the account retention mode is `none` since M3-R, re-read in M5-A. AWS activity of M1–M3 is recorded only in the evidence files named under "Gate status".
 - **Original plan PR (M0, PR #30) scope and activity, historical:**
   - **It changed only** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
   - **It did not change** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task. Those changes came later, in M4.
@@ -21,10 +22,15 @@
   | M3-R | `passed` (one `PutAccountDataRetention none`; readback: default `inherit`, account `none`) |
   | M3-C | `passed` (one synthetic direct Converse call; CloudTrail correlated) |
   | M3 | `passed` |
-  | M4 | `local implementation complete (PR open)`: source code, verifier and export foundations (the export product stays in Task 9.2); zero AWS activity; evidence `docs/evidence/inference/in-region-gpt-oss-m4-local.md` |
-  | M5 | `not started` |
+  | M4 | `passed` (local implementation merged in PR #33): source code, verifier and export foundations (the export product stays in Task 9.2); zero AWS activity; evidence `docs/evidence/inference/in-region-gpt-oss-m4-local.md` |
+  | M5-A | `passed` (read-only preview baseline; zero writes); evidence `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md` |
+  | M5-B | `pending` (runtime role policy) |
+  | M5-C | `pending` (integration replacement) |
+  | M5-D | `pending` (preview deploy) |
+  | M5-E | `pending` (runtime acceptance; needs a design and an authorization) |
+  | M5 | `not complete` |
 
-  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2) and `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3). The only AWS write so far is the M3-R retention write, and the only model invocation is the M3-C call.
+  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2), `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3) and `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md` (M5-A). The only AWS write so far is the M3-R retention write, and the only model invocation is the M3-C call.
 
 ## Target (approved decision)
 
@@ -159,7 +165,7 @@ The new policy ID is **`eu-in-region-v1`**.
   - `application.region` stays the application's Region.
 - **Claim limit:** the receipt does not prove AWS's internal behavior (R15).
 
-**v2 validation (to implement in M4):**
+**v2 validation (implemented in M4):**
 - `routing_mode` is exactly `"in-region"`;
 - `source_region` is exactly `"eu-west-1"`;
 - `profile_id` is exactly `null`;
@@ -227,7 +233,7 @@ No request field or response shape is invented.
   - `redactedContent`, reasoning that the provider encrypted, returned as base64-encoded binary.
 - **[ReasoningTextBlock](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ReasoningTextBlock.html):** it holds a required `text` string and an optional `signature` string. The signature is a token showing that the model produced the text.
 
-**Parser decision for M4 (decided, not implemented):**
+**Parser decision for M4 (implemented in M4):**
 - **Text blocks:** strict text blocks stay accepted exactly as today.
 - **Reasoning blocks:** a content block is accepted as reasoning only if its single own key is `reasoningContent`. Inside it, exactly one union member is accepted:
   - **`reasoningText`:** a plain object with a required `text` string of Unicode scalars and an optional `signature` string, both bounded. They are read only to validate them in memory and then discarded at once.
@@ -366,21 +372,23 @@ One dedicated PR, with zero AWS activity:
 
 ### M5. Preview migration
 
-**Precondition:** M5 assumes that effective `none` was already proven in M3-R. M5 does not configure retention.
+**Precondition:** M5 assumes that effective `none` was already proven in M3-R. M5 does not configure retention. Every subgate starts by re-reading the retention state (default project `default`/`active`/`inherit`, account mode exactly `none`). **If the retention mode stopped being `none`, stop.**
 
-Before the deployment, M5 repeats the M3-R readback (default project `default`/`active`/`inherit`, account mode exactly `none`). **If the retention mode stopped being `none` between M3 and M5, stop.**
+M5 is split into subgates. **Each needs its own explicit authorization**, and none combines a policy change, an integration change and a deploy. Details, commands and rollbacks: `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md`.
 
-Each remaining step has its own authorization:
-- the runtime role policy;
-- the Amplify Bedrock integration;
-- variables and configuration;
-- the preview deployment;
-- the runtime readback (direct In-Region model, no active profile);
-- live acceptance.
+| Subgate | Scope | Rollback |
+| --- | --- | --- |
+| **M5-A** baseline readback | read-only; **passed**, zero writes | none needed |
+| **M5-B** runtime role policy | render the M4 policy with preview values and check hash `5f286d71…7ece`; one `iam put-role-policy`; read back the exact hash | put back the Nova policy (`bdb7e6ac…5111`), rendered in memory from the pre-M4 templates |
+| **M5-C** integration replacement | after re-reading the M4 IAM hash: disconnect the Nova integration from preview; connect `sovereignty-receipt-bedrock-gpt-oss-preview` with the exact foundation-model ARN in `eu-west-1`, preview only, no prefix; keep the old integration; read back target, model, Region and variable names | disconnect the new one and reconnect the old one |
+| **M5-D** preview deploy | after re-reading retention, the IAM hash and the integration: one manual deploy from a clean checkout of the approved `main`; record the source commit; read back deployment, environment and variable names | roll the deployment back to `vn4doi1xxl`; a full rollback also needs the reverse M5-C and M5-B |
+| **M5-E** runtime acceptance | still needs a design and an authorization; `/api/infer` does not exist, so it needs a reviewed temporary harness or the future route | per its design |
 
-If any gate fails, roll back to the last approved `main`.
+`integration edit` cannot change an integration's target, and two integrations connected to the same environment cannot pass the same variable names. That is why M5-C replaces the integration rather than editing it, and disconnects the old one first.
 
-**Only after M5:**
+If any subgate fails, roll back to the last approved state with the reverse subgates.
+
+**Only after M5 (all subgates):**
 - G0 and U-3 become superseded / not applicable;
 - the deployed Nova architecture is considered retired;
 - evidence and claims move to In-Region.

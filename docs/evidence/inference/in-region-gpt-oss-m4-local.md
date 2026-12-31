@@ -1,7 +1,7 @@
 # Task 7.M M4: local implementation of the gpt-oss-20b In-Region target
 
 - **Date:** 2026-12-31.
-- **Status:** M4 local implementation complete, PR open. **M5 has not started**, so the migration is not complete and Task 7.M stays open.
+- **Status:** M4 local implementation complete. PR #33 was merged into `main` as merge commit `1529e6a010397e485c3ed693579f2c3e21c62b9d`. **M5 had not started at that point**, so the migration was not complete and Task 7.M stayed open. No deployment happened in M4.
 - **Scope:** source code, Spec, IAM templates and tests only. For receipts, M4 delivers the **export foundations** (validators, raw parsers, canonicalization, verifier for v1 and v2), not the export product: the authenticated list and export stay in Task 9.2, which stays open, and export does not exist yet. The deployed preview (runtime role, Amplify Bedrock integration, variables) still uses the Nova 2 Lite EU profile until M5. M4 authorizes no deployment.
 - **Zero AWS or database activity:** no AWS command (not even read-only), no Bedrock, KMS or CloudTrail call, no model invocation, no database query, no deployment, no IAM, Amplify, variable, secret, retention or logging change, no API key and no project. The AWS Support case was not read.
 - **`/api/infer`** does not exist. No answer can reach a client.
