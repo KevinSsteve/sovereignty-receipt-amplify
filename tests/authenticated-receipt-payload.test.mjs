@@ -4,6 +4,7 @@ import test from "node:test";
 import { verifyContentBinding } from "../lib/crypto/content-binding.mjs";
 import {
   RECEIPT_PAYLOAD_CONSTANTS,
+  RECEIPT_SOURCE_LIMITS,
   buildAuthenticatedReceiptPayload,
   isChainPosition,
   validateReceiptSource,
@@ -285,15 +286,15 @@ test("the owner ID is used exactly as given: no trim or normalization", () => {
     });
     assert.equal(source.ownerId, userId);
   }
-  // An empty answer is refused for this model (Task 7.M M4).
-  assert.equal(
-    validateReceiptSource({
-      actor: actor(),
-      prompt: PROMPT,
-      result: inferenceResult({ answer: "" }),
-    }),
-    null,
-  );
+  // An empty answer is a valid receipt input (decision D5).
+  assert.equal(RECEIPT_SOURCE_LIMITS.minAnswerBytes, 0);
+  const empty = validateReceiptSource({
+    actor: actor(),
+    prompt: PROMPT,
+    result: inferenceResult({ answer: "", outputTokens: 0 }),
+  });
+  assert.notEqual(empty, null);
+  assert.equal(empty.result.answer, "");
 });
 
 // ---------------- active-key selection ----------------

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  canonicalizeReceiptPayloadV1,
   canonicalizeReceiptPayloadV2,
   computeReceiptPayloadHash,
 } from "../lib/crypto/canonical-payload.mjs";
@@ -9,12 +10,17 @@ import {
   verifyChainLink,
   verifyReceipt,
 } from "../lib/crypto/receipt-verifier.mjs";
-import { verifyContentBinding } from "../lib/crypto/content-binding.mjs";
+import {
+  createContentBinding,
+  verifyContentBinding,
+} from "../lib/crypto/content-binding.mjs";
 import { runPreInvocationPipeline } from "../lib/inference/pipeline.mjs";
 import {
   INFERENCE_POLICY,
   integrationConfigFromEnv,
 } from "../lib/inference/policy.mjs";
+import { validateReceiptEnvelopeV1 } from "../lib/schema/receipt.mjs";
+import { encodeBase64Url } from "../lib/schema/primitives.mjs";
 import { createBedrockInference } from "../lib/server/bedrock-inference.mjs";
 import {
   MAX_RECEIPT_ATTEMPTS,
@@ -35,6 +41,7 @@ import {
   memoryStore,
   mockKms,
   seams,
+  signRaw,
 } from "./helpers/receipt-fixtures.mjs";
 
 // Everything is local: a mocked KMS client backed by a local P-256 key, the
@@ -861,13 +868,166 @@ test("integration: the real pipeline success outcome goes straight into create()
   );
 });
 
-test("an empty answer is refused before any read (this model needs a text answer)", async () => {
-  const { instance, store } = service();
-  failed(
-    await instance.create(request({ result: inferenceResult({ answer: "" }) })),
-    RECEIPT_FAILURES.SERVICE_UNAVAILABLE,
+test("an empty answer (D5) is signed, verified and persisted; its binding covers the empty string", async () => {
+  const { instance, store, kms } = service();
+  const result = await instance.create(
+    request({ result: inferenceResult({ answer: "", outputTokens: 0 }) }),
   );
-  assert.equal(store.log.reads, 0);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.answer, "");
+  const env = result.value.envelope;
+  assert.equal(env.payload.schema_version, "2.0");
+  assert.equal(await isVerified(env), true);
+  assert.equal(kms.log.sends.length, 1);
+  assert.deepEqual(store.log, { reads: 1, inserts: 1, conflicts: 0 });
+  assert.equal(store.rows[0].payload_hash, env.receipt_hash);
+  assert.equal(store.rows[0].signature_der, env.signature.value);
+  const verify = async (response) => ({
+    ...(
+      await verifyContentBinding(env.payload.content_binding, {
+        prompt: PROMPT,
+        response,
+      })
+    ).value,
+  });
+  assert.deepEqual(await verify(""), { input: "match", output: "match" });
+  for (const other of [" ", "\u0000", ANSWER]) {
+    assert.deepEqual(await verify(other), {
+      input: "match",
+      output: "mismatch",
+    });
+  }
+});
+
+// ---------------- v1 -> v2 boundary ----------------
+
+/** A real schema 1.0 receipt for OWNER, signed locally by `key`. */
+async function legacyV1Receipt(key) {
+  const binding = await createContentBinding({
+    prompt: PROMPT,
+    response: ANSWER,
+  });
+  const payload = {
+    schema_version: "1.0",
+    receipt_id: "00000000-0000-4000-8000-0000000000f1",
+    issued_at: "2029-12-31T23:59:59.000Z",
+    chain_scope: "user",
+    sequence: 1,
+    previous_receipt_hash: null,
+    application: {
+      name: "Sovereignty Receipt",
+      version: APP_VERSION,
+      region: "eu-west-1",
+    },
+    inference: {
+      provider: "amazon-bedrock",
+      profile_id: "eu.synthetic-test-profile",
+      model_id: "synthetic-test-model",
+      requested_geography: "EU",
+      provider_request_id: "synthetic-legacy-request-0001",
+    },
+    policy: { id: "eu-only-v1", decision: "allow" },
+    usage: { input_tokens: 12, output_tokens: 9 },
+    content_binding: { ...binding.value },
+    signing: { algorithm: "ECDSA_SHA_256", key_id: key.keyId },
+  };
+  const canonical = canonicalizeReceiptPayloadV1(payload);
+  assert.equal(canonical.ok, true);
+  const envelope = validateReceiptEnvelopeV1({
+    payload,
+    receipt_hash: (await computeReceiptPayloadHash(payload)).value,
+    signature: {
+      algorithm: "ECDSA_SHA_256",
+      encoding: "DER",
+      value: encodeBase64Url(signRaw(canonical.value.bytes, key.secretKey)),
+      key_id: key.keyId,
+    },
+  });
+  assert.equal(envelope.ok, true);
+  return { envelope: envelope.value, text: canonical.value.text };
+}
+
+test("persistence across the v1 -> v2 boundary: a v1 predecessor gets a v2 successor", async () => {
+  const legacy = await legacyV1Receipt(KEY);
+  assert.equal(await isVerified(legacy.envelope), true);
+  const store = memoryStore();
+  store.rows.push({
+    receipt_id: legacy.envelope.payload.receipt_id,
+    owner_id: OWNER,
+    sequence: 1,
+    previous_receipt_hash: null,
+    canonical_payload: legacy.text,
+    payload_hash: legacy.envelope.receipt_hash,
+    signature_der: legacy.envelope.signature.value,
+    key_id: KEY.keyId,
+  });
+  // Hold the insert open, to show no answer exists before it completes.
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let started;
+  const insertStarted = new Promise((resolve) => (started = resolve));
+  const events = [];
+  const insertComplete = store.insertComplete;
+  store.insertComplete = async (row) => {
+    events.push("insert-start");
+    started("insert-start");
+    await gate;
+    const outcome = await insertComplete(row);
+    events.push(`insert-${outcome}`);
+    return outcome;
+  };
+  const { instance, kms } = service({ store });
+  const pending = instance.create(request()).then((result) => {
+    events.push("result");
+    return result;
+  });
+  // Whichever comes first: the held insert, or (a failure) a result.
+  const first = await Promise.race([
+    insertStarted,
+    pending.then(() => "result"),
+  ]);
+  assert.equal(first, "insert-start");
+  // Give the service further turns while the insert is held: still no result.
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(events, ["insert-start"], "no result before the insert");
+  release();
+  const result = await pending;
+  assert.deepEqual(events, ["insert-start", "insert-inserted", "result"]);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.value.answer, ANSWER);
+  const env = result.value.envelope;
+  assert.equal(env.payload.schema_version, "2.0");
+  assert.equal(env.payload.policy.id, "eu-in-region-v1");
+  assert.equal(env.payload.sequence, 2);
+  assert.equal(env.payload.previous_receipt_hash, legacy.envelope.receipt_hash);
+  assert.equal(await isVerified(env), true);
+  assert.equal(
+    (await verifyChainLink(env, MANIFEST, legacy.envelope)).chain,
+    "match",
+  );
+  // One signature, one insert, no conflict: no stale signature was stored.
+  assert.equal(kms.log.sends.length, 1);
+  assert.deepEqual(store.log, { reads: 1, inserts: 1, conflicts: 0 });
+  assert.deepEqual(
+    store.rows.map((row) => row.sequence),
+    [1, 2],
+  );
+  const [old, row] = store.rows;
+  assert.equal(
+    old.payload_hash,
+    legacy.envelope.receipt_hash,
+    "v1 row untouched",
+  );
+  assert.equal(row.payload_hash, env.receipt_hash);
+  assert.equal(row.signature_der, env.signature.value);
+  assert.equal(row.previous_receipt_hash, legacy.envelope.receipt_hash);
+  assert.equal(
+    row.canonical_payload,
+    canonicalizeReceiptPayloadV2(env.payload).value.text,
+  );
 });
 
 test("the service object is frozen and exposes only create", () => {

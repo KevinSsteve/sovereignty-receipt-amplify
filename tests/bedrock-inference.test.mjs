@@ -339,17 +339,56 @@ test("one or several text blocks give the exact concatenated answer", () => {
   );
 });
 
-test("an empty answer is refused for this model (at least one non-empty text block)", () => {
+test("an empty text answer is valid (D5), alone or after reasoning", () => {
   for (const content of [
     [{ text: "" }],
     [{ text: "" }, { text: "" }],
-    [REASONING()],
     [REASONING(), { text: "" }],
+    [REDACTED(), { text: "" }],
   ]) {
-    const result = parseConverseOutput(
-      response({ content, usage: { inputTokens: 3, outputTokens: 0 } }),
+    for (const stopReason of ["end_turn", "max_tokens"]) {
+      const result = parseConverseOutput(
+        response({
+          content,
+          stopReason,
+          usage: { inputTokens: 3, outputTokens: 0 },
+        }),
+      );
+      assert.equal(result.ok, true);
+      assert.equal(result.value.answer, "");
+      assert.equal(result.value.stopReason, stopReason);
+      assert.equal(result.value.outputTokens, 0);
+      assert.ok(!JSON.stringify(result).includes(REASONING_CANARY));
+    }
+  }
+});
+
+test("zero text blocks are invalid: reasoning alone is not an answer", () => {
+  for (const content of [
+    [REASONING()],
+    [REDACTED()],
+    [REASONING(), REDACTED()],
+    [REASONING({ signature: "SIG-CANARY-signature-value" })],
+  ]) {
+    assert.deepEqual(
+      parseConverseOutput(
+        response({ content, usage: { inputTokens: 3, outputTokens: 0 } }),
+      ),
+      { ok: false, category: "invalid_response" },
     );
-    assert.deepEqual(result, { ok: false, category: "invalid_response" });
+  }
+});
+
+test("an unknown block next to an empty text answer stays invalid", () => {
+  for (const content of [
+    [{ text: "" }, { image: {} }],
+    [{ toolUse: {} }, { text: "" }],
+    [REASONING(), { text: "" }, { citationsContent: {} }],
+  ]) {
+    assert.deepEqual(parseConverseOutput(response({ content })), {
+      ok: false,
+      category: "invalid_response",
+    });
   }
 });
 
@@ -1042,11 +1081,11 @@ test("regression: the byte limit is enforced per block before appending", () => 
     ).ok,
     false,
   );
-  // Empty blocks concatenate to nothing; with no non-empty text the
-  // response is refused for this model.
-  assert.deepEqual(
-    parseConverseOutput(response({ content: [{ text: "" }, { text: "" }] })),
-    { ok: false, category: "invalid_response" },
+  // Empty blocks concatenate to the empty answer, which stays valid (D5).
+  assert.equal(
+    parseConverseOutput(response({ content: [{ text: "" }, { text: "" }] }))
+      .value.answer,
+    "",
   );
   assert.equal(
     parseConverseOutput(response({ content: [{ text: "" }, { text: "a" }] }))
