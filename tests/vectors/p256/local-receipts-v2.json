@@ -1,5 +1,5 @@
 {
-  "provenance": "TEST ONLY. Generated locally by generate-local-vectors-v2.mjs with an ephemeral, non-exportable Web Crypto P-256 key that was discarded. Not a KMS key. Synthetic content-free payloads. Schema 2.0, plus one schema 1.0 receipt for a cross-version chain.",
+  "provenance": "TEST ONLY. Generated locally by generate-local-vectors-v2.mjs with an ephemeral Web Crypto P-256 key pair: the private key was non-exportable and was discarded; only the public key was exported, as SPKI, for the synthetic manifest below. Not a KMS key. Synthetic content-free payloads. Schema 2.0, plus one schema 1.0 receipt for a cross-version chain.",
   "manifest": {
     "schema_version": "1.0",
     "keys": [

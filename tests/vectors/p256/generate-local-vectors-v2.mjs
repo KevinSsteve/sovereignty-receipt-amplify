@@ -1,8 +1,10 @@
 // Generates tests/vectors/p256/local-receipts-v2.json (receipt schema 2.0).
 //
-// TEST VECTORS ONLY. An ephemeral, non-exportable Web Crypto P-256 key pair
-// signs synthetic content-free payloads over their exact RFC 8785 canonical
-// bytes and is then discarded. Only public material is emitted. This key is
+// TEST VECTORS ONLY. An ephemeral Web Crypto P-256 key pair signs synthetic
+// content-free payloads over their exact RFC 8785 canonical bytes. The
+// private key is generated non-exportable and is discarded at exit; only the
+// public key is exported (SPKI), for the synthetic manifest. No private
+// material is emitted. This key is
 // NOT a KMS key and has no relation to any production or preview key.
 //
 // It also emits one schema 1.0 receipt signed by the same key, so a chain
@@ -139,7 +141,7 @@ process.stdout.write(
   JSON.stringify(
     {
       provenance:
-        "TEST ONLY. Generated locally by generate-local-vectors-v2.mjs with an ephemeral, non-exportable Web Crypto P-256 key that was discarded. Not a KMS key. Synthetic content-free payloads. Schema 2.0, plus one schema 1.0 receipt for a cross-version chain.",
+        "TEST ONLY. Generated locally by generate-local-vectors-v2.mjs with an ephemeral Web Crypto P-256 key pair: the private key was non-exportable and was discarded; only the public key was exported, as SPKI, for the synthetic manifest below. Not a KMS key. Synthetic content-free payloads. Schema 2.0, plus one schema 1.0 receipt for a cross-version chain.",
       manifest: {
         schema_version: "1.0",
         keys: [
