@@ -74,6 +74,8 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 
 4.4. Before release, THE SYSTEM SHALL confirm with a read-only `GetFoundationModel` in `eu-west-1` that the model is available on demand with lifecycle `ACTIVE`, and SHALL re-check the published lifecycle before preview deployment, the release candidate and submission. Prefix or name inspection alone SHALL NOT establish availability.
 
+4.5. A model response SHALL contain at least one text block; a response with only `reasoningContent` blocks, or with any other block type, SHALL be an invalid response and SHALL NOT be released. `reasoningContent` SHALL be validated, bounded and discarded, and SHALL NOT enter the answer, the receipt, logs or storage. An empty text answer SHALL remain technically valid and SHALL be bound and signed like any other answer (decision D5). Repeated empty or `max_tokens` results without a useful answer MAY reject the model at the product or release gate; that is an operational suitability decision, not a structural error of an individual request. *(Added 2026-12-31, Task 7.M M4.)*
+
 ### R5. Independent IAM enforcement
 
 5.1. The Amplify production environment SHALL use a dedicated least-privilege execution role, not the default `PowerUserAccess` role.
@@ -183,6 +185,8 @@ The optional OpenAI-compatible endpoint mentioned in Part A is excluded because 
 12.1. A verified authenticated user SHALL be able to download their own receipts as JSON, including signed payloads, signatures, receipt hashes, and the applicable public-key manifest information.
 
 12.2. Export SHALL use stable sequence/receipt-ID ordering and cursor pagination until all rows allowed by that user's RLS policy are included. It SHALL contain no prompt/response text or identity fields.
+
+12.3. Export SHALL include receipts of schema `1.0` (historical) and `2.0` (current) in one chain, and SHALL read each stored payload only through the strict version-dispatching parser. *(Added 2026-12-31, Task 7.M M4; export is implemented in Task 9.2 and does not exist yet.)*
 
 ### R13. Minimal health check
 

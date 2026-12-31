@@ -316,7 +316,7 @@ The private PostgreSQL function called through the server relay is therefore the
 
 ## 6. Receipt contract and cryptography
 
-### 6.1 Signed payload v1
+### 6.1 Signed payload (schema 2.0 current, schema 1.0 historical)
 
 Field names are snake_case and fixed by schema. Optional values are represented as explicit `null`; undefined values are forbidden.
 
@@ -366,7 +366,7 @@ Field names are snake_case and fixed by schema. Optional values are represented 
 
 Guest changes are limited to `chain_scope="none"`, `sequence=null`, and `previous_receipt_hash=null`.
 
-**Schema versions (amended 2026-12-31, Task 7.M M4).** The payload above is schema `2.0`, which every new receipt uses. Schema `1.0` stays valid only for historical receipts and vectors (including the real Task 6.2 KMS vector, which is never changed): its `inference` object has exactly `provider`, `profile_id` (an `eu.*` profile), `model_id`, `requested_geography` and `provider_request_id`, and its policy ID is `eu-only-v1`. The verifier and export accept both versions by `schema_version` and refuse any other value. A chain may mix versions, because links use `payload_hash`, `sequence` and `previous_receipt_hash`. `requested_geography` is the requested policy; `routing_mode` and `source_region` describe the routing mechanism the application used. No database migration is needed.
+**Schema versions (amended 2026-12-31, Task 7.M M4).** The payload above is schema `2.0`, which every new receipt uses. Schema `1.0` stays valid only for historical receipts and vectors (including the real Task 6.2 KMS vector, which is never changed): its `inference` object has exactly `provider`, `profile_id` (an `eu.*` profile), `model_id`, `requested_geography` and `provider_request_id`, and its policy ID is `eu-only-v1`. The verifier accepts both versions by `schema_version` and refuses any other value; the shared validators, raw parsers (`parseReceiptPayload`, `parseReceiptEnvelope`) and canonicalization do the same, and are the foundations the export (section 7.4, Task 9.2) must use. Export itself does not exist yet. A chain may mix versions, because links use `payload_hash`, `sequence` and `previous_receipt_hash`. `requested_geography` is the requested policy; `routing_mode` and `source_region` describe the routing mechanism the application used. No database migration is needed.
 
 The payload intentionally omits `effective_region`. The receipt declares the In-Region call; it is not proof of where AWS processed it. CloudTrail is separate, delayed evidence.
 
@@ -451,7 +451,7 @@ The runtime role needs `kms:Sign`, not `kms:GetPublicKey`. Public-key extraction
 
 Steps 1–6 are the Task 7.1 pre-invocation pipeline (`lib/inference/pipeline.mjs`, evidence `docs/evidence/inference/pre-invocation-pipeline.md`). The retention-mode release assertion belongs to Task 7.4 and the release gate. It is not part of the Task 7.1 code.
 7. Generate the server salt and input hash in memory.
-8. Invoke non-streaming Bedrock `Converse` on the direct model `openai.gpt-oss-20b-1:0` in `eu-west-1` with `maxTokens` 512 and `temperature` 0. `reasoningContent` blocks are validated and discarded in memory; only text blocks form the answer, and at least one must be non-empty.
+8. Invoke non-streaming Bedrock `Converse` on the direct model `openai.gpt-oss-20b-1:0` in `eu-west-1` with `maxTokens` 512 and `temperature` 0. `reasoningContent` blocks are validated and discarded in memory; only text blocks form the answer, and at least one text block is required (reasoning alone is `invalid_response`). An empty text answer stays technically valid and is bound like any other answer (decision D5). Repeated empty or `max_tokens` results without a useful answer can reject the model at the product or release gate; that is an operational decision about suitability, not a structural error of one request.
 9. Capture answer, provider request ID, and token counts in memory. Compute output hash.
 10. Read the owner's latest sequence/payload hash through the server database path.
 11. Construct and JCS-canonicalize the payload. Reject a payload over 4,096 bytes.
@@ -501,7 +501,7 @@ A malformed receipt produces a local validation error and is never evaluated as 
 
 ### 7.4 Export
 
-The authenticated browser queries `receipts` through the Data API. RLS restricts rows. Export pages in stable `(sequence, receipt_id)` order with a cursor until no rows remain, rather than assuming the Data API's single-read limit covers the chain. Export code verifies duplicated columns against each signed payload/envelope, parses each canonical payload, packages its envelope, and adds the matching public manifest entry. No owner column is exported.
+The authenticated browser queries `receipts` through the Data API. RLS restricts rows. Export pages in stable `(sequence, receipt_id)` order with a cursor until no rows remain, rather than assuming the Data API's single-read limit covers the chain. Export code verifies duplicated columns against each signed payload/envelope, parses each canonical payload, packages its envelope, and adds the matching public manifest entry. No owner column is exported. **Versions (amended 2026-12-31, Task 7.M M4):** export is not implemented yet (Task 9.2). When it is, it must parse each stored `canonical_payload` with the strict generic parser `parseReceiptPayload` (schema `1.0` or `2.0`, never an ad hoc `JSON.parse`) and must be tested with a chain that mixes both versions.
 
 ## 8. IAM and AWS control boundaries
 

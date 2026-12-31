@@ -1,6 +1,6 @@
 # Bedrock adapter, structured logger and request ID (Task 7.3, local)
 
-> **Superseded in part (2026-12-31, Task 7.M M4):** the adapter now targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1` (no inference profile), parses and discards `reasoningContent` blocks, and refuses an empty answer. The Nova EU profile described below is the historical Task 7.3 state; the deployed preview still uses it until M5. See `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+> **Superseded in part (2026-12-31, Task 7.M M4):** the adapter now targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1` (no inference profile), parses and discards `reasoningContent` blocks, and refuses a response with no text block. An empty text answer stays valid, as described below (decision D5). The Nova EU profile described below is the historical Task 7.3 state; the deployed preview still uses it until M5. See `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
 
 - **Date:** 2026-12-30.
 - **Status:** Task 7.3 is complete for implementation. Everything was tested locally with mocked Bedrock clients only.
