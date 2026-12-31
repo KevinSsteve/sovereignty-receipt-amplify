@@ -45,8 +45,8 @@ The search was case-insensitive and excluded `package-lock.json`. No file in `mi
 | `tests/auth.test.mjs` | `u-1` 6 | no change required | False match: the synthetic user ID `"u-1"` |
 | `migrations/*.sql` | none | database/migration | **No change required.** `canonical_payload` is `text`, and no column holds a profile, model or Region |
 
-**Impact on PR #29 (not on `main`, not modified):** these files on `build/authenticated-receipt-persistence` hard-code the Nova profile and model through `RECEIPT_PAYLOAD_CONSTANTS` and its tests:
+**Impact of the PR #29 modules (merged into `main` at `088a43e`):** these files now exist on `main` and hard-code the Nova profile and model through `RECEIPT_PAYLOAD_CONSTANTS` and its tests:
 - `lib/server/authenticated-receipt-payload.mjs` (4 matches);
 - `tests/authenticated-receipt-payload.test.mjs` (3 matches).
 
-They change with schema v2 in the dedicated M4 PR, after PR #29 is reviewed and, if approved, merged (plan D8). The store SQL, the orchestration, the retry bound and the signing path do not depend on the model.
+They stay in the scope of M4 and change with schema v2 in the dedicated M4 PR (plan D8). The store SQL, the orchestration, the retry bound and the signing path do not depend on the model.
