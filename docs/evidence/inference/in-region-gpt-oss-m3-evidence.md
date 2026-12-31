@@ -15,6 +15,7 @@
 
 - **G0** stays `awaiting response` for the current Nova architecture (plan D2).
 - **No application route was used.** The current runtime, IAM and Amplify integration are unchanged and still use the Nova profile.
+- **Authorization scope:** the M3-C call was authorized under Task 7.M / M3-C. It did not execute Task 7.4, did not use the Nova path, and did not change the status of G0.
 
 ## M3-R: effective retention `none`
 
