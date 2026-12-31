@@ -283,10 +283,14 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 8. Add signing, chain, and atomic persistence
 
-- [ ] **8.1 Add KMS signing with strict response validation.**
+- [x] **8.1 Add KMS signing with strict response validation.**
   - **Depends on:** 5.3, 7.3.
   - Build the payload only after model success; enforce the 4,096-byte RAW limit; call KMS with `RAW` and `ECDSA_SHA_256`; verify the returned key ARN/algorithm; preserve the returned DER bytes unchanged; build the envelope.
   - **Validate:** A live KMS signature verifies in browser code against the committed manifest; an algorithm/key mismatch fails closed.
+  - **Complete (2026-12-30) for implementation:** `lib/server/kms-receipt-signer.mjs`. Evidence: `docs/evidence/crypto/kms-signing-adapter-local.md`.
+    - **Adapter:** `createKmsReceiptSigner({ keyArn, keyId })`; one `SignCommand` with the key ARN, the exact canonical bytes, `RAW` and `ECDSA_SHA_256`; `maxAttempts` 1; 5 s abort timeout; a strict response check (`KeyId`, algorithm, strict DER, high-S preserved); a strict, deeply frozen envelope; fixed internal categories.
+    - **Tested with mocked clients only.** No new KMS signature was created and the adapter was not invoked live. The live semantics come from the existing Task 6.2 vector, which still verifies in Node.js and in the browser against `public/keys/v1.json`.
+    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist.
 
 - [ ] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
   - **Depends on:** 4.3, 8.1.
