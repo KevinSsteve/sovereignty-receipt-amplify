@@ -20,6 +20,7 @@
     "@aws-amplifygen3/auth-js": "1.0.0",
     "@aws-amplifygen3/db-js": "1.0.0",
     "@aws-sdk/client-bedrock-runtime": "3.1199.0",
+    "@aws-sdk/client-kms": "3.1199.0",
     "@noble/curves": "2.5.2",
     "canonicalize": "5.1.0",
     "ipaddr.js": "2.5.0",

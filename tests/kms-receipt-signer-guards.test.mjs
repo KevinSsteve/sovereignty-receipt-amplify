@@ -1,0 +1,263 @@
+// Source guards for the Task 8.1 KMS receipt signing adapter.
+
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+const root = new URL("..", import.meta.url).pathname;
+const read = (path) => readFileSync(join(root, path), "utf8");
+const code = (path) =>
+  read(path)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+function walk(directory, pattern = /\.(ts|tsx|mjs|js|jsx)$/) {
+  const out = [];
+  if (!existsSync(join(root, directory))) return out;
+  for (const name of readdirSync(join(root, directory))) {
+    const path = join(directory, name);
+    if (statSync(join(root, path)).isDirectory())
+      out.push(...walk(path, pattern));
+    else if (pattern.test(name)) out.push(path);
+  }
+  return out;
+}
+
+const ADAPTER = "lib/server/kms-receipt-signer.mjs";
+const APP_AND_LIB = [...walk("app"), ...walk("lib")];
+const adapter = code(ADAPTER);
+function section(start, end) {
+  const from = adapter.indexOf(start);
+  const to = adapter.indexOf(end, from + start.length);
+  assert.ok(from >= 0 && to > from, `section ${start}`);
+  return adapter.slice(from, to);
+}
+
+test("the KMS SDK is imported only by the server adapter, never by client code", () => {
+  for (const path of APP_AND_LIB) {
+    if (path === ADAPTER) continue;
+    assert.doesNotMatch(
+      code(path),
+      /@aws-sdk\/client-kms|kms-receipt-signer/,
+      path,
+    );
+  }
+  assert.match(adapter, /from "@aws-sdk\/client-kms";/);
+  assert.ok(ADAPTER.startsWith("lib/server/"));
+  for (const path of APP_AND_LIB) {
+    if (/^\s*["']use client["']/m.test(read(path))) {
+      assert.doesNotMatch(code(path), /kms|lib\/server/i, path);
+    }
+  }
+  const manifest = JSON.parse(read("package.json"));
+  const kmsLibraries = Object.keys({
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+  }).filter((name) => /kms/i.test(name));
+  assert.deepEqual(kmsLibraries, ["@aws-sdk/client-kms"]);
+  assert.equal(manifest.dependencies["@aws-sdk/client-kms"], "3.1199.0");
+});
+
+test("only KMSClient and SignCommand are imported; one Sign, one send", () => {
+  const imported = adapter
+    .match(/import \{([^}]*)\} from "@aws-sdk\/client-kms";/)[1]
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  assert.deepEqual(imported.sort(), ["KMSClient", "SignCommand"]);
+  assert.equal(adapter.match(/new SignCommand\(/g).length, 1);
+  assert.equal(adapter.match(/\.send\(/g).length, 1, "one send site");
+  assert.equal(adapter.match(/new KMSClient\(/g).length, 1);
+  for (const path of APP_AND_LIB) {
+    assert.doesNotMatch(
+      code(path),
+      /\b(GetPublicKey|Verify|DescribeKey|ListKeys|ListAliases|CreateKey|ScheduleKeyDeletion|PutKeyPolicy|Encrypt|Decrypt|GenerateDataKey|GenerateMac|ReEncrypt)Command\b/,
+      path,
+    );
+  }
+});
+
+test("RAW only: no DIGEST anywhere in application code", () => {
+  for (const path of APP_AND_LIB) {
+    assert.doesNotMatch(code(path), /DIGEST/, path);
+  }
+  const build = section(
+    "export function buildSignInput",
+    "export function parseSignOutput",
+  );
+  assert.match(build, /MessageType:\s+\("RAW"\),/);
+  assert.match(build, /SigningAlgorithm:\s+\("ECDSA_SHA_256"\),/);
+});
+
+test("the message is the canonical bytes: no pre-hash, never payload_hash", () => {
+  assert.doesNotMatch(
+    adapter,
+    /sha256|subtle|digest\(|createHash|node:crypto|payloadHashFromCanonicalBytes|computePayloadHash/i,
+  );
+  assert.match(
+    adapter,
+    /new SignCommand\(buildSignInput\(arn, unsigned\.canonical_payload_bytes\)\)/,
+  );
+  const build = section(
+    "export function buildSignInput",
+    "export function parseSignOutput",
+  );
+  assert.match(
+    build,
+    /KeyId: keyArn,\s*Message: new Uint8Array\(canonicalPayloadBytes\),/,
+  );
+  assert.doesNotMatch(build, /payload_hash|hash/i);
+  // payload_hash is used only as the envelope receipt_hash.
+  assert.deepEqual(adapter.match(/payload_hash/g), ["payload_hash"]);
+  assert.match(adapter, /receipt_hash: unsigned\.payload_hash,/);
+});
+
+test("one attempt, a 5 s abort timer, always cleared, no retry or fallback", () => {
+  assert.match(adapter, /maxAttempts: 1,/);
+  assert.doesNotMatch(
+    adapter,
+    /maxAttempts: (?!1,|KMS_SIGNING_SETTINGS\.maxAttempts,)/,
+  );
+  assert.match(adapter, /maxAttempts: KMS_SIGNING_SETTINGS\.maxAttempts,/);
+  assert.match(adapter, /region: "eu-west-1",/);
+  assert.match(adapter, /region: KMS_SIGNING_SETTINGS\.region,/);
+  assert.match(adapter, /timeoutMs: 5_000,/);
+  assert.match(adapter, /const controller = new AbortController\(\);/);
+  assert.match(
+    adapter,
+    /\(\) => controller\.abort\(\),\s*KMS_SIGNING_SETTINGS\.timeoutMs,/,
+  );
+  assert.match(adapter, /\{ abortSignal: controller\.signal \}/);
+  assert.match(adapter, /finally \{\s*timers\.clearTimeout\(timer\);/);
+  assert.doesNotMatch(
+    adapter,
+    /fallback|retry|retries|retryStrategy|retryMode/i,
+  );
+  const regions = [
+    ...adapter.matchAll(/["'`]([a-z]{2}(?:-gov)?-[a-z]+-\d)["'`]/g),
+  ].map((m) => m[1]);
+  assert.deepEqual([...new Set(regions)], ["eu-west-1"]);
+});
+
+test("no client is created at import: the only KMSClient is inside the default factory", () => {
+  const factory = section(
+    "export function createDefaultKmsClient",
+    "export function createKmsReceiptSigner",
+  );
+  assert.match(factory, /new KMSClient\(/);
+  assert.match(adapter, /client \?\?= createClient\(\);/);
+  assert.doesNotMatch(adapter, /process\.env|import\.meta\.env/);
+  // The factory runs only through the one lazy call site inside sign().
+  assert.equal(adapter.match(/createClient\(\)/g).length, 1);
+  assert.deepEqual(adapter.match(/createDefaultKmsClient\(\)/g), [
+    "createDefaultKmsClient()",
+  ]);
+  assert.match(adapter, /export function createDefaultKmsClient\(\) \{/);
+});
+
+test("the adapter never logs and never reads an error's message, stack or metadata", () => {
+  assert.doesNotMatch(
+    adapter,
+    /\bconsole\b|process\.(stdout|stderr)|createLogger|structured-log/,
+  );
+  assert.doesNotMatch(
+    adapter,
+    /\berror\)?\??\.(message|stack|cause|\$metadata|\$fault|\$response)\b/,
+  );
+  assert.doesNotMatch(
+    adapter,
+    /\.stack\b|\.cause\b|\$fault|\$response|\$metadata|requestId/,
+  );
+  const categorize = section(
+    "export function categorizeSigningError",
+    "export function createDefaultKmsClient",
+  );
+  assert.match(categorize, /\(error\)\.name\n/);
+  assert.doesNotMatch(categorize, /message/);
+  const catchBlock = section("} catch (error) {", "} finally {");
+  assert.match(catchBlock, /categorizeSigningError\(error\)/);
+  assert.doesNotMatch(catchBlock, /error\.\w/);
+});
+
+test("the response parser reads only KeyId, SigningAlgorithm and Signature", () => {
+  const parser = section(
+    "export function parseSignOutput",
+    "export function categorizeSigningError",
+  );
+  const fields = [...parser.matchAll(/ownDataValue\(output, "(\w+)"\)/g)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(fields.sort(), ["KeyId", "Signature", "SigningAlgorithm"]);
+  assert.doesNotMatch(
+    parser,
+    /output\.|output\[|Object\.(keys|entries|values|assign)|Reflect\.ownKeys|\.\.\.output|for \(const \w+ in/,
+  );
+  assert.match(parser, /\} catch \{\s*return failure\("invalid_response"\);/);
+});
+
+test("the KMS DER is validated, never normalized, re-encoded or replaced", () => {
+  assert.doesNotMatch(
+    adapter,
+    /normalizeS|lowS|toBytes\(|fromBytes\(|"compact"|p256|@noble|derSignatureToP1363/,
+  );
+  assert.match(adapter, /if \(!derBytesToP1363\(der\)\.ok\) \{/);
+  assert.equal(adapter.match(/derBytesToP1363\(/g).length, 1);
+  assert.match(adapter, /value: encodeBase64Url\(der\),/);
+  assert.equal(adapter.match(/encodeBase64Url\(/g).length, 1);
+});
+
+test("the success result is only the validated envelope; the key ARN is never returned", () => {
+  // Two success shapes: the parser's private DER copy and the final envelope.
+  assert.deepEqual(adapter.match(/ok: true, value: \w+(\.value)? \}/g), [
+    "ok: true, value: der }",
+    "ok: true, value: envelope.value }",
+  ]);
+  assert.equal(adapter.match(/ok: true/g).length, 2);
+  assert.match(
+    adapter,
+    /return Object\.freeze\(\{ ok: true, value: envelope\.value \}\);/,
+  );
+  const envelope = section(
+    "const envelope = validateReceiptEnvelopeV1({",
+    "return Object.freeze({ ok: true",
+  );
+  assert.doesNotMatch(
+    envelope,
+    /\b(arn|keyArn|output|prompt|response|fields)\b|canonical_payload/i,
+  );
+  assert.match(envelope, /key_id: keyId,/);
+  assert.doesNotMatch(
+    adapter,
+    /return output;|\.\.\.output|\.\.\.unsigned|\.\.\.prepared|canonical_payload:/,
+  );
+});
+
+test("receipt-or-nothing: no /api/infer and no app code reaches the signer", () => {
+  assert.equal(existsSync(join(root, "app/api/infer")), false);
+  for (const path of walk("app")) {
+    assert.doesNotMatch(
+      code(path),
+      /kms|createKmsReceiptSigner|lib\/server/i,
+      path,
+    );
+  }
+});
+
+test("the built browser bundle contains no KMS client code", () => {
+  const files = walk(".next/static", /\.js$/);
+  if (files.length === 0) return; // no build output in this checkout
+  for (const path of files) {
+    assert.doesNotMatch(
+      read(path),
+      /client-kms|SignCommand|kms-receipt-signer|kms\.eu-west-1/,
+      path,
+    );
+  }
+});
+
+test("Task 8.2 and Task 7.4 stay open", () => {
+  const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
+  assert.match(tasks, /^- \[ \] \*\*7\.4 /m);
+  assert.match(tasks, /^- \[ \] \*\*8\.2 /m);
+});
