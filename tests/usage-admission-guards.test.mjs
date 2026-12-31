@@ -36,9 +36,32 @@ const APP_AND_LIB = [...walk("app"), ...walk("lib")];
 const SERVER_ONLY_IMPORT =
   /["'](?:@\/)?(?:\.\.?\/)*(?:lib\/)?server\/|["']@aws-amplifygen3\/db-js["']|["']pg["']|["']ipaddr\.js["']/;
 
+// TEMPORARY (branch test/gpt-oss-m5e-runtime-acceptance only, DO NOT MERGE):
+// the M5-E harness imports exactly two server modules, each from exactly one
+// file: the request-ID helper (handler) and the permanent Bedrock adapter
+// (runtime, loaded only by dynamic import). Nothing database- or HMAC-related.
+const TEMPORARY_SERVER_IMPORTS = Object.freeze({
+  "lib/diagnostics/gpt-oss-runtime/handler.mjs": [
+    "../../server/request-id.mjs",
+  ],
+  "lib/diagnostics/gpt-oss-runtime/runtime.mjs": [
+    "../../server/bedrock-inference.mjs",
+  ],
+});
+
 test("server database/HMAC modules and drivers are imported only by server modules", () => {
+  for (const [path, allowed] of Object.entries(TEMPORARY_SERVER_IMPORTS)) {
+    assert.match(read(path), /DO NOT MERGE/, path);
+    const imports = [...code(path).matchAll(/from "([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((spec) => SERVER_ONLY_IMPORT.test(`"${spec}"`));
+    assert.deepEqual(imports, allowed, path);
+  }
   for (const path of APP_AND_LIB) {
     if (path.startsWith("lib/server/")) {
+      continue;
+    }
+    if (Object.hasOwn(TEMPORARY_SERVER_IMPORTS, path)) {
       continue;
     }
     assert.doesNotMatch(code(path), SERVER_ONLY_IMPORT, path);

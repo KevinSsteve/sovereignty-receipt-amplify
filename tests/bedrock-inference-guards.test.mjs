@@ -26,9 +26,29 @@ const ADAPTER = "lib/server/bedrock-inference.mjs";
 const LOGGER = "lib/server/structured-log.mjs";
 const APP_AND_LIB = [...walk("app"), ...walk("lib")];
 
+// TEMPORARY (branch test/gpt-oss-m5e-runtime-acceptance only, DO NOT MERGE):
+// the M5-E observed client wraps one real BedrockRuntimeClient. Exactly this
+// file may import the SDK, and only BedrockRuntimeClient. The exemption
+// disappears with the branch, which is never merged.
+const TEMPORARY_SDK_IMPORT =
+  "lib/diagnostics/gpt-oss-runtime/bedrock-client.mjs";
+
 test("the Bedrock SDK is imported only by the server adapter", () => {
+  assert.match(read(TEMPORARY_SDK_IMPORT), /DO NOT MERGE/);
+  assert.deepEqual(
+    [
+      ...code(TEMPORARY_SDK_IMPORT).matchAll(
+        /import \{([^}]*)\} from "@aws-sdk\/client-bedrock-runtime";/g,
+      ),
+    ].map((m) => m[1].trim()),
+    ["BedrockRuntimeClient"],
+  );
+  assert.doesNotMatch(
+    code(TEMPORARY_SDK_IMPORT),
+    /ConverseCommand|new ConverseCommand/,
+  );
   for (const path of APP_AND_LIB) {
-    if (path === ADAPTER) continue;
+    if (path === ADAPTER || path === TEMPORARY_SDK_IMPORT) continue;
     assert.doesNotMatch(
       code(path),
       /@aws-sdk\/client-bedrock|@aws-sdk\/client-bedrock-runtime/,
