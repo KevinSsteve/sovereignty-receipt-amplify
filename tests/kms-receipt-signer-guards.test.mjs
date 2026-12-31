@@ -25,6 +25,8 @@ function walk(directory, pattern = /\.(ts|tsx|mjs|js|jsx)$/) {
 }
 
 const ADAPTER = "lib/server/kms-receipt-signer.mjs";
+const RUNTIME = "lib/server/receipt-runtime.mjs";
+const ROUTE = "app/api/infer/route.ts";
 const APP_AND_LIB = [...walk("app"), ...walk("lib")];
 const adapter = code(ADAPTER);
 function section(start, end) {
@@ -35,8 +37,14 @@ function section(start, end) {
 }
 
 test("the KMS SDK is imported only by the server adapter, never by client code", () => {
+  // Task 8.2: the runtime composition is the one module that imports the
+  // adapter (to build the signer factory); nothing imports the SDK itself.
   for (const path of APP_AND_LIB) {
     if (path === ADAPTER) continue;
+    if (path === RUNTIME) {
+      assert.doesNotMatch(code(path), /@aws-sdk\/client-kms/, path);
+      continue;
+    }
     assert.doesNotMatch(
       code(path),
       /@aws-sdk\/client-kms|kms-receipt-signer/,
@@ -233,15 +241,23 @@ test("the success result is only the validated envelope; the key ARN is never re
   );
 });
 
-test("receipt-or-nothing: no /api/infer and no app code reaches the signer", () => {
-  assert.equal(existsSync(join(root, "app/api/infer")), false);
+test("receipt-or-nothing: no app code reaches the signer; /api/infer only via the runtime", () => {
+  assert.equal(existsSync(join(root, ROUTE)), true);
   for (const path of walk("app")) {
-    assert.doesNotMatch(
-      code(path),
-      /kms|createKmsReceiptSigner|lib\/server/i,
-      path,
-    );
+    assert.doesNotMatch(code(path), /kms|createKmsReceiptSigner/i, path);
+    if (path !== ROUTE) {
+      assert.doesNotMatch(code(path), /lib\/server/, path);
+    }
   }
+  // The key ARN reaches only the signer: the runtime never returns, logs or
+  // exposes it.
+  const runtime = code(RUNTIME);
+  assert.doesNotMatch(runtime, /console\.|logger|\.log\(/);
+  assert.equal(
+    runtime.match(/\bkeyArn\b/g).length,
+    6,
+    "read, check, freeze (2), destructure, signer",
+  );
 });
 
 test("the built browser bundle contains no KMS client code", () => {

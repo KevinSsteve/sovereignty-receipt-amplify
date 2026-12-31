@@ -39,32 +39,65 @@ function between(text, start, end) {
   return text.slice(from, to);
 }
 
-test("no /api/infer route, and app code never reaches the receipt modules", () => {
-  assert.equal(existsSync(join(root, "app/api/infer")), false);
+// Task 8.2 wires the permanent route. It is the only app file that reaches
+// lib/server, and it reaches the receipt modules only through the runtime
+// composition, which is the only lib module that imports them.
+const ROUTE = "app/api/infer/route.ts";
+const RUNTIME = "lib/server/receipt-runtime.mjs";
+const ROUTE_IMPORTS = [
+  "../../../lib/server/infer-handler.mjs",
+  "../../../lib/server/pre-invocation",
+  "../../../lib/server/receipt-runtime.mjs",
+  "../../../lib/server/structured-log.mjs",
+];
+const importsOf = (path) =>
+  [...code(path).matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
+
+test("only /api/infer reaches the receipt modules, through the runtime composition", () => {
+  assert.equal(existsSync(join(root, ROUTE)), true);
+  assert.deepEqual(importsOf(ROUTE), ROUTE_IMPORTS);
+  assert.deepEqual(
+    readdirSync(join(root, "app/api/infer")),
+    ["route.ts"],
+    "one route file only",
+  );
   for (const path of walk("app")) {
+    if (path === ROUTE) continue;
     assert.doesNotMatch(
       code(path),
-      /authenticated-receipt|receipt-store|receipt-signing-key|kms-receipt-signer|lib\/server/,
+      /authenticated-receipt|receipt-store|receipt-signing-key|kms-receipt-signer|receipt-runtime|infer-handler|lib\/server/,
       path,
     );
   }
+  assert.doesNotMatch(
+    code(ROUTE),
+    /authenticated-receipt|receipt-store|receipt-signing-key|kms-receipt-signer/,
+  );
   for (const path of APP_AND_LIB) {
     if (/^\s*["']use client["']/m.test(read(path))) {
       assert.doesNotMatch(
         code(path),
-        /receipt-store|authenticated-receipt/,
+        /receipt-store|authenticated-receipt|receipt-runtime|infer-handler/,
         path,
       );
     }
   }
-  // Nothing in lib imports the orchestrator or store yet, except each other.
+  // In lib, only the receipt modules themselves and the runtime composition
+  // import the orchestrator, store or key selection.
   for (const path of APP_AND_LIB) {
-    if (NEW_MODULES.includes(path)) continue;
+    if (NEW_MODULES.includes(path) || path === RUNTIME || path === ROUTE) {
+      continue;
+    }
     assert.doesNotMatch(
       code(path),
       /authenticated-receipt|receipt-store|receipt-signing-key/,
       path,
     );
+  }
+  // Only the route imports the runtime composition.
+  for (const path of APP_AND_LIB) {
+    if (path === ROUTE) continue;
+    assert.doesNotMatch(code(path), /receipt-runtime/, path);
   }
 });
 

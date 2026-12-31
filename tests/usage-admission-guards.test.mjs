@@ -33,12 +33,23 @@ const SERVER = [
   "lib/server/pre-invocation.ts",
 ];
 const APP_AND_LIB = [...walk("app"), ...walk("lib")];
+const INFER_ROUTE = "app/api/infer/route.ts";
 const SERVER_ONLY_IMPORT =
   /["'](?:@\/)?(?:\.\.?\/)*(?:lib\/)?server\/|["']@aws-amplifygen3\/db-js["']|["']pg["']|["']ipaddr\.js["']/;
 
 test("server database/HMAC modules and drivers are imported only by server modules", () => {
   for (const path of APP_AND_LIB) {
     if (path.startsWith("lib/server/")) {
+      continue;
+    }
+    if (path === INFER_ROUTE) {
+      // Task 8.2: the permanent route imports only server modules, and no
+      // driver directly.
+      assert.doesNotMatch(
+        code(path),
+        /["']@aws-amplifygen3\/db-js["']|["']pg["']|["']ipaddr\.js["']|usage-admission|guest-/,
+        path,
+      );
       continue;
     }
     assert.doesNotMatch(code(path), SERVER_ONLY_IMPORT, path);
@@ -274,14 +285,20 @@ test("the composition does no work at import time and builds dependencies once",
     composition,
     /@aws-sdk|Converse|InvokeModel|\.admit\(|\.invoke\(|\.get\(/,
   );
+  // Task 8.2: only the permanent route reuses the lazy value, by reference
+  // and at module level; nothing in app rebuilds the dependencies.
   for (const path of walk("app")) {
+    if (path === INFER_ROUTE) continue;
     assert.doesNotMatch(
       read(path),
       /lib\/server|pre-invocation|createPreInvocationDeps|serverPreInvocationDeps/,
       path,
     );
   }
-  assert.equal(existsSync(join(root, "app/api/infer")), false);
+  assert.equal(existsSync(join(root, INFER_ROUTE)), true);
+  const route = code(INFER_ROUTE);
+  assert.doesNotMatch(route, /createPreInvocationDeps|\.get\(/);
+  assert.equal(route.match(/serverPreInvocationDeps/g).length, 2);
 });
 
 test("Tasks 7.2 and 7.3 are complete only with evidence; 7.4 stays open", () => {
