@@ -1,7 +1,7 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status:** plan with approved decisions D1–D8. Gates M0–M2 have passed (see "Gate status" below). **The migration itself (M3 onward) has not started and is not complete.** The current runtime still uses the Nova 2 Lite EU profile.
+- **Status:** plan with approved decisions D1–D8. Gates M0–M3 have passed (see "Gate status" below). **M4 and M5 have not started, so the migration is not complete.** The current runtime still uses the Nova 2 Lite EU profile.
 - **What this plan PR changes:** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
 - **What it does not change:** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task.
 - **Activity:** no AWS command (not even read-only), no API key, no Bedrock invocation, no retention or IAM change, no deployment, and no database connection. The AWS Support case was not read.
@@ -14,11 +14,12 @@
   | M0 | `passed` (PR #30 merged) |
   | M1 | `passed` (dedicated account confirmed for Bedrock Runtime in `eu-west-1`; blast radius accepted) |
   | M2 | `passed` (sanitized read-only inventory and Pricing query) |
-  | M3-R | `blocked: account mode inherit; write not authorized` |
-  | M3-C | `not started` |
+  | M3-R | `passed` (one `PutAccountDataRetention none`; readback: default `inherit`, account `none`) |
+  | M3-C | `passed` (one synthetic direct Converse call; CloudTrail correlated) |
+  | M3 | `passed` |
   | M4, M5 | `not started` |
 
-  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md`. No AWS write and no model invocation has happened.
+  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2) and `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3). The only AWS write so far is the M3-R retention write, and the only model invocation is the M3-C call.
 
 ## Target (approved decision)
 
@@ -211,6 +212,25 @@ No request field or response shape is invented.
   - keeps any other block as `invalid_response`.
 - **Reasoning effort:** `low` may be sent only after the field's name, type and semantics are confirmed in official documentation. Until then, no `additionalModelRequestFields` is sent.
 - **Stop condition:** if no usable text answer fits within 512 tokens, the migration to this model stops and needs a new decision.
+
+**M3-C observation (2026-12-31).** One response had two content blocks, `reasoningContent` then `text`. The text answer was non-empty (40 bytes), the stop reason was `end_turn`, and 85 of the 512 output tokens were used. See the M3 evidence.
+
+**Official shape (accessed 2026-12-31).** Content rephrased from the linked AWS documentation:
+- **[ContentBlock](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ContentBlock.html):** it is a union with one member per block. `reasoningContent` is one of those members, alongside `text`, the tool members, image, citations and others.
+- **[ReasoningContentBlock](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ReasoningContentBlock.html):** it is also a union, with exactly one of two members:
+  - `reasoningText`, the model's reasoning;
+  - `redactedContent`, reasoning that the provider encrypted, returned as base64-encoded binary.
+- **[ReasoningTextBlock](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ReasoningTextBlock.html):** it holds a required `text` string and an optional `signature` string. The signature is a token showing that the model produced the text.
+
+**Parser decision for M4 (decided, not implemented):**
+- **Text blocks:** strict text blocks stay accepted exactly as today.
+- **Reasoning blocks:** a content block is accepted as reasoning only if its single own key is `reasoningContent`. Inside it, exactly one union member is accepted:
+  - **`reasoningText`:** a plain object with a required `text` string of Unicode scalars and an optional `signature` string, both bounded. They are read only to validate them in memory and then discarded at once.
+  - **`redactedContent`:** binary as the SDK returns it (`Uint8Array`), bounded. It is validated and discarded.
+- **Never used:** reasoning is never concatenated into the answer. It is never part of the output hash, the receipt, the logger, the database, an error or evidence.
+- **The answer:** only text blocks form the answer. For this model, at least one non-empty text block is required.
+- **Everything else refused:** any tool, image, citation, document or unknown block stays `invalid_response`, and so does any other `reasoningContent` member or extra key.
+- **Bounds and memory:** at most 64 blocks in total. The raw response is released after parsing.
 
 ### D5. Output cap
 

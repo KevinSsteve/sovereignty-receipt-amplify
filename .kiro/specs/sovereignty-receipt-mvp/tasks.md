@@ -269,9 +269,17 @@ A task may perform local work in parallel only when its declared dependencies ar
   - **Current architecture:** until M4 and M5 are complete, the Nova 2 Lite EU profile stays the implemented target and G0 stays `awaiting response`; G0/U-3 become not applicable only after M5.
   - **Progress (2026-12-31), task still open:**
     - **M0, M1, M2 passed:** M0 by the PR #30 merge; M1 by the Product Owner's confirmation that the account is dedicated (Bedrock Runtime in `eu-west-1`); M2 by the sanitized read-only inventory and the Pricing query. Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md`.
-    - **M3-R pending:** it needs explicit authorization, because the account mode is `inherit`.
-    - **M3-C not started.**
-    - **No AWS write and no model invocation has happened.** No other task changes status because of this migration.
+    - **M3 passed (2026-12-31):**
+      - M3-R passed with one authorized `PutAccountDataRetention none`. The effective account mode is now `none`, with the default project at `inherit`.
+      - M3-C passed with a single synthetic direct Converse call: a `reasoningContent` block then a non-empty `text` block, and the CloudTrail correlation matched.
+      - Evidence: `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`.
+    - **M4 is next; M5 is pending.** No application runtime migration has happened; the runtime, IAM and Amplify integration still use the Nova profile.
+    - **Assumption status:**
+      - the candidate U-2 evidence is complete for the direct path;
+      - the candidate U-5 correlation passed;
+      - final activation and the runtime identity still depend on M5, so U-2, U-3 and U-5 stay open globally;
+      - G0 stays in force for Nova until M5.
+    - No other task changes status because of this migration.
   - **Validate:** M0–M5 all pass; a preview readback confirms the direct In-Region model and no active profile; U-2 closes on the D3 cumulative evidence; U-5 closes on the revised In-Region correlation.
 
 - [ ] **7.4 Measure and corroborate the inference path.**
