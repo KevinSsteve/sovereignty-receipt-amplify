@@ -286,7 +286,11 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **M5-B passed (2026-12-31):** one `iam put-role-policy` on the preview role. The readback hash is the M4 target `5f286d71…7ece`, the trust is unchanged and no rollback was needed. Evidence: `docs/evidence/security/in-region-gpt-oss-m5b-iam.md`.
     - **M5-C passed (2026-12-31):** one disconnect of the Nova integration and one connect of `sovereignty-receipt-bedrock-gpt-oss-preview` (`openai.gpt-oss-20b-1:0`, `eu-west-1`, preview only). The old integration is kept and disconnected, the IAM hashes are unchanged and no rollback was needed. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md`.
     - **M5-D passed (2026-12-31):** one manual deploy of a clean export of `70a6322` to preview, giving active deployment `h9z04n79wy`. Readbacks passed, `GET /api/health` returned 200 and `POST /api/infer` returned 404, and no rollback was needed. The AWS API exposes no Git SHA; provenance rests on the byte-identical clean export. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md`.
-    - **M5-E is next and still needs a design and its own authorization.**
+    - **M5-E is next. Its design exists, and execution is pending its gated authorizations.** Plan: `docs/evidence/inference/in-region-gpt-oss-m5e-plan.md`.
+      - M5-E is the final migration gate before Task 8.2. M5-E1 (the local temporary harness) follows the plan's merge, and each AWS gate (M5-E2 to M5-E5) needs its own authorization.
+      - Task 8.1 is already complete for its documented scope (the KMS signer). Task 8.2's internal modules exist locally with mocks, and Task 8.2 stays open.
+      - Task 8.2 starts after successful M5-E cleanup (M5-E5) and the merge of the M5-E evidence PR (M5-E6). Its dependency graph is unchanged, and Task 7.4 does not block it.
+      - The AWS Support answer is not required for the direct In-Region path.
       - The source, the preview role, the preview integration and the active deployment are all on gpt-oss.
       - No application inference route exists, and production is untouched.
       - G0: G0 stays administratively `awaiting response`, but no Nova path is deployed any more after M5-D; by decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E.
