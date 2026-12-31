@@ -81,14 +81,19 @@ test("the route is thin: dynamic, Node.js, one module-level composition", () => 
   );
 });
 
-test("the handler imports only the boundary, pipeline, policy and request ID", () => {
+test("the handler imports only the boundary, pipeline, policy, validators and request ID", () => {
   assert.deepEqual(importsOf(HANDLER), [
     "../http/bounded-body.mjs",
     "../inference/policy.mjs",
     "../inference/pipeline.mjs",
     "../inference/request-boundary.mjs",
+    "../schema/primitives.mjs",
+    "../schema/receipt.mjs",
+    "./authenticated-receipt-payload.mjs",
     "./request-id.mjs",
+    "./strict-data.mjs",
   ]);
+  assert.deepEqual(importsOf("lib/server/strict-data.mjs"), ["node:util"]);
 });
 
 test("the handler uses only the authenticated entry point until Task 10.1", () => {
@@ -134,9 +139,41 @@ test("receipt-or-nothing: the answer leaves only through the confirmed-receipt p
     "definition + one call",
   );
   const flow = handler.slice(handler.indexOf("async function handleOnce"));
-  const check = flow.indexOf("if (!isConfirmedReceipt(created)) {");
-  const success = flow.indexOf("successResponse(created.value)");
+  const check = flow.indexOf(
+    "const confirmed = readConfirmedReceipt(created);",
+  );
+  const success = flow.indexOf("successResponse(confirmed)");
   assert.ok(check > 0 && success > check);
+  assert.equal(handler.match(/successResponse\(confirmed\)/g).length, 1);
+  assert.match(flow, /if \(confirmed === null\) \{/);
+  // After the strict read, nothing reads the runtime's original result.
+  assert.doesNotMatch(flow.slice(check), /created\.value|created\.ok/);
+  assert.match(
+    flow,
+    /const receiptId = confirmed\.envelope\.payload\.receipt_id;/,
+  );
+  // The strict reader: exact keys, the answer bounds, the v2 validator copy.
+  const reader = between(
+    handler,
+    "export function readConfirmedReceipt",
+    "function dependencyOf",
+  );
+  assert.match(reader, /readStrictData\(created, RESULT_KEYS\)/);
+  assert.match(reader, /readStrictData\(top\.value, VALUE_KEYS\)/);
+  assert.match(
+    reader,
+    /isBoundedUtf8String\(\s*value\.answer,\s*RECEIPT_SOURCE_LIMITS\.minAnswerBytes,\s*RECEIPT_SOURCE_LIMITS\.maxAnswerBytes,\s*\)/,
+  );
+  assert.match(
+    reader,
+    /const envelope = validateReceiptEnvelopeV2\(value\.envelope\);/,
+  );
+  assert.match(reader, /envelope: envelope\.value,/);
+  assert.doesNotMatch(reader, /envelope: value\.envelope/);
+  assert.match(
+    handler,
+    /const RESULT_KEYS = Object\.freeze\(\["ok", "value"\]\);\s*const VALUE_KEYS = Object\.freeze\(\["answer", "envelope"\]\);/,
+  );
   assert.match(
     flow,
     /runtime\.create\(\{\s*actor: outcome\.actor,\s*prompt: outcome\.prompt,\s*result: outcome\.result,\s*\}\)/,
@@ -299,7 +336,43 @@ test("the runtime reads two named variables and imports the manifest statically"
   assert.ok(importAt > 0);
   assert.ok(build.indexOf("createStore()") > importAt);
   assert.ok(build.indexOf("createSigner({") > importAt);
-  assert.match(build, /imported\.ok !== true/);
+  assert.match(build, /if \(!isImportedVerificationKey\(imported\)\) \{/);
+  // The import result and the key, the store and the signer are each read
+  // strictly before the service is built.
+  assert.match(runtime, /readStrictData\(imported, IMPORT_RESULT_KEYS\)/);
+  assert.match(runtime, /key instanceof globalThis\.CryptoKey/);
+  assert.match(runtime, /key\.extractable === false/);
+  assert.match(runtime, /algorithm\.namedCurve === "P-256"/);
+  assert.match(runtime, /usages\[0\] === "verify"/);
+  assert.match(runtime, /narrowFunctions\(createStore\(\), STORE_KEYS\)/);
+  assert.match(
+    runtime,
+    /narrowFunctions\(\s*createSigner\(\{ keyArn, keyId \}\),\s*SIGNER_KEYS,?\s*\)/,
+  );
+  assert.match(
+    build,
+    /createSigner: \(requestedKeyId\) =>\s*requestedKeyId === keyId \? validatedSigner : null,/,
+  );
+  assert.match(build, /store: validatedStore,/);
+  const order = [
+    "receiptRuntimeConfigFrom(env)",
+    "selectActiveSigningKey(manifest)",
+    "await importKey(",
+    "createStore()",
+    "createSigner({ keyArn, keyId })",
+    "createService({",
+  ].map((marker) => build.indexOf(marker));
+  assert.ok(
+    order.every((at) => at > 0),
+    "every step present",
+  );
+  assert.deepEqual(
+    [...order].sort((a, b) => a - b),
+    order,
+    "fixed order",
+  );
+  assert.equal(build.match(/createStore\(\)/g).length, 1);
+  assert.equal(build.match(/createSigner\(\{ keyArn, keyId \}\)/g).length, 1);
   assert.match(build, /manifest: validated,/);
   // Beyond the shape, the version rule refuses only the all-zero sentinel.
   assert.match(runtime, /const ALL_ZERO_VERSION = "0"\.repeat\(40\);/);

@@ -6,6 +6,7 @@
 import { consoleCalls, network } from "./helpers/tripwires.mjs";
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { verifyReceipt } from "../lib/crypto/receipt-verifier.mjs";
@@ -15,6 +16,7 @@ import {
   INFER_FAILURES,
   REQUEST_ID_HEADER,
   createInferHandler,
+  readConfirmedReceipt,
 } from "../lib/server/infer-handler.mjs";
 import {
   createAsyncLazyValue,
@@ -32,6 +34,7 @@ import {
   ERROR_CANARY,
   RUNTIME_APP_VERSION,
   fakeDeps,
+  narrowStore,
   webRequest,
 } from "./helpers/infer-fixtures.mjs";
 import {
@@ -41,6 +44,7 @@ import {
   OWNER,
   PROMPT,
   PROVIDER_REQUEST_ID,
+  inferenceResult,
   makeKey,
   manifestOf,
   memoryStore,
@@ -75,6 +79,8 @@ function setup({
   runtime = null,
   requestId = () => REQUEST_ID,
   now = null,
+  createStore = null,
+  createSigner = null,
 } = {}) {
   const { deps, calls } = fakeDeps(depOptions);
   const kms = mockKms(key, { fail: kmsFail });
@@ -87,8 +93,8 @@ function setup({
       createReceiptRuntime({
         env,
         manifest,
-        createStore: () => store,
-        createSigner: ({ keyId }) => kms.createSigner(keyId),
+        createStore: createStore ?? (() => narrowStore(store)),
+        createSigner: createSigner ?? (({ keyId }) => kms.createSigner(keyId)),
       })
     );
   });
@@ -705,7 +711,7 @@ test("concurrent first requests share one runtime initialization", async () => {
     return createReceiptRuntime({
       env: ENV,
       manifest,
-      createStore: () => store,
+      createStore: () => narrowStore(store),
       createSigner: ({ keyId }) => kms.createSigner(keyId),
     });
   });
@@ -828,6 +834,335 @@ test("an invalid generated request ID is treated as none: no header, no body fie
     assert.equal(calls.hasSessionCookie.length, 0);
   }
 });
+
+// --- Strict reading of the receipt runtime's success result ---
+
+/** One real, strictly valid v2 envelope and answer from the real service. */
+async function realReceipt() {
+  const kms = mockKms(key);
+  const runtime = await createReceiptRuntime({
+    env: ENV,
+    manifest,
+    createStore: () => narrowStore(memoryStore()),
+    createSigner: ({ keyId }) => kms.createSigner(keyId),
+  });
+  const created = await runtime.create({
+    actor: { type: "authenticated", userId: OWNER },
+    prompt: PROMPT,
+    result: inferenceResult(),
+  });
+  assert.equal(created.ok, true);
+  return {
+    answer: created.value.answer,
+    envelope: JSON.parse(JSON.stringify(created.value.envelope)),
+  };
+}
+const REAL = await realReceipt();
+const V1_ENVELOPE = JSON.parse(
+  readFileSync(
+    new URL("./vectors/kms/preview-kms-vector-v1.json", import.meta.url),
+    "utf8",
+  ),
+).envelope;
+
+/** A fake ready runtime whose create() returns `result`. */
+const returning = (result) =>
+  Object.freeze({ isReady: () => true, create: async () => result });
+
+const accessor = (object, name, value) => {
+  Object.defineProperty(object, name, {
+    get: () => value,
+    enumerable: true,
+  });
+  return object;
+};
+
+const MALFORMED_SUCCESS = [
+  [
+    "a malformed envelope",
+    () => ({ ok: true, value: { answer: ANSWER, envelope: {} } }),
+  ],
+  [
+    "a schema-v1 envelope",
+    () => ({ ok: true, value: { answer: ANSWER, envelope: V1_ENVELOPE } }),
+  ],
+  [
+    "an extra envelope field",
+    () => ({
+      ok: true,
+      value: { answer: ANSWER, envelope: { ...REAL.envelope, extra: 1 } },
+    }),
+  ],
+  [
+    "an extra payload field",
+    () => ({
+      ok: true,
+      value: {
+        answer: ANSWER,
+        envelope: {
+          ...REAL.envelope,
+          payload: { ...REAL.envelope.payload, owner_id: OWNER },
+        },
+      },
+    }),
+  ],
+  [
+    "an extra result field",
+    () => ({ ok: true, value: { ...REAL }, persisted: true }),
+  ],
+  [
+    "an extra value field",
+    () => ({ ok: true, value: { ...REAL, persisted: true } }),
+  ],
+  ["a missing envelope", () => ({ ok: true, value: { answer: ANSWER } })],
+  [
+    "a missing answer",
+    () => ({ ok: true, value: { envelope: REAL.envelope } }),
+  ],
+  ["a missing value", () => ({ ok: true })],
+  ["ok: 'true'", () => ({ ok: "true", value: { ...REAL } })],
+  [
+    "an accessor answer",
+    () => ({
+      ok: true,
+      value: accessor({ envelope: REAL.envelope }, "answer", ANSWER),
+    }),
+  ],
+  [
+    "an accessor envelope",
+    () => ({
+      ok: true,
+      value: accessor({ answer: ANSWER }, "envelope", REAL.envelope),
+    }),
+  ],
+  ["an accessor value", () => accessor({ ok: true }, "value", { ...REAL })],
+  [
+    "a symbol on the value",
+    () => ({ ok: true, value: { ...REAL, [Symbol("x")]: 1 } }),
+  ],
+  [
+    "a symbol on the result",
+    () => ({ ok: true, value: { ...REAL }, [Symbol("x")]: 1 }),
+  ],
+  ["an array value", () => ({ ok: true, value: [REAL.answer, REAL.envelope] })],
+  ["an array result", () => [true, { ...REAL }]],
+  [
+    "a class-instance value",
+    () => {
+      class Value {
+        constructor() {
+          this.answer = REAL.answer;
+          this.envelope = REAL.envelope;
+        }
+      }
+      return { ok: true, value: new Value() };
+    },
+  ],
+  [
+    "a class-instance result",
+    () => {
+      class Result {
+        constructor() {
+          this.ok = true;
+          this.value = { ...REAL };
+        }
+      }
+      return new Result();
+    },
+  ],
+  ["a Proxy value", () => ({ ok: true, value: new Proxy({ ...REAL }, {}) })],
+  ["a Proxy result", () => new Proxy({ ok: true, value: { ...REAL } }, {})],
+  [
+    "a revoked Proxy value",
+    () => {
+      const { proxy, revoke } = Proxy.revocable({ ...REAL }, {});
+      revoke();
+      return { ok: true, value: proxy };
+    },
+  ],
+  [
+    "an invalid Unicode answer",
+    () => ({ ok: true, value: { ...REAL, answer: "lone \uD800 surrogate" } }),
+  ],
+  [
+    "an oversized answer",
+    () => ({ ok: true, value: { ...REAL, answer: "a".repeat(16 * 1024 + 1) } }),
+  ],
+  ["a non-string answer", () => ({ ok: true, value: { ...REAL, answer: 42 } })],
+  [
+    "a failure with an extra field",
+    () => ({ ok: false, error: "NO_RECEIPT", detail: ERROR_CANARY }),
+  ],
+  [
+    "a failure with an accessor error",
+    () => accessor({ ok: false }, "error", "NO_RECEIPT"),
+  ],
+];
+for (const [label, build] of MALFORMED_SUCCESS) {
+  test(`a complete-looking runtime result with ${label} is 503 SERVICE_UNAVAILABLE`, async () => {
+    const { handler, lines } = setup({ runtime: returning(build()) });
+    const result = await call(handler);
+    assertFailure(result, INFER_FAILURES.SERVICE_UNAVAILABLE);
+    assert.equal(result.body.answer, undefined);
+    assert.equal(result.body.receipt, undefined);
+    assert.equal(result.body.persisted, undefined);
+    const log = logOf(lines);
+    assert.equal(log.result, "SERVICE_UNAVAILABLE");
+    assert.equal(log.receiptId, undefined);
+  });
+}
+
+test("a strict v2 envelope and answer are returned as the validated copy", async () => {
+  const { handler, lines } = setup({
+    runtime: returning({ ok: true, value: { ...REAL } }),
+  });
+  const result = await call(handler);
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.body, {
+    answer: REAL.answer,
+    receipt: REAL.envelope,
+    persisted: true,
+  });
+  assert.equal(logOf(lines).receiptId, REAL.envelope.payload.receipt_id);
+});
+
+test("the empty answer is valid (decision D5)", async () => {
+  const { handler } = setup({
+    runtime: returning({ ok: true, value: { ...REAL, answer: "" } }),
+  });
+  const result = await call(handler);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.answer, "");
+  assert.equal(result.body.persisted, true);
+});
+
+test("the answer at exactly 16 KiB of UTF-8 is valid", async () => {
+  const answer = "é".repeat(8 * 1024);
+  const { handler } = setup({
+    runtime: returning({ ok: true, value: { ...REAL, answer } }),
+  });
+  const result = await call(handler);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.answer, answer);
+});
+
+test("the runtime's original envelope object is never serialized", async () => {
+  // The validator copies through property descriptors and never runs [[Get]];
+  // JSON.stringify of the original would. Every [[Get]] is recorded.
+  const gets = [];
+  const watched = (value) =>
+    typeof value === "object" && value !== null
+      ? new Proxy(
+          Object.fromEntries(
+            Object.entries(value).map(([name, inner]) => [
+              name,
+              watched(inner),
+            ]),
+          ),
+          {
+            get(target, name, receiver) {
+              gets.push(String(name));
+              return Reflect.get(target, name, receiver);
+            },
+          },
+        )
+      : value;
+  const { handler } = setup({
+    runtime: returning({
+      ok: true,
+      value: { answer: REAL.answer, envelope: watched(REAL.envelope) },
+    }),
+  });
+  const result = await call(handler);
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.body.receipt, REAL.envelope);
+  assert.deepEqual(gets, [], "the original envelope was never read by [[Get]]");
+});
+
+test("readConfirmedReceipt returns a fresh frozen pair with a deeply frozen envelope", () => {
+  const original = { ok: true, value: { ...REAL } };
+  const confirmed = readConfirmedReceipt(original);
+  assert.deepEqual(Object.keys(confirmed), ["answer", "envelope"]);
+  assert.ok(Object.isFrozen(confirmed));
+  assert.ok(Object.isFrozen(confirmed.envelope));
+  assert.ok(Object.isFrozen(confirmed.envelope.payload));
+  assert.ok(Object.isFrozen(confirmed.envelope.signature));
+  assert.notEqual(confirmed.envelope, REAL.envelope);
+  assert.equal(readConfirmedReceipt(null), null);
+});
+
+// --- Malformed store and signer products fail closed before admission ---
+
+const MALFORMED_PRODUCTS = [
+  ["undefined", () => undefined],
+  ["null", () => null],
+  ["an empty object", () => ({})],
+  [
+    "a throwing factory",
+    () => {
+      throw new Error(ERROR_CANARY);
+    },
+  ],
+  ["a Proxy", (valid) => new Proxy(valid, {})],
+  ["an extra field", (valid) => ({ ...valid, extra: () => {} })],
+  [
+    "a non-function method",
+    (valid) => Object.fromEntries(Object.keys(valid).map((name) => [name, 1])),
+  ],
+  [
+    "an accessor method",
+    (valid) => {
+      const out = {};
+      for (const [name, fn] of Object.entries(valid)) {
+        Object.defineProperty(out, name, { get: () => fn, enumerable: true });
+      }
+      return out;
+    },
+  ],
+];
+
+for (const [label, product] of MALFORMED_PRODUCTS) {
+  test(`a store product that is ${label} stops before admission, Bedrock, KMS and the database`, async () => {
+    const connections = { connector: 0 };
+    const store = memoryStore();
+    const { handler, calls, kms } = setup({
+      createStore: () =>
+        product({
+          readLatest: (ownerId) => {
+            connections.connector += 1;
+            return store.readLatest(ownerId);
+          },
+          insertComplete: (row) => {
+            connections.connector += 1;
+            return store.insertComplete(row);
+          },
+        }),
+    });
+    assertFailure(await call(handler), INFER_FAILURES.SERVICE_UNAVAILABLE);
+    assert.equal(calls.admit.length, 0);
+    assert.equal(calls.invoke.length, 0);
+    assert.equal(kms.log.sends.length, 0);
+    assert.equal(connections.connector, 0);
+    assert.equal(store.log.reads, 0);
+  });
+
+  test(`a signer product that is ${label} stops before admission, Bedrock, KMS and the database`, async () => {
+    const store = memoryStore();
+    const kms = mockKms(key);
+    const { handler, calls } = setup({
+      store,
+      createSigner: ({ keyId }) => {
+        const real = kms.createSigner(keyId);
+        return product({ sign: (input) => real.sign(input) });
+      },
+    });
+    assertFailure(await call(handler), INFER_FAILURES.SERVICE_UNAVAILABLE);
+    assert.equal(calls.admit.length, 0);
+    assert.equal(calls.invoke.length, 0);
+    assert.equal(kms.log.sends.length, 0);
+    assert.equal(store.log.reads, 0);
+  });
+}
 
 test("nothing prints to the console and nothing reaches the network", () => {
   assert.equal(consoleCalls.length, 0);

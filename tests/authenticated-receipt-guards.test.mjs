@@ -83,9 +83,29 @@ test("only /api/infer reaches the receipt modules, through the runtime compositi
     }
   }
   // In lib, only the receipt modules themselves and the runtime composition
-  // import the orchestrator, store or key selection.
+  // import the orchestrator, store or key selection. The handler imports
+  // exactly one name from the payload module, the answer bounds, and
+  // nothing from the store, orchestrator or key selection.
+  const HANDLER = "lib/server/infer-handler.mjs";
+  assert.deepEqual(
+    [
+      ...code(HANDLER).matchAll(
+        /import \{([^}]*)\} from "\.\/authenticated-receipt[^"]*"/g,
+      ),
+    ].map((m) => m[1].trim()),
+    ["RECEIPT_SOURCE_LIMITS"],
+  );
+  assert.doesNotMatch(
+    code(HANDLER),
+    /authenticated-receipt\.mjs|receipt-store|receipt-signing-key/,
+  );
   for (const path of APP_AND_LIB) {
-    if (NEW_MODULES.includes(path) || path === RUNTIME || path === ROUTE) {
+    if (
+      NEW_MODULES.includes(path) ||
+      path === RUNTIME ||
+      path === ROUTE ||
+      path === HANDLER
+    ) {
       continue;
     }
     assert.doesNotMatch(

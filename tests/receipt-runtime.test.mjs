@@ -22,12 +22,13 @@ import {
   KMS_KEY_ARN_ENV,
   createReceiptRuntime,
   isDeployableApplicationVersion,
+  isVerificationCryptoKey,
   receiptRuntimeConfigFrom,
   serverReceiptRuntime,
 } from "../lib/server/receipt-runtime.mjs";
 import { createReceiptStore } from "../lib/server/receipt-store.mjs";
 import { verifyReceipt } from "../lib/crypto/receipt-verifier.mjs";
-import { RUNTIME_APP_VERSION } from "./helpers/infer-fixtures.mjs";
+import { RUNTIME_APP_VERSION, narrowStore } from "./helpers/infer-fixtures.mjs";
 import {
   ACCOUNT,
   ANSWER,
@@ -334,7 +335,7 @@ test("create() signs with the configured ARN and the manifest key, and persists 
   const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest,
-    createStore: () => store,
+    createStore: () => narrowStore(store),
     createSigner: (options) => {
       signers.push(options);
       return kms.createSigner(options.keyId);
@@ -585,7 +586,7 @@ test("the service uses the validated copy: later input mutation has no effect", 
   const runtime = await createReceiptRuntime({
     env: validEnv(),
     manifest,
-    createStore: () => memoryStore(),
+    createStore: () => narrowStore(memoryStore()),
     createSigner: ({ keyId }) => kms.createSigner(keyId),
   });
   const other = await makeKey("active");
@@ -612,6 +613,351 @@ test("SHA-shaped values other than all-zero are accepted, repeated characters in
     const env = validEnv({ [APPLICATION_VERSION_ENV]: value });
     assert.equal(receiptRuntimeConfigFrom(env).ok, true, value);
   }
+});
+
+// --- The complete importManifestKey result: a real verification CryptoKey ---
+
+const P256 = { name: "ECDSA", namedCurve: "P-256" };
+async function publicKey(
+  algorithm = P256,
+  { extractable = false, usages = ["verify"], importAs = algorithm } = {},
+) {
+  const pair = await crypto.subtle.generateKey(algorithm, true, [
+    "sign",
+    "verify",
+  ]);
+  const spki = await crypto.subtle.exportKey("spki", pair.publicKey);
+  return crypto.subtle.importKey("spki", spki, importAs, extractable, usages);
+}
+
+const IMPORT_RESULTS = [
+  ["{ ok: true } with no value", async () => ({ ok: true })],
+  ["{ ok: true, value: null }", async () => ({ ok: true, value: null })],
+  [
+    "{ ok: true, value: undefined }",
+    async () => ({ ok: true, value: undefined }),
+  ],
+  [
+    "a plain fake key object",
+    async () => ({
+      ok: true,
+      value: {
+        type: "public",
+        extractable: false,
+        algorithm: { name: "ECDSA", namedCurve: "P-256" },
+        usages: ["verify"],
+      },
+    }),
+  ],
+  [
+    "a fake key with the CryptoKey prototype",
+    async () => ({ ok: true, value: Object.create(CryptoKey.prototype) }),
+  ],
+  [
+    "a P-384 key",
+    async () => ({
+      ok: true,
+      value: await publicKey({ name: "ECDSA", namedCurve: "P-384" }),
+    }),
+  ],
+  [
+    "an extractable P-256 key",
+    async () => ({
+      ok: true,
+      value: await publicKey(P256, { extractable: true }),
+    }),
+  ],
+  [
+    "a P-256 key with no usage",
+    async () => ({ ok: true, value: await publicKey(P256, { usages: [] }) }),
+  ],
+  [
+    "an ECDH P-256 key",
+    async () => ({
+      ok: true,
+      value: await publicKey(P256, {
+        usages: [],
+        importAs: { name: "ECDH", namedCurve: "P-256" },
+      }),
+    }),
+  ],
+  [
+    "a private key",
+    async () => {
+      const pair = await crypto.subtle.generateKey(P256, false, [
+        "sign",
+        "verify",
+      ]);
+      return { ok: true, value: pair.privateKey };
+    },
+  ],
+  [
+    "an extra result field",
+    async () => ({ ok: true, value: await publicKey(), extra: 1 }),
+  ],
+  [
+    "an accessor value",
+    async () => {
+      const key = await publicKey();
+      const result = { ok: true };
+      Object.defineProperty(result, "value", {
+        get: () => key,
+        enumerable: true,
+      });
+      return result;
+    },
+  ],
+  [
+    "a symbol field",
+    async () => ({ ok: true, value: await publicKey(), [Symbol("x")]: 1 }),
+  ],
+  [
+    "a Proxy result",
+    async () => new Proxy({ ok: true, value: await publicKey() }, {}),
+  ],
+  [
+    "ok: false with a real key",
+    async () => ({ ok: false, value: await publicKey() }),
+  ],
+];
+for (const [label, importKey] of IMPORT_RESULTS) {
+  test(`an import result with ${label} builds a not-ready runtime`, async () => {
+    const { calls, createStore, createSigner } = spies();
+    const runtime = await createReceiptRuntime({
+      env: validEnv(),
+      manifest: COMMITTED,
+      createStore,
+      createSigner,
+      importKey,
+    });
+    assert.equal(runtime.isReady(), false);
+    assert.equal(calls.store, 0);
+    assert.deepEqual(calls.signer, []);
+  });
+}
+
+test("the real committed-manifest import yields a valid verification CryptoKey", async () => {
+  const imported = await importManifestKey(COMMITTED, COMMITTED_KEY_ID);
+  assert.equal(isVerificationCryptoKey(imported.value), true);
+  assert.equal(isVerificationCryptoKey(await publicKey()), true);
+  assert.equal(
+    isVerificationCryptoKey(await publicKey(P256, { extractable: true })),
+    false,
+  );
+  const { createStore, createSigner } = spies();
+  const runtime = await createReceiptRuntime({
+    env: validEnv(),
+    manifest: COMMITTED,
+    createStore,
+    createSigner,
+  });
+  assert.equal(runtime.isReady(), true);
+});
+
+// --- Store and signer products are validated before readiness ---
+
+const BAD_PRODUCTS = [
+  ["undefined", () => undefined],
+  ["null", () => null],
+  ["a function", () => () => {}],
+  ["an empty object", () => ({})],
+  [
+    "a throwing factory",
+    () => {
+      throw new Error("RAW-ERROR-CANARY");
+    },
+  ],
+  ["a Proxy", (valid) => new Proxy(valid, {})],
+  ["an extra field", (valid) => ({ ...valid, rows: [] })],
+  [
+    "a missing method",
+    (valid) => Object.fromEntries(Object.entries(valid).slice(1)),
+  ],
+  [
+    "a non-function method",
+    (valid) => Object.fromEntries(Object.keys(valid).map((name) => [name, {}])),
+  ],
+  [
+    "an accessor method",
+    (valid) => {
+      const out = {};
+      for (const [name, fn] of Object.entries(valid)) {
+        Object.defineProperty(out, name, { get: () => fn, enumerable: true });
+      }
+      return out;
+    },
+  ],
+  [
+    "a class instance",
+    (valid) => {
+      class Product {}
+      return Object.assign(new Product(), valid);
+    },
+  ],
+  ["a symbol field", (valid) => ({ ...valid, [Symbol("x")]: 1 })],
+];
+
+const noop = async () => null;
+for (const [label, product] of BAD_PRODUCTS) {
+  test(`a store product that is ${label} builds a not-ready runtime`, async () => {
+    const created = { store: 0, signer: 0, service: 0 };
+    const runtime = await createReceiptRuntime({
+      env: validEnv(),
+      manifest: COMMITTED,
+      createStore: () => {
+        created.store += 1;
+        return product({ readLatest: noop, insertComplete: noop });
+      },
+      createSigner: () => {
+        created.signer += 1;
+        return Object.freeze({ sign: noop });
+      },
+      createService: () => {
+        created.service += 1;
+        return Object.freeze({ create: noop });
+      },
+    });
+    assert.equal(runtime.isReady(), false);
+    assert.deepEqual(created, { store: 1, signer: 0, service: 0 });
+  });
+
+  test(`a signer product that is ${label} builds a not-ready runtime`, async () => {
+    const created = { store: 0, signer: 0, service: 0 };
+    const runtime = await createReceiptRuntime({
+      env: validEnv(),
+      manifest: COMMITTED,
+      createStore: () => {
+        created.store += 1;
+        return Object.freeze({ readLatest: noop, insertComplete: noop });
+      },
+      createSigner: () => {
+        created.signer += 1;
+        return product({ sign: noop });
+      },
+      createService: () => {
+        created.service += 1;
+        return Object.freeze({ create: noop });
+      },
+    });
+    assert.equal(runtime.isReady(), false);
+    assert.deepEqual(created, { store: 1, signer: 1, service: 0 });
+  });
+}
+
+test("validating the real store and signer wrappers connects to nothing", async () => {
+  const { calls, createStore, createSigner } = spies();
+  const runtime = await createReceiptRuntime({
+    env: validEnv(),
+    manifest: COMMITTED,
+    createStore,
+    createSigner,
+  });
+  assert.equal(runtime.isReady(), true);
+  assert.equal(calls.connector, 0);
+  assert.equal(calls.pgClient, 0);
+  assert.equal(calls.kms, 0);
+  assert.deepEqual(network.attempts, []);
+});
+
+test("the service gets the validated store and a factory bound to the active key ID", async () => {
+  const store = Object.freeze({ readLatest: noop, insertComplete: noop });
+  const signer = Object.freeze({ sign: noop });
+  const seen = [];
+  const runtime = await createReceiptRuntime({
+    env: validEnv(),
+    manifest: COMMITTED,
+    createStore: () => store,
+    createSigner: () => signer,
+    createService: (options) => {
+      seen.push(options);
+      return Object.freeze({ create: noop });
+    },
+  });
+  assert.equal(runtime.isReady(), true);
+  assert.equal(seen.length, 1);
+  const options = seen[0];
+  assert.deepEqual(Object.keys(options).sort(), [
+    "applicationVersion",
+    "createSigner",
+    "manifest",
+    "store",
+  ]);
+  assert.ok(Object.isFrozen(options.store));
+  assert.equal(options.store.readLatest, store.readLatest);
+  assert.equal(options.store.insertComplete, store.insertComplete);
+  assert.deepEqual(Object.keys(options.store).sort(), [
+    "insertComplete",
+    "readLatest",
+  ]);
+  const bound = options.createSigner(COMMITTED_KEY_ID);
+  assert.ok(Object.isFrozen(bound));
+  assert.deepEqual(Object.keys(bound), ["sign"]);
+  assert.equal(bound.sign, signer.sign);
+  assert.equal(
+    options.createSigner(COMMITTED_KEY_ID),
+    bound,
+    "the same signer",
+  );
+  for (const other of [
+    "A".repeat(43),
+    "",
+    undefined,
+    null,
+    ` ${COMMITTED_KEY_ID}`,
+  ]) {
+    assert.equal(options.createSigner(other), null, String(other));
+  }
+});
+
+test("a malformed service builds a not-ready runtime", async () => {
+  for (const service of [
+    undefined,
+    {},
+    { create: 1 },
+    { create: noop, extra: 1 },
+  ]) {
+    const runtime = await createReceiptRuntime({
+      env: validEnv(),
+      manifest: COMMITTED,
+      createStore: () =>
+        Object.freeze({ readLatest: noop, insertComplete: noop }),
+      createSigner: () => Object.freeze({ sign: noop }),
+      createService: () => service,
+    });
+    assert.equal(runtime.isReady(), false);
+  }
+});
+
+test("each factory runs exactly once during a shared async initialization", async () => {
+  const counts = { importKey: 0, store: 0, signer: 0, service: 0 };
+  const lazy = createAsyncLazyValue(() =>
+    createReceiptRuntime({
+      env: validEnv(),
+      manifest: COMMITTED,
+      importKey: async (...args) => {
+        counts.importKey += 1;
+        return importManifestKey(...args);
+      },
+      createStore: () => {
+        counts.store += 1;
+        return Object.freeze({ readLatest: noop, insertComplete: noop });
+      },
+      createSigner: () => {
+        counts.signer += 1;
+        return Object.freeze({ sign: noop });
+      },
+      createService: (options) => {
+        counts.service += 1;
+        assert.ok(options);
+        return Object.freeze({ create: noop });
+      },
+    }),
+  );
+  const runtimes = await Promise.all([lazy.get(), lazy.get(), lazy.get()]);
+  assert.equal(runtimes[0].isReady(), true);
+  assert.equal(runtimes[0], runtimes[1]);
+  assert.equal(runtimes[1], runtimes[2]);
+  assert.deepEqual(counts, { importKey: 1, store: 1, signer: 1, service: 1 });
 });
 
 test("the committed manifest has exactly one active key and is not modified", () => {

@@ -165,3 +165,13 @@ export function fakeReadiness(answer = true, order = null) {
     }),
   };
 }
+
+/**
+ * The narrow store shape the runtime accepts (exactly readLatest and
+ * insertComplete), delegating to an in-memory store from receipt-fixtures.
+ */
+export const narrowStore = (store) =>
+  Object.freeze({
+    readLatest: (ownerId) => store.readLatest(ownerId),
+    insertComplete: (row) => store.insertComplete(row),
+  });

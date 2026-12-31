@@ -1,6 +1,8 @@
 # Authenticated `POST /api/infer`: local implementation (Task 8.2, route phase)
 
-- **Date:** 2026-12-31. Revised the same day after review (PR #41 corrections: manifest key import, async readiness, KMS ARN and version limits, request-ID header, dependency logging, cookie and query wording).
+- **Date:** 2026-12-31. Revised twice the same day after review:
+  - PR #41 corrections: manifest key import, async readiness, KMS ARN and version limits, request-ID header, dependency logging, cookie and query wording;
+  - final boundary validation: the strict runtime-success reader in the handler, the complete `importManifestKey` result, and the store and signer products.
 - **Status:** the permanent `POST /api/infer` route, its runtime composition and the authenticated-only pipeline entry point are implemented and tested **locally with mocks only**. **Task 8.2 stays open.**
 - **The route is authenticated-only until Task 10.1.** A request without a session cookie gets the existing 401 `INVALID_SESSION`. Guest inference and guest receipts are not enabled.
 - **Zero AWS or database activity:**
@@ -19,11 +21,12 @@
 | `lib/server/infer-handler.mjs` | The request flow: request ID, duration, pipeline, receipt runtime, fixed responses, one log line |
 | `lib/server/receipt-runtime.mjs` | Configuration validation, the static manifest import and key check, and the async lazy receipt runtime |
 | `lib/server/lazy-value.mjs` | Adds `createAsyncLazyValue`: one shared initialization promise per instance |
+| `lib/server/strict-data.mjs` | `readStrictData`: exact own enumerable data properties of a plain, non-Proxy object |
 | `lib/inference/pipeline.mjs` | Adds `runAuthenticatedPreInvocationPipeline`, sharing the existing stages |
 | `lib/server/structured-log.mjs` | `result` also accepts `NO_RECEIPT` and `RECEIPT_PERSISTENCE_FAILED`; `dependency` also accepts `bedrock`, `kms` and `database` |
 | `tests/authenticated-pipeline.test.mjs` | 29 tests: both entry points and the awaited readiness check |
-| `tests/receipt-runtime.test.mjs` | 62 tests: configuration, manifest key import, async lazy construction |
-| `tests/infer-handler.test.mjs` | 44 tests: the full flow over fakes, the real receipt service and a mocked KMS client |
+| `tests/receipt-runtime.test.mjs` | 106 tests: configuration, manifest key import and CryptoKey result, store and signer products, async lazy construction |
+| `tests/infer-handler.test.mjs` | 92 tests: the full flow over fakes, the real receipt service and a mocked KMS client, and the strict success reader |
 | `tests/infer-route-guards.test.mjs` | 12 source guards |
 | `tests/helpers/infer-fixtures.mjs` | Synthetic requests, fake pre-invocation dependencies, readiness spy |
 | `tests/helpers/tripwires.mjs` | Network and console tripwires, imported first so they are installed before any module under test evaluates |
@@ -78,6 +81,24 @@ The manifest is `public/keys/v1.json`, imported statically on the server (`with 
 
 Any failure builds the not-ready runtime: no store, no signer, no service, and no admission or Bedrock call for any request.
 
+### The `importManifestKey` result
+
+The runtime does not trust `ok: true` alone. It requires:
+- exactly `{ ok, value }`: a plain, non-Proxy object with only these two own enumerable data properties (no symbols, extras or accessors);
+- `ok === true`;
+- `value` is a real Web Crypto `CryptoKey`. Its getters are brand-checked, so a plain look-alike object or `Object.create(CryptoKey.prototype)` is refused;
+- `type === "public"`, `extractable === false`, algorithm exactly ECDSA with `namedCurve` P-256, and usages exactly `["verify"]`.
+
+SPKI parsing and fingerprint calculation stay in the existing `importManifestKey`; they are not reimplemented. The positive test uses the real import of the committed manifest.
+
+| Import result (tested) | Result |
+| --- | --- |
+| Real import of the committed manifest key | ready |
+| `{ ok: true }`, `{ ok: true, value: null }`, `{ ok: true, value: undefined }` | not ready |
+| Plain fake key object; fake with `CryptoKey.prototype` | not ready |
+| P-384 key; extractable P-256 key; P-256 key with no usage; ECDH P-256 key; private key | not ready |
+| Extra result field; accessor `value`; symbol field; Proxy result; `ok: false` | not ready |
+
 | Manifest case (tested) | Result |
 | --- | --- |
 | The committed manifest | ready; `importManifestKey` called once with the frozen validated copy and the committed key ID |
@@ -92,11 +113,22 @@ Any failure builds the not-ready runtime: no store, no signer, no service, and n
 ## Composition and initialization order
 
 - `serverReceiptRuntime` is one `createAsyncLazyValue` per server instance. Concurrent first requests share one initialization promise, and the factory runs once (tested with three concurrent requests). A rejected initialization is not cached.
-- The first resolution reads the two variables, checks the manifest key, then builds:
-  - the store (`createReceiptStore`);
-  - the signer factory (`createKmsReceiptSigner`);
-  - the service (`createAuthenticatedReceiptService`) with the validated manifest and application version.
-- Building opens no database connection, creates no KMS client and signs nothing (tested with spies). Nothing runs at import time.
+- The runtime reports ready only after these steps, in this order (each pinned by a guard):
+  1. environment shape validation;
+  2. manifest structural validation;
+  3. active-key selection;
+  4. the fingerprint and P-256 import, with the complete result check above;
+  5. `createStore()`, called once. The product must be exactly `{ readLatest, insertComplete }`, both functions;
+  6. `createSigner({ keyArn, keyId })`, called once with the validated ARN and the active key ID. The product must be exactly `{ sign }`, a function;
+  7. construction of the receipt service. Its product must be exactly `{ create }`, a function.
+- **Store and signer products:** each must be a plain, non-Proxy object with only those own enumerable data properties. Missing, `null`, non-object, extra-field, symbol, accessor, non-function, Proxy and class-instance products, and throwing factories, all give the not-ready runtime. A bad store stops before the signer factory runs; a bad signer stops before the service is built.
+- **No connection while validating:** the real store and signer create their database connector and KMS client lazily on first use, so validating the wrappers opens no connection and creates no client (tested with spies).
+- **What the service gets:**
+  - a fresh frozen store holding the validated `readLatest` and `insertComplete`;
+  - a signer factory that returns the fresh frozen validated signer only for the exact active key ID. Any other requested ID gets `null`, an invalid candidate, so the service fails closed (tested directly);
+  - the validated manifest copy and application version.
+- Each valid factory (key import, store, signer, service) runs exactly once during the shared async initialization (tested with three concurrent `get()` calls).
+- Building opens no database connection, creates no KMS client and signs nothing. Nothing runs at import time.
 - The runtime is frozen and exposes only `isReady()` and `create(input)`.
 - **The handler never calls `receiptRuntime.get()` at the start of a request.** It calls it exactly once, inside the no-argument readiness callback, which the pipeline runs after Auth, policy and integration. The handler keeps that exact resolved runtime and uses it for `create()`.
 - These requests never initialize or even request the receipt runtime (tested): non-POST, invalid body, policy override, no cookie, invalid session, policy failure and integration failure.
@@ -110,7 +142,31 @@ Any failure builds the not-ready runtime: no store, no signer, no service, and n
 4. On a pipeline failure, the response has the mapped status, the code and the request ID, and one allowlisted line is logged.
 5. On success, exactly `{ actor, prompt, result }` goes to the runtime that the readiness callback resolved.
 6. On a receipt failure, the response is 503 with one fixed code and the request ID.
-7. On a confirmed insert, the response is 200 with `{ answer, receipt, persisted: true }`. The handler then drops its content references and logs one line.
+7. On a runtime success, the handler reads the result strictly (see below). Only that validated copy is serialized as 200 `{ answer, receipt, persisted: true }` and used for the logged `receiptId`. Anything malformed is 503 `SERVICE_UNAVAILABLE`. The handler then drops its content references and logs one line.
+
+### Strict reading of the runtime result
+
+`readConfirmedReceipt` returns a fresh frozen `{ answer, envelope }` or `null`:
+- the result must be exactly `{ ok: true, value }`, and `value` exactly `{ answer, envelope }`. Both must be plain, non-Proxy objects with only those own enumerable data properties. Symbols, extras, missing fields, accessors (never run), arrays, class instances, Proxies (including revoked ones) and reflection failures are refused;
+- `answer` must be well-formed Unicode within the receipt source bounds: 0 to 16 KiB of UTF-8. The empty answer is valid (decision D5);
+- `envelope` must pass `validateReceiptEnvelopeV2`. Only the validator's strict, deeply frozen copy is used afterwards; the runtime's original envelope object is never serialized (tested with a Proxy that records every `[[Get]]`: none happens).
+
+A runtime failure keeps its code only if it is exactly `{ ok: false, error }` with a known code. Anything else is `SERVICE_UNAVAILABLE`.
+
+**Scope of this check:** it validates the shape of a trusted service result before serialization. It supplements, and does not replace, the receipt service's own post-signature verification against the manifest and its confirmed insert. The handler does not independently prove that the row was persisted; that rests on the service, which returns success only after the store reports `inserted`.
+
+| Runtime result (tested) | Response |
+| --- | --- |
+| Strict v2 envelope and answer from the real service | 200 with the validated copy |
+| The same with an empty answer, or exactly 16 KiB of UTF-8 | 200 |
+| Malformed envelope, schema-v1 envelope, extra envelope or payload field | 503 `SERVICE_UNAVAILABLE` |
+| Extra result or value field; missing value, answer or envelope; `ok: "true"` | 503 `SERVICE_UNAVAILABLE` |
+| Accessor answer, envelope or value; symbol on the result or value | 503 `SERVICE_UNAVAILABLE` |
+| Array, class-instance, Proxy or revoked-Proxy result or value | 503 `SERVICE_UNAVAILABLE` |
+| Lone-surrogate, oversized or non-string answer | 503 `SERVICE_UNAVAILABLE` |
+| Failure with an extra field or an accessor `error` | 503 `SERVICE_UNAVAILABLE` |
+
+None of these 503 bodies contains `answer`, `receipt` or `persisted`.
 
 ### Cookies, headers and the query string
 
@@ -121,7 +177,7 @@ Any failure builds the not-ready runtime: no store, no signer, no service, and n
 
 ### Responses
 
-- **Success (200):** exactly `{ "answer": "...", "receipt": { "payload": {...}, "receipt_hash": "...", "signature": {...} }, "persisted": true }`. The receipt is the strict, verified, frozen envelope copy that the receipt service used to derive the row.
+- **Success (200):** exactly `{ "answer": "...", "receipt": { "payload": {...}, "receipt_hash": "...", "signature": {...} }, "persisted": true }`. The receipt is the handler's strict `validateReceiptEnvelopeV2` copy of the envelope that the receipt service verified and used to derive the inserted row.
 - **Failure:** exactly `{ "error": "<CODE>", "request_id": "<uuid v4>" }`, and the same ID in the `X-Application-Request-Id` header. If no valid request ID can be generated, both the field and the header are omitted and the body is `{ "error": "SERVICE_UNAVAILABLE" }`.
 - **Headers on every response:** `Content-Type: application/json`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, plus `Allow: POST` on 405. No provider request ID appears in any header.
 - No streaming: each body is one `JSON.stringify` string.
@@ -132,7 +188,7 @@ Any failure builds the not-ready runtime: no store, no signer, no service, and n
 | Receipt runtime not ready (configuration, manifest or key import) | 503 | `SERVICE_UNAVAILABLE` |
 | Signing failure or verification mismatch (including a wrong but well-formed key ARN) | 503 | `NO_RECEIPT` |
 | Store failure, unavailable insert, exhausted conflicts (at most 3 attempts) | 503 | `RECEIPT_PERSISTENCE_FAILED` |
-| Composition failure, malformed or unknown runtime result, unexpected throw | 503 | `SERVICE_UNAVAILABLE` |
+| Composition failure, a malformed import result, store, signer or service product, a malformed or unknown runtime result, unexpected throw | 503 | `SERVICE_UNAVAILABLE` |
 
 ### Methods
 
@@ -173,7 +229,17 @@ The existing guards asserted that `app/api/infer` does not exist. They now allow
 - `tests/usage-admission-guards.test.mjs`: the route imports no driver and does not rebuild `serverPreInvocationDeps`.
 - `tests/in-region-target-guards.test.mjs`: the route now exists. Tasks 7.4 and 8.2 stay open.
 
-`tests/infer-route-guards.test.mjs` also pins the `HEAD` export, the single `receiptRuntime.get()` inside the readiness callback, the `importManifestKey` call before the store and signer, the all-zero-only version rule, the request-ID header and the dependency mapping.
+`tests/infer-route-guards.test.mjs` also pins:
+- the `HEAD` export;
+- the single `receiptRuntime.get()` inside the readiness callback;
+- the seven readiness steps in their fixed order, with one `createStore()` and one `createSigner({ keyArn, keyId })`;
+- the CryptoKey checks and the key-ID-bound signer factory;
+- the strict success reader, and that only `confirmed` is serialized and logged;
+- the all-zero-only version rule;
+- the request-ID header;
+- the dependency mapping.
+
+`tests/authenticated-receipt-guards.test.mjs` now lets the handler import exactly one name, `RECEIPT_SOURCE_LIMITS` (the answer bounds), from the payload module, and nothing from the store, orchestrator or key selection.
 
 ## Validation
 
