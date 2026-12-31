@@ -1133,6 +1133,24 @@ test("failures never contain the prompt, user ID, address or raw errors", async 
   }
 });
 
+test("the internal success outcome carries the prompt but failureResponse never echoes it", async () => {
+  const { outcome } = await run({}, { session: "verified" });
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.prompt, PROMPT_CANARY);
+  assert.ok(Object.isFrozen(outcome));
+  // Misusing the success outcome as a failure gives the fixed generic 503.
+  const response = failureResponse(outcome);
+  assert.equal(response.status, 503);
+  const text = (await response.text()) + JSON.stringify([...response.headers]);
+  assert.equal(
+    text,
+    '{"error":"SERVICE_UNAVAILABLE"}' + JSON.stringify([...response.headers]),
+  );
+  for (const canary of [PROMPT_CANARY, USER_ID]) {
+    assert.equal(text.includes(canary), false, canary);
+  }
+});
+
 test("the pipeline never throws, even with broken inputs", async () => {
   failed(
     await runPreInvocationPipeline(null, null),
@@ -1158,7 +1176,13 @@ test("no request object or extra data reaches any adapter, and nothing is mutate
   const snapshot = JSON.stringify(INFERENCE_POLICY);
   const outcome = await runPreInvocationPipeline(request, deps);
   assert.equal(outcome.ok, true);
-  assert.deepEqual(Object.keys(outcome).sort(), ["actor", "ok", "result"]);
+  assert.deepEqual(Object.keys(outcome).sort(), [
+    "actor",
+    "ok",
+    "prompt",
+    "result",
+  ]);
+  assert.equal(outcome.prompt, PROMPT_CANARY, "the exact validated prompt");
   assert.deepEqual(Object.keys(calls.invoke[0][0]).sort(), [
     "maxOutputTokens",
     "profileId",

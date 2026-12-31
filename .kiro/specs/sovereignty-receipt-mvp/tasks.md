@@ -313,6 +313,10 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Do not return answer/receipt before commit.
   - **Permanent route:** the permanent public `POST /api/infer` route is wired here, only after signing and required persistence exist. It never returns an answer or a receipt before the mandatory steps complete (receipt-or-nothing). It reuses `serverPreInvocationDeps` once per server instance.
   - **Validate:** Parallel requests produce a continuous unique sequence; stale signatures are not stored; no update/delete path exists.
+  - **Progress (2026-12-30), task still open:**
+    - **Done:** the local implementation of the internal modules (payload builder, active-key selection with post-signature verification, the two-statement receipt store, and the receipt-or-nothing orchestrator with at most 3 attempts), tested with mocks only. Evidence: `docs/evidence/receipts/authenticated-persistence-local.md`.
+    - **Still pending:** the real database, runtime composition, the permanent route and live concurrency.
+    - **G0 still blocks any live inference.** `/api/infer` is absent.
 
 - [ ] **8.3 Prove signing and persistence failure behavior.**
   - **Depends on:** 8.2.

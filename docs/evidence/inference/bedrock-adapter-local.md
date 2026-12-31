@@ -64,7 +64,7 @@ ConverseCommand {
 
 Success requires every one of these:
 
-- **Request ID:** `$metadata.requestId` is a printable identifier of 8–128 characters (`[A-Za-z0-9][A-Za-z0-9._:-]*`).
+- **Request ID:** `$metadata.requestId` is a printable identifier of 8–128 characters (`[A-Za-z0-9][A-Za-z0-9._:-]*`). *(Since Task 8.2 this check is the shared `isProviderRequestId` in `lib/inference/provider-request-id.mjs`, `^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$`, which the receipt layer also uses unchanged.)*
 - **Message:** `output.message` exists, and `role` is exactly `assistant`. A missing role is refused.
 - **Content:** a non-empty array of at most 64 blocks.
   - Each block's own keys (`Reflect.ownKeys`) are exactly the one string key `text`, which must be an own **enumerable** data property. Inherited `text`, a non-enumerable `text`, an accessor (whose getter is never run), and any symbol or extra key, enumerable or not, all refuse the response.
@@ -147,7 +147,7 @@ The adapter returns `{ ok: false, category }` and never throws. The category com
 
 ## Receipt-or-nothing boundary
 
-- **No public answer:** Task 7.3 exposes no answer. The pipeline's internal success outcome `{ ok, actor, result }` goes to Task 8 signing and persistence.
+- **No public answer:** Task 7.3 exposes no answer. The pipeline's internal success outcome `{ ok, actor, result }` *(now `{ ok, actor, prompt, result }`, Task 8.2)* goes to Task 8 signing and persistence.
 - **Order:** no public success response may exist before a signed receipt, and the required persistence, succeed.
 - **No route:** `/api/infer` is absent, and no unsigned-answer endpoint exists.
 - **Guard:** it fails if any `app/` file references the adapter, the composition, the pipeline, `lib/server`, `lib/inference`, `answer` or `providerRequestId`.

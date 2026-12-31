@@ -141,7 +141,7 @@ The inference call site is reachable only after the `admitted` check. Task 7.2 i
 - **Server-owned values:** every field except `prompt` comes from the approved policy object.
 - **Not passed:** caller model, profile or Region; any fallback; owner or user fields; the guest address; cookies or tokens; the request object.
 - **Errors:** a thrown adapter error returns 503 `INFERENCE_FAILED`.
-- **Real adapter:** none exists in Task 7.1. The success outcome `{ ok: true, actor, result }` is internal only.
+- **Real adapter:** none exists in Task 7.1. The success outcome `{ ok: true, actor, result }` is internal only. *(Updated 2026-12-30 for Task 8.2: it is now `{ ok: true, actor, prompt, result }`, where `prompt` is the exact validated prompt kept in server memory for the content binding. It is still internal only, and failure outcomes still carry no prompt. See `docs/evidence/receipts/authenticated-persistence-local.md`.)*
 
 ## Zero-call guarantees
 

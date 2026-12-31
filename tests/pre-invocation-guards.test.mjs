@@ -196,7 +196,7 @@ test("the raw guest address goes only to the admission request", () => {
   );
   assert.match(
     successReturn,
-    /^return Object\.freeze\(\{ ok: true, actor, result \}\);/,
+    /^return Object\.freeze\(\{ ok: true, actor, prompt, result \}\);/,
   );
   assert.doesNotMatch(
     pipeline,
