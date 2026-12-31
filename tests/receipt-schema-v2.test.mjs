@@ -363,3 +363,21 @@ test("chain links: v2 -> v2 and v1 -> v2 match; wrong predecessors do not", asyn
   assert.equal((await link(R.guest.envelope)).chain, "not_applicable");
   assert.equal((await link(R.second.envelope)).chain, "not_supplied");
 });
+
+test("an unknown schema_version is refused even on a v1-shaped payload", async () => {
+  const legacy = R.legacy_first.envelope;
+  assert.equal(legacy.payload.schema_version, "1.0");
+  assert.equal(validateReceiptPayload(legacy.payload).ok, true);
+  for (const version of ["3.0", "1.1", "2", "1", "", null, 1, 2]) {
+    const payload = { ...clone(legacy.payload), schema_version: version };
+    const envelope = { ...clone(legacy), payload };
+    const label = `schema_version ${JSON.stringify(version)}`;
+    assert.equal(validateReceiptPayload(payload).ok, false, label);
+    assert.equal(validateReceiptPayloadV1(payload).ok, false, label);
+    assert.equal(validateReceiptEnvelope(envelope).ok, false, label);
+    assert.equal(parseReceiptEnvelope(JSON.stringify(envelope)).ok, false);
+    const report = await verifyReceipt(envelope, V2.manifest);
+    assert.equal(report.verified, false, label);
+    assert.equal(report.schema, "invalid", label);
+  }
+});
