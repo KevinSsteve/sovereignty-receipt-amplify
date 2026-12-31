@@ -1,7 +1,7 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status:** plan with approved decisions D1–D8. Gates M0–M3 have passed (see "Gate status" below). **M4 and M5 have not started, so the migration is not complete.** The current runtime still uses the Nova 2 Lite EU profile.
+- **Status:** plan with approved decisions D1–D8. Gates M0–M3 have passed and the M4 local implementation is complete with its PR open (see "Gate status" below). **M5 has not started, so the migration is not complete.** The deployed preview runtime still uses the Nova 2 Lite EU profile.
 - **What this plan PR changes:** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
 - **What it does not change:** runtime code, schema code, IAM templates, policies, packages, tests, the manifest, vectors, AWS resources, migrations, `requirements.md`, `design.md`, or the status of any existing task.
 - **Activity:** no AWS command (not even read-only), no API key, no Bedrock invocation, no retention or IAM change, no deployment, and no database connection. The AWS Support case was not read.
@@ -17,7 +17,8 @@
   | M3-R | `passed` (one `PutAccountDataRetention none`; readback: default `inherit`, account `none`) |
   | M3-C | `passed` (one synthetic direct Converse call; CloudTrail correlated) |
   | M3 | `passed` |
-  | M4, M5 | `not started` |
+  | M4 | `local implementation complete (PR open)`; zero AWS activity; evidence `docs/evidence/inference/in-region-gpt-oss-m4-local.md` |
+  | M5 | `not started` |
 
   Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2) and `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3). The only AWS write so far is the M3-R retention write, and the only model invocation is the M3-C call.
 

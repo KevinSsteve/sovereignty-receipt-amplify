@@ -1,5 +1,7 @@
 # KMS receipt signing adapter: local implementation (Task 8.1)
 
+> **Superseded in part (2026-12-31, Task 7.M M4):** the signer now prepares and validates receipt schema `2.0` only. The real Task 6.2 KMS vector below is schema `1.0`, unchanged, and still verifies. See `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+
 - **Date:** 2026-12-30.
 - **Status:** Task 8.1 is complete **for implementation**. The adapter was tested **only with mocked clients**. No new KMS signature was created, and the adapter was never invoked against AWS.
 - **Live KMS semantics:** established separately by the existing real preview vector from Tasks 5.3 and 6.2 (see "Live evidence used" below). That vector was produced before this adapter existed.

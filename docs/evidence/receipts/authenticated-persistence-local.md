@@ -1,5 +1,7 @@
 # Authenticated receipt persistence: local implementation (Task 8.2, local phase)
 
+> **Superseded in part (2026-12-31, Task 7.M M4):** the payload builder and the active-key check now produce and require receipt schema `2.0` (policy `eu-in-region-v1`). The schema `1.0` details below are the historical state; `1.0` receipts and vectors stay valid for verification only. See `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+
 - **Date:** 2026-12-30.
 - **Status:** the internal modules for the authenticated receipt-or-nothing flow are implemented and tested **locally with mocks only**. **Task 8.2 stays open.**
 - **Still pending for Task 8.2:**

@@ -1,5 +1,7 @@
 # Execution-role policy design (Task 6.1)
 
+> **Superseded in part (2026-12-31, Task 7.M M4):** the templates now allow `bedrock:InvokeModel` only on `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0` and deny any inference profile, any other model and streaming. The Nova profile design and hashes below are historical; the deployed preview role keeps the Nova policy until M5. See `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
+
 **Status: Task 6.1 is complete as a reviewed design.** One parameterized permissions template and one trust template render for `preview` and `production`, normalize to the same structure and SHA-256 hash, and pass the least-privilege checks and IAM Access Analyzer policy validation.
 
 - **No AWS resource was created or changed.** No IAM role or policy was created, attached or edited. No KMS key, key policy, permission mode, Bedrock integration, environment setting or deployment was touched. Only the read-only commands under "AWS commands executed" ran.
