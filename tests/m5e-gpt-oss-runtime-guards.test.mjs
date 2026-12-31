@@ -187,27 +187,108 @@ test("the token is read from the dedicated header only, compared in constant tim
   assert.match(gate, /compare = sameToken/);
   assert.doesNotMatch(gate, /searchParams|\.url\b|cookie|authorization/i);
   // Order: method, enablement, ARN, expiry, token syntax, comparison, type.
+  const start = gate.indexOf("export function evaluatePreBodyGate");
   const order = [
     'method !== "POST"',
     "DIAGNOSTIC_ENV.ENABLED",
     "PREVIEW_BRANCH_ARN.test",
-    "parseExpiry(",
-    "MAX_EXPIRY_HORIZON_MS",
+    "isExpiryCurrentlyValid(env, now)",
     "TOKEN.test(configured)",
     "compare(configured, presented)",
     "isJsonContentType(",
-  ].map((needle) =>
-    gate.indexOf(needle, gate.indexOf("export function evaluatePreBodyGate")),
-  );
+  ].map((needle) => gate.indexOf(needle, start));
   assert.ok(
-    order.every((i) => i > 0),
+    order.every((i) => i > start),
     JSON.stringify(order),
   );
   assert.deepEqual(
-    [...order].sort((a, b) => a - b),
+    [...order].sort((x, y) => x - y),
     order,
     "gate order",
   );
+  // The one shared expiry rule: strict instant, strictly before, <= horizon.
+  assert.match(
+    gate,
+    /export function isExpiryCurrentlyValid\(env, now\) \{\s*const expiry = parseExpiry\(env\[DIAGNOSTIC_ENV\.EXPIRES_AT\]\);\s*if \(!Number\.isFinite\(now\) \|\| expiry === null\) return false;\s*return now < expiry && expiry - now <= MAX_EXPIRY_HORIZON_MS;\s*\}/,
+  );
+  assert.equal(gate.match(/parseExpiry\(env/g).length, 1, "one expiry rule");
+});
+
+test("handler order: post-body expiry recheck before budget, config, ID, load and invoke", () => {
+  const handler = code(MODULES.handler);
+  const start = handler.indexOf(
+    "export async function handleGptOssRuntimeDiagnostic",
+  );
+  const order = [
+    "evaluatePreBodyGate(",
+    "evaluateBody(request.body)",
+    "isExpiryCurrentlyValid(deps.env, deps.now())",
+    "deps.budget.take()",
+    "integrationConfigFromEnv(deps.env)",
+    "createApplicationRequestId(deps.generateId)",
+    "deps.loadRuntime()",
+    "invocation.invokeOnce()",
+  ].map((needle) => handler.indexOf(needle, start));
+  assert.ok(
+    order.every((i) => i > start),
+    JSON.stringify(order),
+  );
+  assert.deepEqual(
+    [...order].sort((x, y) => x - y),
+    order,
+    "handler order",
+  );
+  assert.equal(handler.match(/isExpiryCurrentlyValid\(/g).length, 1);
+  assert.match(
+    handler,
+    /if \(!isExpiryCurrentlyValid\(deps\.env, deps\.now\(\)\)\) \{\s*return notFoundResponse\(\);\s*\}/,
+    "the recheck refuses with the generic 404",
+  );
+});
+
+test("tripwires are installed before the SDK, the adapter or any diagnostic module is evaluated", () => {
+  const TEST = "tests/m5e-gpt-oss-runtime-diagnostic.test.mjs";
+  const text = code(TEST);
+  const statics = [...text.matchAll(/^import [^;]* from "([^"]+)";/gm)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(statics, [
+    "node:assert/strict",
+    "node:http",
+    "node:https",
+    "node:net",
+    "node:test",
+    "node:tls",
+  ]);
+  const trips = [
+    "globalThis.fetch = async () => trip();",
+    "tls.connect = trip;",
+    "net.createConnection = trip;",
+    "console[method] = (...args) => consoleCalls.push([method, args]);",
+  ].map((needle) => text.indexOf(needle));
+  assert.ok(
+    trips.every((i) => i > 0),
+    JSON.stringify(trips),
+  );
+  const lastTrip = Math.max(...trips);
+  const firstDynamic = text.indexOf("await import(");
+  assert.ok(
+    firstDynamic > lastTrip,
+    "tripwires before the first dynamic import",
+  );
+  for (const spec of [
+    "@aws-sdk/client-bedrock-runtime",
+    "../lib/diagnostics/gpt-oss-runtime/gate.mjs",
+    "../lib/diagnostics/gpt-oss-runtime/handler.mjs",
+    "../lib/diagnostics/gpt-oss-runtime/runtime.mjs",
+    "../lib/diagnostics/gpt-oss-runtime/bedrock-client.mjs",
+    "../lib/diagnostics/gpt-oss-runtime/block-metadata.mjs",
+    "../lib/server/bedrock-inference.mjs",
+    "../app/api/diagnostics/gpt-oss-runtime/route.ts",
+  ]) {
+    const at = text.indexOf(`"${spec}"`);
+    assert.ok(at > lastTrip, `${spec} loaded after the tripwires`);
+  }
 });
 
 test("no caller control: fixed prompt, policy values, nothing from the body", () => {

@@ -11,40 +11,10 @@ import net from "node:net";
 import test from "node:test";
 import tls from "node:tls";
 
-import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
-
-import { createObservedBedrockClient } from "../lib/diagnostics/gpt-oss-runtime/bedrock-client.mjs";
-import {
-  BLOCK_KINDS,
-  deriveBlockMetadata,
-} from "../lib/diagnostics/gpt-oss-runtime/block-metadata.mjs";
-import {
-  DIAGNOSTIC_ENV,
-  MAX_BODY_BYTES,
-  MAX_EXPIRY_HORIZON_MS,
-  PLATFORM_ENV,
-  TOKEN_HEADER,
-  evaluateBody,
-  evaluatePreBodyGate,
-  parseExpiry,
-  sameToken,
-} from "../lib/diagnostics/gpt-oss-runtime/gate.mjs";
-import {
-  BLOCK_KEYS,
-  NOT_FOUND_BODY,
-  SUCCESS_KEYS,
-  UNAVAILABLE_BODY,
-  createInvocationBudget,
-  handleGptOssRuntimeDiagnostic,
-} from "../lib/diagnostics/gpt-oss-runtime/handler.mjs";
-import {
-  FIXED_PROMPT,
-  createDiagnosticInvocation,
-} from "../lib/diagnostics/gpt-oss-runtime/runtime.mjs";
-import { INFERENCE_POLICY } from "../lib/inference/policy.mjs";
-import { buildConverseInput } from "../lib/server/bedrock-inference.mjs";
-
 // ---------------------------------------------------------------- tripwires
+// Installed BEFORE the SDK, the permanent adapter and any diagnostic module
+// is evaluated: those are loaded below with dynamic import, so their module
+// evaluation is covered too. Only Node built-ins are imported statically.
 const network = { calls: 0 };
 const trip = () => {
   network.calls += 1;
@@ -62,6 +32,40 @@ const consoleCalls = [];
 for (const method of ["log", "info", "warn", "error", "debug", "trace"]) {
   console[method] = (...args) => consoleCalls.push([method, args]);
 }
+
+// ---------------------------------------------------------------- modules
+const { ConverseCommand } = await import("@aws-sdk/client-bedrock-runtime");
+const { createObservedBedrockClient } =
+  await import("../lib/diagnostics/gpt-oss-runtime/bedrock-client.mjs");
+const { BLOCK_KINDS, deriveBlockMetadata } =
+  await import("../lib/diagnostics/gpt-oss-runtime/block-metadata.mjs");
+const {
+  DIAGNOSTIC_ENV,
+  MAX_BODY_BYTES,
+  MAX_EXPIRY_HORIZON_MS,
+  PLATFORM_ENV,
+  TOKEN_HEADER,
+  evaluateBody,
+  evaluatePreBodyGate,
+  isExpiryCurrentlyValid,
+  parseExpiry,
+  sameToken,
+} = await import("../lib/diagnostics/gpt-oss-runtime/gate.mjs");
+const {
+  BLOCK_KEYS,
+  NOT_FOUND_BODY,
+  SUCCESS_KEYS,
+  UNAVAILABLE_BODY,
+  createInvocationBudget,
+  handleGptOssRuntimeDiagnostic,
+} = await import("../lib/diagnostics/gpt-oss-runtime/handler.mjs");
+const { FIXED_PROMPT, createDiagnosticInvocation } =
+  await import("../lib/diagnostics/gpt-oss-runtime/runtime.mjs");
+const { INFERENCE_POLICY } = await import("../lib/inference/policy.mjs");
+const { buildConverseInput } =
+  await import("../lib/server/bedrock-inference.mjs");
+// The Next.js route itself (Node strips the TypeScript annotations).
+const route = await import("../app/api/diagnostics/gpt-oss-runtime/route.ts");
 
 // ---------------------------------------------------------------- fixtures
 const NOW = Date.UTC(2030, 0, 1, 12, 0, 0, 0);
@@ -577,9 +581,10 @@ test("success response: exact keys, nested block keys, headers, timestamps and I
   assert.deepEqual(Object.keys(body.blocks), [...BLOCK_KEYS]);
   assert.equal(body.applicationRequestId, APP_REQUEST_ID);
   assert.equal(body.providerRequestId, PROVIDER_REQUEST_ID);
-  // `now` was read for the gate (NOW), then invocation start and end.
-  assert.equal(body.invocationStartedAt, new Date(NOW + 925).toISOString());
-  assert.equal(body.invocationEndedAt, new Date(NOW + 1850).toISOString());
+  // `now` was read for the gate (NOW), the post-body recheck (NOW + 925),
+  // then invocation start and end.
+  assert.equal(body.invocationStartedAt, new Date(NOW + 1850).toISOString());
+  assert.equal(body.invocationEndedAt, new Date(NOW + 2775).toISOString());
   assert.equal(body.durationMs, 850);
   assert.equal(body.inputTokens, 21);
   assert.equal(body.outputTokens, 34);
@@ -779,6 +784,251 @@ test("stored diagnostic state holds counts and kinds only", async () => {
   ]) {
     assert.equal(state.includes(canary), false, canary);
   }
+});
+
+// ---------------------------------------------------------------- expiry recheck
+const EXPIRY = NOW + 60 * 60 * 1000;
+const EXPIRY_ENV = Object.freeze({
+  ...ENV,
+  [DIAGNOSTIC_ENV.EXPIRES_AT]: new Date(EXPIRY).toISOString(),
+});
+
+/**
+ * A request body whose reading advances the injected clock: no timer, no
+ * sleep. `clock.t` is what `now()` returns.
+ */
+function clockedBody(clock, advanceTo) {
+  const bytes = new TextEncoder().encode(JSON.stringify({ nonce: NONCE }));
+  return new ReadableStream({
+    pull(controller) {
+      clock.t = advanceTo;
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
+
+/** Deps whose wall clock is driven by `clock.t`, and that count every now(). */
+function clockedDeps(
+  clock,
+  { budget = createInvocationBudget(), fake = fakeReal() } = {},
+) {
+  const d = deps({ env: EXPIRY_ENV, fake, budget });
+  d.reads = [];
+  d.deps.now = () => {
+    d.reads.push(clock.t);
+    return clock.t;
+  };
+  return d;
+}
+
+const clockedRequest = (clock, advanceTo) =>
+  new Request("https://preview.example.test/api/diagnostics/gpt-oss-runtime", {
+    method: "POST",
+    headers: { [TOKEN_HEADER]: TOKEN, "content-type": "application/json" },
+    body: clockedBody(clock, advanceTo),
+    duplex: "half",
+  });
+
+test("post-body expiry recheck: a body finished after expiry is refused before anything else", async () => {
+  const clock = { t: EXPIRY - 1 };
+  const budget = createInvocationBudget();
+  const fake = fakeReal();
+  const d = clockedDeps(clock, { budget, fake });
+  const res = await handleGptOssRuntimeDiagnostic(
+    clockedRequest(clock, EXPIRY + 250),
+    d.deps,
+  );
+  assert.equal(res.status, 404);
+  assert.equal(await res.text(), NOT_FOUND_BODY);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.deepEqual(
+    d.reads,
+    [EXPIRY - 1, EXPIRY + 250],
+    "pre-body then post-body clock read",
+  );
+  assert.equal(d.loads.count, 0, "no runtime load");
+  assert.equal(fake.log.created, 0, "no client creation");
+  assert.equal(fake.log.sends.length, 0, "no send");
+  // The budget was not consumed: a later, independently valid request on the
+  // same budget still goes through.
+  const later = { t: NOW };
+  const ok = await handleGptOssRuntimeDiagnostic(
+    clockedRequest(later, NOW + 10),
+    clockedDeps(later, { budget, fake }).deps,
+  );
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.equal(fake.log.sends.length, 1);
+});
+
+test("post-body expiry recheck: exactly at expiry is refused too", async () => {
+  const clock = { t: EXPIRY - 1 };
+  const d = clockedDeps(clock);
+  const res = await handleGptOssRuntimeDiagnostic(
+    clockedRequest(clock, EXPIRY),
+    d.deps,
+  );
+  assert.equal(res.status, 404);
+  assert.equal(d.loads.count, 0);
+  assert.equal(d.fake.log.sends.length, 0);
+});
+
+test("a request whose body completes just before expiry proceeds", async () => {
+  const clock = { t: EXPIRY - 2 };
+  const d = clockedDeps(clock);
+  const res = await handleGptOssRuntimeDiagnostic(
+    clockedRequest(clock, EXPIRY - 1),
+    d.deps,
+  );
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.deepEqual(d.reads.slice(0, 2), [EXPIRY - 2, EXPIRY - 1]);
+  assert.equal(d.loads.count, 1);
+  assert.equal(d.fake.log.sends.length, 1);
+});
+
+test("clock progression: valid before expiry, refused at and after it, never reactivated", () => {
+  const valid = (now) => isExpiryCurrentlyValid(EXPIRY_ENV, now);
+  assert.equal(
+    valid(EXPIRY - MAX_EXPIRY_HORIZON_MS - 1),
+    false,
+    "too far ahead at that time",
+  );
+  assert.equal(
+    valid(EXPIRY - MAX_EXPIRY_HORIZON_MS),
+    true,
+    "exactly two hours ahead",
+  );
+  assert.equal(valid(EXPIRY - 60 * 60 * 1000), true);
+  assert.equal(valid(EXPIRY - 1), true);
+  assert.equal(valid(EXPIRY), false, "exactly at expiry");
+  for (const after of [
+    1,
+    1000,
+    60_000,
+    MAX_EXPIRY_HORIZON_MS,
+    24 * 60 * 60 * 1000,
+    365 * 24 * 60 * 60 * 1000,
+  ]) {
+    assert.equal(valid(EXPIRY + after), false, `+${after} ms`);
+  }
+  // The same through the full pre-body gate.
+  for (const [now, expected] of [
+    [EXPIRY - 1, true],
+    [EXPIRY, false],
+    [EXPIRY + 1, false],
+    [EXPIRY + MAX_EXPIRY_HORIZON_MS, false],
+  ]) {
+    assert.equal(
+      gate({ env: EXPIRY_ENV, now }).ok,
+      expected,
+      String(now - EXPIRY),
+    );
+  }
+  // The far-future value is still refused at the current time.
+  const far = {
+    ...ENV,
+    [DIAGNOSTIC_ENV.EXPIRES_AT]: new Date(
+      NOW + 24 * 60 * 60 * 1000,
+    ).toISOString(),
+  };
+  assert.equal(isExpiryCurrentlyValid(far, NOW), false);
+});
+
+// ---------------------------------------------------------------- one-call boundary
+test("concurrency, one shared budget: two concurrent accepted calls make at most one send", async () => {
+  const fake = fakeReal();
+  const d = deps({ fake });
+  const [a, b] = await Promise.all([
+    handleGptOssRuntimeDiagnostic(request(), d.deps),
+    handleGptOssRuntimeDiagnostic(request(), d.deps),
+  ]);
+  const statuses = [a.status, b.status].sort();
+  assert.deepEqual(statuses, [200, 503], "one success and one fixed 503");
+  const failed = a.status === 503 ? a : b;
+  assert.equal(await failed.text(), UNAVAILABLE_BODY);
+  assert.ok(d.loads.count <= 1, `runtime loads: ${d.loads.count}`);
+  assert.ok(fake.log.created <= 1, `client creations: ${fake.log.created}`);
+  assert.ok(fake.log.sends.length <= 1, `sends: ${fake.log.sends.length}`);
+  assert.equal(fake.log.sends.length, 1, "no retry");
+});
+
+test("concurrency, one shared budget: a post-gate failure still leaves one send and one fixed 503", async () => {
+  const fake = fakeReal(() => sdkResponse({ content: [{ text: "42" }] }));
+  const d = deps({ fake });
+  const results = await Promise.all([
+    handleGptOssRuntimeDiagnostic(request(), d.deps),
+    handleGptOssRuntimeDiagnostic(request(), d.deps),
+  ]);
+  for (const res of results) {
+    assert.equal(res.status, 503);
+    assert.equal(await res.text(), UNAVAILABLE_BODY);
+  }
+  assert.ok(d.loads.count <= 1);
+  assert.equal(fake.log.sends.length, 1, "one send, no retry");
+});
+
+test("residual boundary: two independent budgets (two instances) each allow one invocation", async () => {
+  // Intentional, documented limitation: the budget is per server instance.
+  // This is NOT a deployment-wide lock; M5-E4 controls that operationally.
+  const fakeA = fakeReal();
+  const fakeB = fakeReal();
+  const a = await run(request(), {
+    fake: fakeA,
+    budget: createInvocationBudget(),
+  });
+  const b = await run(request(), {
+    fake: fakeB,
+    budget: createInvocationBudget(),
+  });
+  assert.equal(a.res.status, 200);
+  assert.equal(b.res.status, 200);
+  assert.equal(fakeA.log.sends.length, 1);
+  assert.equal(fakeB.log.sends.length, 1);
+  assert.equal(
+    fakeA.log.sends.length + fakeB.log.sends.length,
+    2,
+    "one per instance",
+  );
+});
+
+// ---------------------------------------------------------------- route exports
+test("route: every explicitly exported non-POST method is the generic no-store 404", async () => {
+  assert.deepEqual(Object.keys(route).sort(), [
+    "DELETE",
+    "GET",
+    "HEAD",
+    "OPTIONS",
+    "PATCH",
+    "POST",
+    "PUT",
+    "dynamic",
+    "runtime",
+  ]);
+  assert.equal(route.dynamic, "force-dynamic");
+  assert.equal(route.runtime, "nodejs");
+  for (const method of ["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]) {
+    const res = await route[method]();
+    assert.equal(res.status, 404, method);
+    assert.equal(res.headers.get("cache-control"), "no-store", method);
+    assert.equal(res.headers.get("content-type"), "application/json", method);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", method);
+    // HEAD: status and headers only; a body need not be delivered over HTTP.
+    if (method !== "HEAD")
+      assert.equal(await res.text(), NOT_FOUND_BODY, method);
+  }
+});
+
+test("route: POST without the diagnostic variables is the generic 404 and loads nothing", async () => {
+  for (const name of [
+    ...Object.values(DIAGNOSTIC_ENV),
+    PLATFORM_ENV.BACKEND_BRANCH_ARN,
+  ]) {
+    assert.equal(process.env[name], undefined, `${name} unset in tests`);
+  }
+  const res = await route.POST(request());
+  assert.equal(res.status, 404);
+  assert.equal(await res.text(), NOT_FOUND_BODY);
+  assert.equal(res.headers.get("cache-control"), "no-store");
 });
 
 // Registered last: it checks everything above.

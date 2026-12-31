@@ -2,12 +2,15 @@
 // DO NOT MERGE. Branch test/gpt-oss-m5e-runtime-acceptance must never be
 // merged.
 //
-// Inert unless every preview-only diagnostic variable is set and unexpired;
-// otherwise every request (any method) gets the same generic no-store 404.
+// Inert unless every preview-only diagnostic variable is set and unexpired.
+// Every refused POST, and every other exported method (GET, PUT, PATCH,
+// DELETE, HEAD, OPTIONS), gets the same generic no-store 404. Methods the
+// platform rejects before dispatching to the route are platform behavior.
 // The runtime module (the real Bedrock adapter and the observed client) is
 // loaded only by dynamic import after the complete request gate passed, so
 // nothing AWS-related loads at build time, at import, or for a refusal.
-// One accepted invocation per server instance. Nothing is logged.
+// At most one accepted invocation per server instance; separate instances
+// are not coordinated (see the branch-local review plan). Nothing is logged.
 
 import {
   createInvocationBudget,
