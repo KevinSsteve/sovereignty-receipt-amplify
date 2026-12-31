@@ -284,12 +284,13 @@ A task may perform local work in parallel only when its declared dependencies ar
       - production is untouched.
       - Evidence: `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md`.
     - **M5-B passed (2026-12-31):** one `iam put-role-policy` on the preview role. The readback hash is the M4 target `5f286d71…7ece`, the trust is unchanged and no rollback was needed. Evidence: `docs/evidence/security/in-region-gpt-oss-m5b-iam.md`.
-    - **M5-C, M5-D and M5-E are pending; M5-C is next.**
-      - The live preview role now allows only the direct In-Region model.
-      - The integration and the active deployment are still Nova, so a Bedrock call from the old deployment would fail closed.
+    - **M5-C passed (2026-12-31):** one disconnect of the Nova integration and one connect of `sovereignty-receipt-bedrock-gpt-oss-preview` (`openai.gpt-oss-20b-1:0`, `eu-west-1`, preview only). The old integration is kept and disconnected, the IAM hashes are unchanged and no rollback was needed. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md`.
+    - **M5-D is next; M5-E is pending.**
+      - The source, the live preview role and the preview integration are on gpt-oss.
+      - The active deployment `vn4doi1xxl` is still the old Nova build, so a Bedrock call from it would fail closed. The new integration variables reach the app only at the next deploy.
       - No application inference route exists.
       - The local source target is gpt-oss, and production is untouched.
-      - G0 stays `awaiting response` for the deployed Nova path.
+      - G0 stays `awaiting response` for the deployed Nova build.
     - **Assumption status:**
       - the candidate U-2 evidence is complete for the direct path;
       - the candidate U-5 correlation passed;

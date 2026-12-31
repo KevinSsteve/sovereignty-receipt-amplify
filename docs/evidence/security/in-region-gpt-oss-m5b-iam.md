@@ -1,5 +1,7 @@
 # Task 7.M M5-B: preview runtime role policy migrated to the In-Region model
 
+> **Later update (2026-12-31):** M5-C ran after M5-B and replaced the preview Bedrock integration with the gpt-oss model. See `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md`. The M5-B record below, including its intermediate-effect section, stays the correct historical record of the state right after M5-B.
+
 ## Status
 
 - **Date:** 2026-12-31.
