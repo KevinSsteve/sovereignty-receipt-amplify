@@ -21,7 +21,7 @@ Each statement is one of these kinds:
 - **Preview after cleanup** (observed):
   - the active deployment is `dmi0py8xdf`, a clean export of approved `main`;
   - the harness deployment `wlya0zeqf5` is permanently retired;
-  - no temporary diagnostic variable remains.
+  - no temporary diagnostic variable remains in the active preview configuration (the historical harness snapshot is covered under "Token handling: local and AWS").
 - **Unchanged:** production remained untouched, and `/api/infer` remains absent.
 - **Temporary harness PR:** PR #39 was closed unmerged; its source branch `test/gpt-oss-m5e-runtime-acceptance` remains as a historical record only.
 - **Plan:** `docs/evidence/inference/in-region-gpt-oss-m5e-plan.md`, merged in PR #38.
@@ -64,7 +64,8 @@ Each statement is one of these kinds:
 
 - **Token and expiry** (derived): the token came from 32 random bytes, and its syntax passed. The expiry interval was 3,594 seconds, within the 50–60-minute rule and under the two-hour horizon.
   - Omitted: the token and the raw expiry.
-  - Both were generated in one process and never left its memory, except through stdin to the variable CLI and, for the token, in the one request header.
+  - **Handling:** the token and expiry were generated in one local process. No value was persisted locally or recorded here. The token was supplied through stdin to the sensitive preview variable and once in the accepted request header.
+  - **Residual artefact:** AWS therefore held the token temporarily as a sensitive variable, and the historical harness deployment may retain its build-time snapshot. The expiry and permanent-retirement controls bound that residual artefact (see "AWS handling" below).
 - **Variable writes:** exactly three, read back by name, type and scope only.
   - `SOVEREIGNTY_M5E_DIAGNOSTIC_TOKEN`: SENSITIVE / ALL;
   - `SOVEREIGNTY_M5E_DIAGNOSTIC_EXPIRES_AT`: PLAINTEXT / ALL;
@@ -143,9 +144,10 @@ Each statement is one of these kinds:
 
 ## M5-E5 cleanup
 
-- **Token and nonce:** destroyed in process memory. All references were dropped, and the raw token bytes were zeroed.
-  - **Limitation:** immutable language string copies could not be overwritten; they ended with the process.
-  - No token was persisted anywhere.
+- **Token and nonce:** the active diagnostic variables were removed, and the local token and nonce references ended with the foreground process.
+  - Mutable bytes were zeroed where possible; immutable language string copies ended with the process (limitation).
+  - No secret was persisted locally or committed.
+  - The historical deployment may retain its build-time variable snapshot, but its route is permanently inert after the absolute expiry, and the deployment is permanently retired.
 - **Variables:** exactly three diagnostic-variable unsets. The configured preview variables returned to the original three names, types and scopes.
 - **Restoration deployment `dmi0py8xdf`** (observed):
 
@@ -163,7 +165,22 @@ Each statement is one of these kinds:
   - `/api/infer` returned 404.
 - **Readback** (derived): IAM and trust hashes, integrations, retention, logging, backend and migrations were unchanged, and production remained untouched.
 
-**`wlya0zeqf5` is permanently retired.** It must never be promoted, restored or used as a rollback target. Its variables are gone, its token is destroyed, and its absolute expiry was about one hour after generation.
+**`wlya0zeqf5` is permanently retired.** It must never be promoted, restored or used as a rollback target. Its variables are gone from the active preview configuration, and its absolute expiry was about one hour after generation.
+
+### Token handling: local and AWS
+
+**Local handling:**
+- the token was generated and held locally in one foreground process;
+- it was not written to local disk, repository files, shell history, command arguments, process environment, status output, chat or evidence;
+- it was supplied to the variable CLI through stdin, and once in the accepted request header;
+- local mutable token bytes were zeroed where possible; immutable language string copies ended with the process.
+
+**AWS handling:**
+- AWS necessarily stored the token temporarily as the sensitive preview variable `SOVEREIGNTY_M5E_DIAGNOSTIC_TOKEN`;
+- the active preview variable was removed during M5-E5, and the active preview configuration contains no M5-E diagnostic variable;
+- the platform may retain the build-time variable snapshot in the historical harness deployment `wlya0zeqf5`, which cannot be deleted through the reviewed interface;
+- that deployment is permanently retired. Its absolute-expiry gate makes the route permanently inert after the configured expiry, even if the historical deployment were mistakenly reactivated;
+- this record does not claim that AWS erased every historical copy. No token value is recorded in the evidence.
 
 ## Activity and privacy
 
@@ -176,7 +193,7 @@ Each statement is one of these kinds:
   - no build or runtime logs were read, and no AWS Support case was read;
   - no IAM, integration, retention, project, logging, KMS, database, migration or production change.
 - **Data:**
-  - no raw output or secret was persisted;
+  - no raw output or secret was persisted locally, in the repository or in the public evidence. AWS temporarily stored the sensitive variable, and the historical-deployment snapshot limitation is disclosed above;
   - the clean exports and the code-only helpers were removed;
   - the repository was clean after execution.
 
