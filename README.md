@@ -8,15 +8,24 @@ https://preview-ubad--sovereignty-receipt.amplify.app
 
 The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in only; it does not yet provide inference, signed receipts, receipt storage, or verification.
 
-## Inference target (Task 7.M, M5-D deployed; M5-E pending)
+## Inference target (Task 7.M complete)
 
-- **Source code target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.
+- **Target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.
 - **Receipts:** new receipts use schema `2.0`. Historical schema `1.0` receipts and vectors (including the real preview KMS vector) stay verifiable.
-- **Retention:** the account data-retention mode was set to `none` and read back during Task 7.M M3-R. Evidence: [`docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`](docs/evidence/inference/in-region-gpt-oss-m3-evidence.md).
-- **Deployed preview:** uses the direct In-Region model since Task 7.M M5-D. The role policy moved in M5-B ([`docs/evidence/security/in-region-gpt-oss-m5b-iam.md`](docs/evidence/security/in-region-gpt-oss-m5b-iam.md)), the Bedrock integration in M5-C ([`docs/evidence/inference/in-region-gpt-oss-m5c-integration.md`](docs/evidence/inference/in-region-gpt-oss-m5c-integration.md)), and the active deployment is `h9z04n79wy` (2026-12-31), a manual deploy of a clean export of the In-Region source ([`docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md`](docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md)). The AWS API exposes no Git SHA for that deploy, so no Git-native provenance is claimed. Runtime acceptance (M5-E) is pending. Production is untouched.
-- **No application inference:** `/api/infer` does not exist, and no application inference is exposed.
-- **No provider-level claim** about retention or processing location is made before M5 completes.
-- **G0** stays administratively `awaiting response`, but no Nova path is deployed any more. G0 and U-3 are formally marked not applicable only after M5-E (decision D2).
+- **Retention:** the account data-retention mode was set to `none` and read back during Task 7.M M3-R, and re-read before M5-E. Evidence: [`docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`](docs/evidence/inference/in-region-gpt-oss-m3-evidence.md).
+- **Runtime acceptance passed (Task 7.M M5-E, 2026-12-31).** Evidence: [`docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`](docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md).
+  - One synthetic preview runtime acceptance call succeeded under effective Bedrock data-retention mode `none`, with model invocation logging absent.
+  - Direct In-Region routing and the runtime identity were corroborated through CloudTrail.
+  - **M5 and Task 7.M are complete.**
+  - AWS qualifies `none` with "except as the AWS Service Terms describe for content that automated systems flag as potential CSAM" (see the migration plan); that exception stays disclosed. This is evidence for the documented path only: not general production availability, and no stronger provider guarantee than the cited cumulative evidence.
+- **Deployed preview:**
+  - restored to approved `main` as deployment `dmi0py8xdf`;
+  - the direct gpt-oss role and integration stay active;
+  - the temporary harness deployment `wlya0zeqf5` is permanently retired.
+- **No public inference:** `/api/infer` does not exist, and the public preview exposes no application inference.
+- **G0 and U-3:** superseded / not applicable. The AWS Support case is not a dependency.
+- **Next:** Task 8.2 (authenticated receipt-or-nothing route).
+- **Production:** untouched. The Better Auth advisory still blocks production.
 
 Plan: [`docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`](docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md). M4 evidence: [`docs/evidence/inference/in-region-gpt-oss-m4-local.md`](docs/evidence/inference/in-region-gpt-oss-m4-local.md).
 
@@ -136,8 +145,8 @@ Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecy
 - **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
 - **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
 - **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
-- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `h9z04n79wy` carries the new variables, and the app does not invoke Bedrock (no inference route).
-- **Runtime-policy test (Task 6.3, Nova-era role):** global, non-EU, other-EU and direct-model calls were denied under the earlier Nova policy. Since M5-B the preview role carries the M4 policy for the direct In-Region model; its runtime denials have not been exercised live yet (M5-E). Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
+- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `dmi0py8xdf` (approved `main`, restored after M5-E) carries these variables, and the app does not invoke Bedrock (no inference route).
+- **Runtime-policy test (Task 6.3, Nova-era role):** global, non-EU, other-EU and direct-model calls were denied under the earlier Nova policy. Since M5-B the preview role carries the M4 policy for the direct In-Region model; M5-E exercised its allowed path live (one direct-model call through the runtime role); its denials have not been exercised live. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
 - **Production:** untouched, with no key, no custom role and no integration.
 
 ### Execution-role design (Task 6.1)

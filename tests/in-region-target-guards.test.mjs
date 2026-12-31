@@ -202,16 +202,22 @@ test("historical v1 material is unchanged in the repository", () => {
   }
 });
 
-test("no /api/infer and Tasks 7.M, 7.4 and 8.2 stay open", () => {
+test("no /api/infer; Task 7.M complete with M5-E evidence; Tasks 7.4 and 8.2 stay open", () => {
   assert.equal(existsSync(join(root, "app/api/infer")), false);
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  for (const id of ["7.M", "7.4", "8.2"]) {
+  assert.match(tasks, /^- \[x\] \*\*7\.M /m, "7.M");
+  for (const id of ["7.4", "8.2"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
       id,
     );
   }
+  const EVIDENCE =
+    "docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md";
+  assert.ok(tasks.includes(EVIDENCE), "tasks.md references the M5-E evidence");
+  assert.equal(existsSync(join(root, EVIDENCE)), true);
+  assert.match(read(EVIDENCE), /\*\*M5-E passes, so M5 passes\.\*\*/);
 });
 
 test("export foundations: receipt JSON is read only through the strict generic parsers", () => {
