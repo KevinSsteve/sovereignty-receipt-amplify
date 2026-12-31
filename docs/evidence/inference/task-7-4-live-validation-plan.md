@@ -1,5 +1,7 @@
 # Task 7.4 live-validation plan (retention, logging, profile, CloudTrail)
 
+> **Historical notice (2026-12-31):** this is the historical plan for the **Nova cross-Region** path. After Task 7.M M5-E (evidence `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`), **G0 and its Nova-specific gates are superseded / not applicable**: no Nova path is deployed, and the AWS Support case is not a dependency. **None of the Nova invocation steps below may be executed.** Task 7.4 stays open for a later direct In-Region measurement plan, and it does not block Task 8.2 under the current dependency graph. The body below is preserved as written and did not run.
+
 - **Date:** 2026-12-30.
 - **Status:** **plan only.** No AWS command was executed for this document, not even a read-only one. No deployment, Bedrock invocation, KMS or CloudTrail call, database operation, or IAM, Amplify, variable, secret or data-retention change happened.
 - **Task 7.4 stays open.** U-2, U-3 and U-5 are open. U-7 belongs to Task 8.3.

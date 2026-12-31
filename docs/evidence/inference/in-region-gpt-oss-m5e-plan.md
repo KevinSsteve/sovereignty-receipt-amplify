@@ -1,5 +1,7 @@
 # Task 7.M M5-E: runtime acceptance plan (direct In-Region gpt-oss)
 
+> **Later status (2026-12-31):** M5-E3, M5-E4 and M5-E5 **passed** in one authorized run, and cleanup restored a clean export of approved `main` (deployment `dmi0py8xdf`). The temporary harness PR #39 was closed unmerged, and M5-E6 is the evidence PR that adds `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`. The plan below is the historical pre-execution design, kept as written; its "not executed" statements describe the state when it was merged.
+
 ## Status and boundary
 
 - **Date:** 2026-12-31.

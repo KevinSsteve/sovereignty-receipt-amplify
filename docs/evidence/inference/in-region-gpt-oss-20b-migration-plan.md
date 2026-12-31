@@ -1,11 +1,17 @@
 # Migration plan: Nova 2 Lite cross-Region → gpt-oss-20b In-Region
 
 - **Date:** 2026-12-31. All AWS documentation below was accessed on 2026-12-31.
-- **Status:** plan with approved decisions D1–D8. Gates M0–M4 have passed (M4 merged in PR #33), and M5-A (read-only preview baseline), M5-B (runtime role policy), M5-C (integration replacement) and M5-D (preview deploy) have passed. **M5-E is pending, so the migration is not complete.** M5-E is the next subgate. It is designed but not executed (plan: `docs/evidence/inference/in-region-gpt-oss-m5e-plan.md`), and it is the last migration gate before Task 8.2. The AWS Support answer is not required for the direct In-Region path.
-- **Current status, by layer (after M5-D):**
+- **Status:** plan with approved decisions D1–D8. Gates M0–M4 and M5-A to M5-E have **passed**, so **M5 is complete** (M5-E evidence: `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`). Task 7.M is complete.
+- **Current status, by layer (after M5-E):**
   - **Source code on `main` (since PR #33):** targets the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`, policy `eu-in-region-v1`, receipt schema `2.0` for new receipts (`1.0` stays verifiable for history). Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
-  - **Deployed preview:** the runtime role policy has the M4 target hash `5f286d71…7ece` (M5-B), the only connected Bedrock integration is `sovereignty-receipt-bedrock-gpt-oss-preview` → `openai.gpt-oss-20b-1:0` (M5-C), and the active deployment `h9z04n79wy` (2026-12-31) is a build of the In-Region source `70a6322` (M5-D). No application inference route exists. G0 stays administratively `awaiting response`, but no Nova path is deployed any more after M5-D; by decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E.
-  - **Production:** untouched (M5-A readback).
+  - **Deployed preview:**
+    - the runtime role policy has the M4 hash `5f286d71…7ece` (M5-B);
+    - the only connected Bedrock integration is `sovereignty-receipt-bedrock-gpt-oss-preview` → `openai.gpt-oss-20b-1:0` (M5-C);
+    - the active deployment `dmi0py8xdf` is a clean export of approved `main`, restored by M5-E5.
+  - **Direct gpt-oss everywhere:** source, IAM, integration and the active deployment. M5-E corroborated the runtime identity with one synthetic call. No application inference route exists.
+  - **Retired harness:** the temporary harness deployment `wlya0zeqf5` is permanently retired.
+  - **G0 and U-3:** **superseded / not applicable** (D2 conditions met after M5-E). The AWS Support case is no longer a dependency and remains unread.
+  - **Production:** untouched (M5-A to M5-E readbacks).
   - **AWS account:** the account retention mode is `none` since M3-R, re-read in M5-A. AWS activity of M1–M3 is recorded only in the evidence files named under "Gate status".
 - **Original plan PR (M0, PR #30) scope and activity, historical:**
   - **It changed only** this document, the companion inventory `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`, and one new open task (7.M) in `.kiro/specs/sovereignty-receipt-mvp/tasks.md`.
@@ -27,10 +33,10 @@
   | M5-B | `passed` (one `iam put-role-policy`; readback hash `5f286d71…7ece`; trust unchanged; no rollback); evidence `docs/evidence/security/in-region-gpt-oss-m5b-iam.md` |
   | M5-C | `passed` (one disconnect of the Nova integration, one connect of `sovereignty-receipt-bedrock-gpt-oss-preview`; readback matched; old integration kept; no rollback); evidence `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md` |
   | M5-D | `passed` (one manual deploy from a clean export of `70a6322`; deployment `h9z04n79wy`; readbacks and HTTP checks passed; no rollback); evidence `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md` |
-  | M5-E | `pending` (runtime acceptance; next; designed in `docs/evidence/inference/in-region-gpt-oss-m5e-plan.md`, not executed; last migration gate before Task 8.2) |
-  | M5 | `not complete` |
+  | M5-E | `passed` (one accepted request, one Bedrock invocation, CloudTrail correlated on poll 2, cleanup restored approved `main` as `dmi0py8xdf`; harness deployment `wlya0zeqf5` retired; PR #39 closed unmerged); evidence `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md` |
+  | M5 | `complete` |
 
-  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2), `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3), `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md` (M5-A), `docs/evidence/security/in-region-gpt-oss-m5b-iam.md` (M5-B), `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md` (M5-C) and `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md` (M5-D). The only AWS writes so far are the M3-R retention write, the M5-B role-policy write, the two M5-C integration writes and the M5-D deploy, and the only model invocation is the M3-C call.
+  Evidence: `docs/evidence/inference/in-region-gpt-oss-m1-m2-preflight.md` (M1, M2), `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md` (M3), `docs/evidence/inference/in-region-gpt-oss-m5a-readback.md` (M5-A), `docs/evidence/security/in-region-gpt-oss-m5b-iam.md` (M5-B), `docs/evidence/inference/in-region-gpt-oss-m5c-integration.md` (M5-C), `docs/evidence/inference/in-region-gpt-oss-m5d-deploy.md` (M5-D) and `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md` (M5-E). The AWS writes so far are the M3-R retention write, the M5-B role-policy write, the two M5-C integration writes, the M5-D deploy, and the M5-E writes (three temporary variable sets and unsets, the harness deploy and the restoration deploy). The only model invocations are the M3-C call and the one M5-E4 call.
 
 ## Target (approved decision)
 
@@ -179,6 +185,7 @@ The canonical size bound is recomputed for v2.
 
 ### D2. G0 and U-3
 
+- **Later status (2026-12-31):** the conditions below were met when M5-E passed, so G0 and U-3 are now **superseded / not applicable**. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`.
 - **Nothing is superseded by this PR.** This PR does not mark G0 or U-3 superseded.
 - **The plan alone changes nothing.** While the Nova profile is still implemented or connected, G0 stays `awaiting response`.
 - **When they change:** G0 and U-3 become `not applicable / superseded by In-Region architecture` **only after M4 and M5 are both complete**. That requires:
@@ -382,13 +389,13 @@ M5 is split into subgates. **Each needs its own explicit authorization**, and no
 | **M5-B** runtime role policy (**passed**) | render the M4 policy with preview values and check hash `5f286d71…7ece`; one `iam put-role-policy`; read back the exact hash | put back the Nova policy (`bdb7e6ac…5111`), rendered in memory from the pre-M4 templates |
 | **M5-C** integration replacement (**passed**) | after re-reading the M4 IAM hash: disconnect the Nova integration from preview; connect `sovereignty-receipt-bedrock-gpt-oss-preview` with the exact foundation-model ARN in `eu-west-1`, preview only, no prefix; keep the old integration; read back target, model, Region and variable names | disconnect the new one and reconnect the old one |
 | **M5-D** preview deploy (**passed**) | after re-reading retention, the IAM hash and the integration: one manual deploy from a clean checkout of the approved `main`; record the source commit; read back deployment, environment and variable names | roll the deployment back to `vn4doi1xxl`; a full rollback also needs the reverse M5-C and M5-B |
-| **M5-E** runtime acceptance (next; designed, not executed) | designed in `docs/evidence/inference/in-region-gpt-oss-m5e-plan.md` as gates M5-E0 to M5-E6, each AWS gate with its own authorization: a temporary never-merged preview harness calls the real adapter once, then the provider request ID is correlated with CloudTrail in memory; it validates the real runtime identity, the direct model (no profile), the discard of `reasoningContent`, and latency. It is the last migration gate before Task 8.2, and the AWS Support answer is not required for the direct In-Region path | restore an approved clean export of `main`, never the historical Nova deployment |
+| **M5-E** runtime acceptance (**passed**; evidence `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`) | designed in `docs/evidence/inference/in-region-gpt-oss-m5e-plan.md` as gates M5-E0 to M5-E6, each AWS gate with its own authorization: a temporary never-merged preview harness calls the real adapter once, then the provider request ID is correlated with CloudTrail in memory; it validates the real runtime identity, the direct model (no profile), the discard of `reasoningContent`, and latency. It is the last migration gate before Task 8.2, and the AWS Support answer is not required for the direct In-Region path | restore an approved clean export of `main`, never the historical Nova deployment |
 
 `integration edit` cannot change an integration's target, and two integrations connected to the same environment cannot pass the same variable names. That is why M5-C replaces the integration rather than editing it, and disconnects the old one first.
 
 If any subgate fails, roll back to the last approved state with the reverse subgates.
 
-**Only after M5 (all subgates):**
+**Only after M5 (all subgates). These conditions are now met (2026-12-31, M5-E):**
 - G0 and U-3 become superseded / not applicable;
 - the Nova architecture is considered retired (it is no longer deployed since M5-D);
 - evidence and claims move to In-Region.
