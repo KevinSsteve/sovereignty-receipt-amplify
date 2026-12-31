@@ -194,9 +194,20 @@ test("the logger has one explicit allowlist and never enumerates its input", () 
   }
 });
 
-test("receipt-or-nothing: no app route can expose an answer before Task 8", () => {
-  assert.equal(existsSync(join(root, "app/api/infer")), false);
+test("receipt-or-nothing: only /api/infer reaches inference, and only through the handler", () => {
+  // Task 8.2: the permanent route composes the handler, which releases an
+  // answer only from a confirmed receipt. No other app file reaches
+  // inference, and the route itself never touches the answer or Bedrock.
+  const ROUTE = "app/api/infer/route.ts";
+  assert.equal(existsSync(join(root, ROUTE)), true);
+  const route = code(ROUTE);
+  assert.doesNotMatch(
+    route,
+    /bedrock-inference|createBedrockInference|runPreInvocationPipeline|runAuthenticatedPreInvocationPipeline|lib\/inference|\banswer\b|providerRequestId/,
+  );
+  assert.match(route, /serverPreInvocationDeps/);
   for (const path of walk("app")) {
+    if (path === ROUTE) continue;
     const text = code(path);
     assert.doesNotMatch(
       text,

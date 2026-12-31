@@ -5,9 +5,8 @@
 // module-level lazy value per server instance: the first get() builds the
 // dependencies, and every later request reuses them, including the admission
 // adapter's db-js connector and the Bedrock client (created on first call).
-// No route exists yet: the future /api/infer route (Task 8) calls
-// serverPreInvocationDeps.get(), and must never rebuild dependencies per
-// request. The inference result is internal and goes to Task 8 signing and
+// The /api/infer route (Task 8.2) passes serverPreInvocationDeps to its
+// handler, which calls get() per request and never rebuilds dependencies. The inference result is internal and goes to Task 8 signing and
 // persistence; no unsigned answer is ever returned.
 
 import { createSessionAuthAdapter } from "../auth/server";
