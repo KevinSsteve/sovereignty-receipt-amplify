@@ -47,13 +47,13 @@ Use one full-stack Next.js application deployed by AWS Amplify Gen 3 in `eu-west
 - Amplify hosting and server code for pages and route handlers.
 - Amplify Gen 3 managed PostgreSQL, Auth, and Data API.
 - Email/password sign-in with required email verification.
-- One pinned first-party Bedrock integration targeting one system-defined `eu.*` profile.
+- One pinned first-party Bedrock integration targeting the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1` (no inference profile). *(Amended 2026-12-31, Task 7.M M4; the preview environment keeps the earlier Nova `eu.*` profile until M5.)*
 - One asymmetric KMS signing key in `eu-west-1`.
 - A custom least-privilege Amplify environment execution role.
 - Browser-side receipt verification.
-- CloudTrail as separate corroborating evidence for actual Bedrock destination Regions.
+- CloudTrail as separate corroborating evidence for the Bedrock call (`awsRegion`, model ID, no profile).
 
-`eu-west-1` follows Part A. The exact model/profile remains a release-gate selection because availability and model data-retention modes can change.
+`eu-west-1` follows Part A. The selected model is `openai.gpt-oss-20b-1:0` In-Region (migration plan `docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`). Its availability and lifecycle are re-checked at each release gate because they can change.
 
 ### 2.2 Why this shape
 
@@ -85,7 +85,7 @@ Amplify Gen 3 Next.js app, eu-west-1
   |      `-- privileged: bypasses RLS; narrow typed server module only
   |
   +--> Amazon Bedrock Runtime, eu-west-1 source endpoint
-  |      `-- exact geography-scoped eu.* inference profile
+  |      `-- direct In-Region model openai.gpt-oss-20b-1:0 (eu-west-1, no profile)
   |
   +--> AWS KMS, eu-west-1
   |      `-- ECC_NIST_P256 SIGN_VERIFY key, ECDSA_SHA_256
@@ -93,7 +93,7 @@ Amplify Gen 3 Next.js app, eu-west-1
   `--> runtime/access/database logs with no plaintext prompt or response
 
 CloudTrail in source Region
-  `-- separate request-ID correlation to additionalEventData.inferenceRegion
+  `-- separate request-ID correlation in eu-west-1 CloudTrail (model ID, no profile)
 
 Public repository and /keys/v1.json
   `-- public signing key and fingerprint trust reference
@@ -107,12 +107,12 @@ Public repository and /keys/v1.json
 | TB-2 Edge to EU server | Amplify server runtime in `eu-west-1` | Global CDN/TLS edge and public internet | Do not claim EU-only network termination; POST content; HTTPS. |
 | TB-3 Session to owner | Verified Amplify Auth session | Request-supplied IDs and bearer strings not verified by Auth | Server extracts verified subject; no `owner_id` input. |
 | TB-4 Server to database | Server-only `db-js` relay module authenticated by the environment execution identity | Browser Data API callers | Browser: Data API reads under RLS, no client writes. Server: privileged relay that bypasses RLS, so the server module is the authorization boundary (section 5.4). |
-| TB-5 Server to Bedrock | Exact policy allowlist and IAM role | Client overrides, changed configuration, non-EU/global profiles | Pre-invocation application gate plus exact-resource IAM allowlist. |
+| TB-5 Server to Bedrock | Exact policy allowlist and IAM role | Client overrides, changed configuration, any profile, other models or Regions | Pre-invocation application gate plus exact-resource IAM allowlist. |
 | TB-6 Server to KMS | Exact key ARN and key policy | Browser, other keys/algorithms, and unrelated AWS principals | `kms:Sign` only; expected key/algorithm validation; no private-key export. |
 | TB-6A Amplify build to production role | Reviewed source, lockfile, and approved production commit | Package lifecycle/build scripts and compromised dependencies | Amplify gives `deploy.install` and `deploy.build` all permissions of the environment role, in either permission mode, so the build can reach the backend, Bedrock and KMS `Sign`; the signing key is not isolated from the build. Disable lifecycle scripts, minimize and audit dependencies, review lockfile changes, prohibit arbitrary build scripts, deploy only the approved public commit, never deploy an untrusted contributor's pull request with the privileged role without review, and disclose that the receipt does not attest build integrity. Evidence: `docs/evidence/security/execution-role-policy-design.md`. |
 | TB-7 Receipt to verifier | Canonical payload, signature, independently trusted fingerprint | Uploaded JSON, key manifest fetched from same operator, supplied text | Strict receipt schema, JCS, signature check, explicit key-binding limitation. |
 | TB-8 Runtime to logs | Allowlisted metadata logger | Prompt/response, identity, raw dependency errors | Structured logger and canary search test. |
-| TB-9 AWS evidence | CloudTrail event | Application's own region declaration | Correlate request ID; check `inferenceRegion`; do not fold delayed evidence into immediate claim. |
+| TB-9 AWS evidence | CloudTrail event | Application's own region declaration | Correlate request ID; check `awsRegion`, model ID and no profile (`inferenceRegion`, if present, `eu-west-1`); do not fold delayed evidence into immediate claim. |
 
 The operator, source repository, build dependencies, AWS account configuration, and public-key publication remain trusted. The receipt does not remove those trust assumptions.
 
@@ -322,7 +322,7 @@ Field names are snake_case and fixed by schema. Optional values are represented 
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "receipt_id": "uuid",
   "issued_at": "RFC3339 UTC with millisecond precision",
   "chain_scope": "user",
@@ -335,13 +335,15 @@ Field names are snake_case and fixed by schema. Optional values are represented 
   },
   "inference": {
     "provider": "amazon-bedrock",
-    "profile_id": "eu.<exact-profile-id>",
-    "model_id": "exact-model-id",
+    "routing_mode": "in-region",
+    "source_region": "eu-west-1",
+    "profile_id": null,
+    "model_id": "openai.gpt-oss-20b-1:0",
     "requested_geography": "EU",
     "provider_request_id": "bedrock-request-id"
   },
   "policy": {
-    "id": "eu-only-v1",
+    "id": "eu-in-region-v1",
     "decision": "allow"
   },
   "usage": {
@@ -364,7 +366,9 @@ Field names are snake_case and fixed by schema. Optional values are represented 
 
 Guest changes are limited to `chain_scope="none"`, `sequence=null`, and `previous_receipt_hash=null`.
 
-The payload intentionally omits `effective_region`. AWS's actual destination is known from delayed CloudTrail evidence, not the synchronous response.
+**Schema versions (amended 2026-12-31, Task 7.M M4).** The payload above is schema `2.0`, which every new receipt uses. Schema `1.0` stays valid only for historical receipts and vectors (including the real Task 6.2 KMS vector, which is never changed): its `inference` object has exactly `provider`, `profile_id` (an `eu.*` profile), `model_id`, `requested_geography` and `provider_request_id`, and its policy ID is `eu-only-v1`. The verifier and export accept both versions by `schema_version` and refuse any other value. A chain may mix versions, because links use `payload_hash`, `sequence` and `previous_receipt_hash`. `requested_geography` is the requested policy; `routing_mode` and `source_region` describe the routing mechanism the application used. No database migration is needed.
+
+The payload intentionally omits `effective_region`. The receipt declares the In-Region call; it is not proof of where AWS processed it. CloudTrail is separate, delayed evidence.
 
 ### 6.2 Content hashes
 
@@ -439,15 +443,15 @@ The runtime role needs `kms:Sign`, not `kms:GetPublicKey`. Public-key extraction
 ### 7.1 Authenticated inference
 
 1. Receive a POST body and assign a random application request ID.
-2. Reject duplicate object keys, strictly validate JSON fields/Unicode scalar values, and enforce the 4,000-byte prompt bound. Reject model/Region/profile/owner overrides.
+2. Reject duplicate object keys, strictly validate JSON fields/Unicode scalar values, and enforce the 4,000-byte prompt bound. Reject model/Region/profile/project/routing/owner overrides.
 3. Validate the Amplify session with the authoritative Auth user lookup and take its subject as `owner_id`. A request with no session cookie is a guest (section 7.2). A present session that does not resolve to a verified user returns 401 `INVALID_SESSION` and is never downgraded to guest.
 4. Load only server-managed configuration.
-5. Validate exact profile ID, `eu.` prefix, source Region, model, prevalidated destination set, output cap, and Bedrock retention-mode release assertion. Invalid or uncertain configuration returns 503 `POLICY_UNAVAILABLE` before any counter is touched.
+5. Validate the exact policy `eu-in-region-v1`: routing mode `in-region`, source Region `eu-west-1`, model `openai.gpt-oss-20b-1:0`, no profile, processing Regions exactly `["eu-west-1"]`, output cap 512 and non-streaming, and that the integration configuration names exactly that model and Region. Invalid or uncertain configuration returns 503 `POLICY_UNAVAILABLE` before any counter is touched. *(Amended 2026-12-31, Task 7.M M4.)*
 6. Atomically increment the deployment's shared 100-attempt UTC-day counter. **No Bedrock call occurs before this point**, and the Bedrock adapter runs only on an `admitted` result.
 
 Steps 1–6 are the Task 7.1 pre-invocation pipeline (`lib/inference/pipeline.mjs`, evidence `docs/evidence/inference/pre-invocation-pipeline.md`). The retention-mode release assertion belongs to Task 7.4 and the release gate. It is not part of the Task 7.1 code.
 7. Generate the server salt and input hash in memory.
-8. Invoke non-streaming Bedrock through the pinned `eu.*` profile with a 512-token output cap.
+8. Invoke non-streaming Bedrock `Converse` on the direct model `openai.gpt-oss-20b-1:0` in `eu-west-1` with `maxTokens` 512 and `temperature` 0. `reasoningContent` blocks are validated and discarded in memory; only text blocks form the answer, and at least one must be non-empty.
 9. Capture answer, provider request ID, and token counts in memory. Compute output hash.
 10. Read the owner's latest sequence/payload hash through the server database path.
 11. Construct and JCS-canonicalize the payload. Reject a payload over 4,096 bytes.
@@ -520,16 +524,20 @@ Amplify also gives `deploy.install` and `deploy.build` the environment role's at
 
 ### 8.2 Bedrock policy shape
 
-The role has two positive grants, following AWS's [geographic cross-Region IAM guidance](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html):
+*(Amended 2026-12-31, Task 7.M M4. The preview role keeps the earlier profile shape until M5.)*
 
-1. `bedrock:InvokeModel` (and `InvokeModelWithResponseStream` only if a library requires it; otherwise omit it) on the exact source-Region inference-profile ARN.
-2. `bedrock:InvokeModel` on each exact source/destination foundation-model ARN, conditioned on `bedrock:InferenceProfileArn` equaling the exact approved profile ARN.
+The role has one positive Bedrock grant: `bedrock:InvokeModel` on the exact foundation-model ARN `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0`, with no condition and no wildcard. `Converse` is authorized by `bedrock:InvokeModel`.
 
-No wildcard model/profile grant exists. No direct model ARN has an unconditional allow. IAM's implicit deny is the independent enforcement boundary for every other profile/model. The real global/non-EU denial test runs only under the preview runtime identity, using the exact reviewed policy template intended for production; production contains no alternate invocation path.
+Explicit denies:
+1. `bedrock:InvokeModel*` on every resource other than that ARN (`NotResource`).
+2. `bedrock:InvokeModel*` on any resource when the request carries `bedrock:InferenceProfileArn` (`Null` condition `false`), so no inference profile can be used.
+3. `bedrock:InvokeModelWithResponseStream` on any resource (no streaming).
+
+The real denial test (AT-4) runs only under the preview runtime identity, using the exact reviewed policy template intended for production; production contains no alternate invocation path.
 
 Before production deployment, the preview-tested and production policies are normalized by parsing JSON, sorting semantically unordered statement/action/resource/condition collections, and replacing only an explicit allowlist of environment-specific ARN components such as account ID, environment name, backend branch ARN, and KMS key ARN. SHA-256 hashes of the normalized policies must match. A semantic diff must show no broader action, resource wildcard/pattern, principal, or condition. Any difference beyond the approved substitutions fails the release. The normalized policy documents, hashes, substitution list, and comparison result are saved as sanitized evidence.
 
-The Amplify Bedrock integration is created with the exact system-defined inference-profile ARN, never the “all models” option. Application inference profiles are not used because the current Amplify integration does not support them.
+The Amplify Bedrock integration is created with the exact foundation-model ARN `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0`, never the “all models” option and never an inference profile. *(Amended 2026-12-31, Task 7.M M4; the integration change itself happens in M5.)*
 
 ### 8.3 KMS key policy
 
@@ -545,25 +553,21 @@ The Amplify Bedrock integration is created with the exact system-defined inferen
 
 Before release:
 
-- **U-2: cumulative evidence for Nova 2 Lite.** Nova 2 Lite supports `bedrock-runtime` but not `bedrock-mantle`. The `bedrock-runtime` control plane exposes the account and project retention modes but no per-model `allowed_modes`. So U-2 closes only when all of the following hold together:
-  - (a) the adapter sends no `projectIdentifier`, so requests run in the default project;
-  - (b) in `eu-west-1`, the default project is read with `GetProject` (project ID `default`) and the account mode with `GetAccountDataRetention`;
-  - (c) the project `id` is exactly `default`, its `status` exactly `active` and its `dataRetention.mode` exactly `inherit`, and the account mode is exactly `none`, so the resolved effective mode is exactly `none` (`inherit` is not `none`). The default project cannot be updated, and the account mode is never changed by this task;
-  - (d) Nova 2 Lite is confirmed runtime-only, with no per-model `allowed_modes` signal on that endpoint;
-  - (e) a real invocation succeeds under `none`;
-  - (f) the documented rule applies: a model that requires retention is blocked when the effective mode is `none`.
+- **U-2: cumulative evidence for `openai.gpt-oss-20b-1:0` (amended 2026-12-31, Task 7.M M4).** U-2 closes only when all of the following hold together:
+  - (a) the direct model `openai.gpt-oss-20b-1:0`, with no inference profile and no `projectIdentifier` (default project);
+  - (b) the source Region `eu-west-1`;
+  - (c) the default project `default` / `active` / `inherit` and the account mode exactly `none`, read back with `GetProject` and `GetAccountDataRetention`, so the effective mode is exactly `none`;
+  - (d) the model card and abuse-detection documentation (the model is excluded from the 30-day classifier-flagged retention of other OpenAI models);
+  - (e) a successful real call under that `none`;
+  - (f) the documented rule that a model incompatible with `none` is blocked (`ValidationException` on `bedrock-runtime`);
+  - (g) model invocation logging absent in `eu-west-1`.
 
-  Compatibility is never inferred from the model ID, the profile or an invocation alone. No Bedrock project, `projectIdentifier` or new permission is added; that would be an architecture change outside the MVP.
-- **U-3: cross-Region behavior (gate G0).** Obtain official documentation, or an AWS Support answer, for exactly `bedrock-runtime` + `Converse` + a system-defined EU profile. G0 passes only if it explicitly establishes all of:
-  - the source Region's default-project/account effective `none` governs all processing of the request in every destination Region of the profile;
-  - no destination-Region setting weakens or replaces that `none`;
-  - inputs and outputs are not retained in the source or any destination Region, except for the documented CSAM exception.
-
-  An answer that says destination settings are consulted, that a destination can apply `default`, `aws_review` or another mode, that there is additional retention, or that the behavior depends on an unverified condition is a **stop**: no invocation occurs and the plan needs a new architectural review. Until G0 passes no live Task 7.4 invocation occurs;
-- ensure model invocation logging is off: `GetModelInvocationLoggingConfiguration` returns no `loggingConfig` in each of the six profile Regions (`eu-west-1` included). Any existing configuration is a stop, even with every delivery flag `false`;
+  Compatibility is never inferred from the model ID or an invocation alone. No Bedrock API key, Bedrock project or `projectIdentifier` is used. Status: M3 produced this evidence for a direct synthetic call; the application path is confirmed in M5.
+- **U-3: cross-Region behavior.** It has no subject under In-Region routing: there is no profile and no destination Region. It becomes **not applicable only after M5** (the preview integration, role and runtime migrated, with no active profile). Until then, gate G0 keeps applying to the preview Nova path, exactly as written in `docs/evidence/inference/task-7-4-live-validation-plan.md`.
+- ensure model invocation logging is off: `GetModelInvocationLoggingConfiguration` returns no `loggingConfig` in `eu-west-1`. Any existing configuration is a stop, even with every delivery flag `false`;
 - record sanitized command output in release evidence.
 
-If cross-Region inference applies the retention setting differently in destination Regions, implementation stops until AWS documentation or Support confirms the effective behavior. The design does not infer it from the `eu.` prefix, the destination list, CloudTrail `inferenceRegion`, a successful invocation, or reading the settings in the destination Regions. Gates and commands: `docs/evidence/inference/task-7-4-live-validation-plan.md`.
+For the earlier Nova profile path, the design never inferred cross-Region retention from the `eu.` prefix, the destination list, CloudTrail `inferenceRegion`, a successful invocation, or reading destination settings (`docs/evidence/inference/task-7-4-live-validation-plan.md`). The In-Region target removes that question; the M0–M5 gates are in `docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`.
 
 ## 9. Logging and privacy
 
@@ -695,12 +699,12 @@ These points must be verified during implementation. The Spec deliberately does 
 
 | ID | Assumption/question | Required resolution before dependent work |
 |---|---|---|
-| U-1 | Which exact active system-defined `eu.*` profile/model is available from `eu-west-1` on the implementation date? | Use `ListInferenceProfiles` and `GetInferenceProfile`; record exact profile ARN, model ID, and immutable EU destination set. Amend configuration/tests if unavailable; do not substitute global routing. |
-| U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Nova 2 Lite exposes no per-model `allowed_modes` on `bedrock-runtime`. Close only with the cumulative evidence of section 8.4: default project (`default`, `active`, `inherit`), account mode exactly `none`, the runtime-only model, a successful real invocation under `none`, and the documented blocking rule. A retention-required model is rejected. |
-| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Obtain explicit current AWS documentation or an AWS Support answer for exactly `bedrock-runtime` + `Converse` + a system-defined EU profile (question: `docs/evidence/inference/aws-support-question-cross-region-retention.md`, submitted once on 2026-12-30; G0 `awaiting response`, no substantive response received or evaluated; `docs/evidence/inference/aws-support-case-submission.md`). It closes only if the evidence establishes `none` throughout the processing in all six profile Regions (section 8.4, gate G0); any other answer is a stop. Never infer it from the prefix, destination list, CloudTrail or a successful invocation. Do not claim provider zero retention until resolved; no live Task 7.4 invocation before it. |
+| U-1 | Is the selected model available In-Region on demand in `eu-west-1`? *(Amended 2026-12-31, Task 7.M M4; the earlier `eu.*` profile question is superseded.)* | `GetFoundationModel` for `openai.gpt-oss-20b-1:0` in `eu-west-1`: lifecycle `ACTIVE`, `ON_DEMAND`, text in and out. Read in M2 on 2026-12-31; re-check before preview deployment, the release candidate and submission. No profile and no global routing. |
+| U-2 | Does the selected model support effective Bedrock retention mode `none` for this account and API path? | Close only with the cumulative evidence of section 8.4 (a)–(g) for `openai.gpt-oss-20b-1:0`. A retention-required model is rejected. M3 provided the direct-path evidence; the application path is confirmed in M5. |
+| U-3 | For cross-Region inference, which account/project/Region retention configuration controls destination processing? | Not applicable to the In-Region target, but only after M5. Until then G0 (`docs/evidence/inference/task-7-4-live-validation-plan.md`) keeps applying to the preview Nova path; the Support question stays as submitted. Do not claim provider zero retention before U-2 closes. |
 | U-4 | Which request property supplied to Amplify Gen 3 server code is the trustworthy viewer IP for guest limiting, and can clients spoof it? | Validate against current Amplify docs and a deployed request. If no trustworthy source exists, stop and revise the guest-limit architecture before release. **Resolved (2026-12-30) for the current Amplify-hosted architecture:** `CloudFront-Viewer-Address`, normalized and HMAC-pseudonymized per section 7.2; revalidate on any architecture change. Evidence: `docs/evidence/preview/client-ip-source-decision.md`. |
-| U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate real preview calls and document the query (Task 7.4 gate G6): all six successful provider request IDs of the 1 cold + 5 warm run must match CloudTrail `requestID` in `eu-west-1`, with `inferenceRegion` in the approved set, within at most 40 polls 15 seconds apart; record the first-visible upper bound per call. If any ID is not found, U-5 stays open. |
-| U-6 | Does the Amplify Bedrock integration and custom full-mode role exactly permit the selected geography profile and destination models? | Inspect the integration, confirm full mode is active, and inspect the custom role and KMS key policy after deployment. Full mode has no limiting runtime session policy, so do not treat `SessionPolicy` as enforcement. |
+| U-5 | Does Bedrock's CloudTrail event request ID reliably match the runtime response request ID for the selected API/model, and what is event latency? | Correlate the provider request ID with CloudTrail `requestID` in `eu-west-1`: `eventName` `Converse`, `awsRegion` `eu-west-1`, exact model ID, no profile; `inferenceRegion`, if present, `eu-west-1`. M3 correlated one direct call; the application path (runtime identity) is confirmed in M5. |
+| U-6 | Does the Amplify Bedrock integration and custom full-mode role exactly permit the selected direct model and nothing else? | Inspect the integration (exact foundation-model ARN, no profile), confirm full mode is active, and inspect the custom role and KMS key policy after deployment (M5). Full mode has no limiting runtime session policy, so do not treat `SessionPolicy` as enforcement. |
 | U-7 | Does KMS plus Bedrock plus database latency fit Amplify Gen 3 server execution limits under a cold backend? | Measure preview p95 and failure behavior. Keep non-streaming; do not release partial answers. |
 | U-8 | Can the production URL be reached by anonymous AI scoring and human judges with default Amplify firewall/access-control settings? | Test externally without session/cookies and from a mobile network; do not disable platform security beyond what public access requires. |
 | U-9 | Does Amplify Basic plan status and no-overage configuration satisfy the rules at submission time? | Capture current plan/settings evidence and re-read official rules immediately before submission. |
