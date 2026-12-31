@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31.
 - **Plan:** `docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md` (gates M0–M5). Inventory: `docs/evidence/inference/in-region-gpt-oss-impact-inventory.md`.
+- **Later change:** in M3-R the account mode changed from `inherit` to `none`. See `docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`. The M2 state recorded below stays correct for the date it was read.
 
 ## Status
 
