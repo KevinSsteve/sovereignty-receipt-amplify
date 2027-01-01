@@ -1,6 +1,6 @@
 # Task 14.1: production prerequisites approval request
 
-**Status:** awaiting Product Owner approval
+**Status:** approved by the Product Owner on 2027-01-01
 
 **Prepared:** 2027-01-01. Nothing here is a production action. No production resource was created or changed, and no AWS write was made to prepare this document. Every pricing figure was read on 2027-01-01 from the URL beside it.
 
@@ -220,18 +220,24 @@ The CLI exposes `env edit --skew-protection enable|disable` and `--skew-cookie-m
 
 The preview environment is a separate step. Its skew protection is disabled at the start of the AT-4 harness gate, under that gate's own authorization. This document does not authorize it.
 
+## Product Owner decision
+
+Decision of 2027-01-01, in the Product Owner's words (first paragraph of the authorization):
+
+> Aprovo a Task 14.1 nos termos do PR #51 revisado: autorizo somente os pré-requisitos de produção P-1, P-3, P-4, P-5 (integração própria de produção), P-6 (as três variáveis; a versão fica para a 14.4) e P-14 (skew protection desligado em produção). Aceito a regra documentada da branch de produção, com confirmação na 14.4. Não autorizo nenhum deploy de aplicação nem backend ativo em produção antes da Task 14.3.
+
 ## 8. What the Product Owner decides
 
-Each decision below is pending. The reviewer's recommendation is given for each.
+Each decision below was approved by the Product Owner on 2027-01-01, as recommended by the reviewer.
 
-1. **P-1 key and key policy.** Recommended: approve. PR #52 (production key policy code) must merge first. Task 14.2 creates the key only from the merged policy.
-2. **P-3 role.** Recommended: approve. The branch blocker is resolved by the documented CLI rule (F6). The first production readback in Task 14.4 must show the branch `production`.
-3. **P-4 `FULL` mode.** Recommended: approve.
-4. **P-5 integration.** Recommended: approve a separate production integration, `sovereignty-receipt-bedrock-gpt-oss-production` (F8). The preview integration is not reused.
-5. **P-6 variables.** Recommended: approve the three Task 14.2 variables. `APPLICATION_VERSION` is set in Task 14.4.
-6. **P-14 skew protection.** Recommended: disable in production (F7, section 7).
-7. **U-9 plan capture.** Recommended: the Product Owner captures the Amplify plan and BCU reading in the console. U-9 is captured before Task 14.4, the first production deployment. It does not block Task 14.2, which creates no Amplify-billed resource. The CLI cannot read them.
-8. The Product Owner marks Task 14.1 complete later, through a final approval commit. Until then Task 14.1 stays open.
+1. **P-1 key and key policy.** **Approved as listed.** PR #52 (production key policy code) must merge first. Task 14.2 creates the key only from the merged policy.
+2. **P-3 role.** **Approved as listed.** The Product Owner accepts the documented branch rule, with confirmation in Task 14.4. The branch blocker is resolved by the documented CLI rule (F6). The first production readback in Task 14.4 must show the branch `production`.
+3. **P-4 `FULL` mode.** **Approved as listed.**
+4. **P-5 integration.** **Approved** as a separate production integration, `sovereignty-receipt-bedrock-gpt-oss-production` (F8). The preview integration is not reused.
+5. **P-6 variables.** **Approved as listed:** the three Task 14.2 variables. `APPLICATION_VERSION` is set in Task 14.4.
+6. **P-14 skew protection.** **Approved: disabled in production** (F7, section 7).
+7. **U-9 plan capture.** Not part of the authorization. The Product Owner captures the Amplify plan and BCU reading in the console. U-9 is captured before Task 14.4, the first production deployment. It does not block Task 14.2, which creates no Amplify-billed resource. The CLI cannot read them.
+8. Task 14.1 is marked complete in the approval commit that records this decision.
 
 ## 9. Approval scope
 
