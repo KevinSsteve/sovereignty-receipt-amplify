@@ -438,6 +438,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - Add paste/file receipt input, optional predecessor, exact prompt/response checks, separate verdicts, responsive layout, and explicit claim limitations.
   - Keep all uploaded text/receipts in browser memory; do not call an API with them.
   - **Validate:** AT-1 and AT-8 pass on current mobile and desktop browsers; network inspection shows no receipt/text upload.
+  - **Progress (2027-01-01): local implementation done; open until the preview gate.** `/verify` runs entirely in the browser with the bundled manifest and makes no request; the real KMS vector and the local v1/v2 vectors (guest and chained) verify; each AT-1 mutation fails; malformed input is a local error; a local headless check passed on mobile and desktop. AT-1 and AT-8 in preview remain. Evidence: `docs/evidence/verify/verify-page-local.md`.
 
 - [ ] **9.2 Build authenticated receipt list and JSON export.**
   - **Depends on:** 4.3, 8.2, 9.1.
