@@ -199,9 +199,9 @@ test("the raw guest address goes only to the admission request", () => {
   );
 });
 
-test("the only public inference route is the Task 8.2 receipt-or-nothing path", () => {
+test("the only public inference route is the receipt-or-nothing path (Tasks 8.2, 10.1)", () => {
   // The route reaches the pipeline only through lib/server/infer-handler.mjs,
-  // which uses the authenticated-only entry point.
+  // which uses the guest-capable receipt entry point (Task 10.1).
   const ROUTE = "app/api/infer/route.ts";
   assert.equal(existsSync(join(root, ROUTE)), true);
   assert.doesNotMatch(
@@ -209,8 +209,11 @@ test("the only public inference route is the Task 8.2 receipt-or-nothing path", 
     /lib\/inference|runPreInvocationPipeline|runAuthenticatedPreInvocationPipeline/,
   );
   const handler = code("lib/server/infer-handler.mjs");
-  assert.match(handler, /runAuthenticatedPreInvocationPipeline\(/);
-  assert.doesNotMatch(handler, /runPreInvocationPipeline\(/);
+  assert.equal(handler.match(/runReceiptPreInvocationPipeline\(/g).length, 1);
+  assert.doesNotMatch(
+    handler,
+    /runPreInvocationPipeline\(|runAuthenticatedPreInvocationPipeline\(/,
+  );
   for (const path of walk("app")) {
     if (path === ROUTE) continue;
     if (/\.(ts|tsx|mjs|js)$/.test(path)) {

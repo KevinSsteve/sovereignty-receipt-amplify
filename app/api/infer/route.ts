@@ -1,4 +1,4 @@
-// POST /api/infer (Task 8.2): authenticated-only until Task 10.1, and
+// POST /api/infer (Tasks 8.2 and 10.1): guest-capable and
 // receipt-or-nothing. The flow lives in lib/server/infer-handler.mjs; this
 // file only composes it once per server instance and exposes the methods.
 // Other methods, HEAD included, reach the same handler, which answers 405

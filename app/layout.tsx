@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Sovereignty Receipt",
-  description: "A minimal local scaffold for verifiable AI receipts.",
+  description: "AI answers with signed, independently verifiable receipts.",
 };
 
 export default function RootLayout({

@@ -11,7 +11,7 @@ import {
 } from "../lib/server/authenticated-receipt-payload.mjs";
 import {
   isFullyVerified,
-  selectActiveSigningKey,
+  selectSigningKey,
 } from "../lib/server/receipt-signing-key.mjs";
 import {
   ANSWER,
@@ -297,22 +297,75 @@ test("the owner ID is used exactly as given: no trim or normalization", () => {
   assert.equal(empty.result.answer, "");
 });
 
-// ---------------- active-key selection ----------------
-test("selectActiveSigningKey: exactly one active key; retired keys stay for history", async () => {
+// ---------------- signing-key selection (Task 8.4) ----------------
+const MISCONFIGURED = { ok: false, category: "misconfigured" };
+
+test("selectSigningKey: the configured active key; retired keys stay for history", async () => {
   const active = await makeKey("active");
   const retired = await makeKey("retired", "2029-01-01T00:00:00.000Z");
-  const selected = selectActiveSigningKey(manifestOf(retired, active));
+  const selected = selectSigningKey(manifestOf(retired, active), active.keyId);
   assert.equal(selected.ok, true);
   assert.equal(selected.value.keyId, active.keyId);
   assert.equal(selected.value.manifest.keys.length, 2);
   assert.ok(Object.isFrozen(selected.value.manifest));
+  assert.ok(Object.isFrozen(selected.value));
+});
 
+test("selectSigningKey: two active keys, each selected by its own ID", async () => {
+  const preview = await makeKey("active");
+  const production = await makeKey("active", "2030-06-01T00:00:00.000Z");
+  const retired = await makeKey("retired", "2029-01-01T00:00:00.000Z");
+  const manifest = manifestOf(preview, retired, production);
+  for (const key of [preview, production]) {
+    const selected = selectSigningKey(manifest, key.keyId);
+    assert.equal(selected.ok, true);
+    assert.equal(selected.value.keyId, key.keyId);
+    assert.equal(selected.value.manifest.keys.length, 3);
+  }
+});
+
+test("selectSigningKey: missing, malformed, unknown or retired IDs fail closed with no fallback", async () => {
+  const active = await makeKey("active");
   const second = await makeKey("active");
+  const retired = await makeKey("retired", "2029-01-01T00:00:00.000Z");
+  const unknown = await makeKey("active");
+  const manifest = manifestOf(retired, active, second);
+  for (const keyId of [
+    undefined,
+    null,
+    "",
+    42,
+    {},
+    [active.keyId],
+    unknown.keyId,
+    retired.keyId,
+    `${active.keyId}=`,
+    ` ${active.keyId}`,
+    active.keyId.slice(1),
+    `${active.keyId}A`,
+    active.keyId.replace(/.$/, "B"),
+    active.keyId.toLowerCase() === active.keyId
+      ? active.keyId.toUpperCase()
+      : active.keyId.toLowerCase(),
+    "K".repeat(42) + "B",
+    new String(active.keyId),
+  ]) {
+    assert.deepEqual(
+      selectSigningKey(manifest, keyId),
+      MISCONFIGURED,
+      String(keyId),
+    );
+  }
+});
+
+test("selectSigningKey: an invalid manifest fails closed for any key ID", async () => {
+  const active = await makeKey("active");
+  const retired = await makeKey("retired", "2029-01-01T00:00:00.000Z");
   for (const bad of [
     manifestOf(retired),
-    manifestOf(active, second),
     { schema_version: "1.0", keys: [] },
     { ...manifestOf(active), extra: 1 },
+    manifestOf(active, active),
     null,
     new Proxy(manifestOf(active), {
       ownKeys() {
@@ -320,10 +373,7 @@ test("selectActiveSigningKey: exactly one active key; retired keys stay for hist
       },
     }),
   ]) {
-    assert.deepEqual(selectActiveSigningKey(bad), {
-      ok: false,
-      category: "misconfigured",
-    });
+    assert.deepEqual(selectSigningKey(bad, active.keyId), MISCONFIGURED);
   }
 });
 

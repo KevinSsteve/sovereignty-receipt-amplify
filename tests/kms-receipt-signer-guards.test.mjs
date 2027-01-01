@@ -243,8 +243,17 @@ test("the success result is only the validated envelope; the key ARN is never re
 
 test("receipt-or-nothing: no app code reaches the signer; /api/infer only via the runtime", () => {
   assert.equal(existsSync(join(root, ROUTE)), true);
+  // Task 10.2: the public page text names "AWS KMS" in its explanation and
+  // claim limitation; its two files are held to the code-level pattern.
+  const PAGE_FILES = ["app/page.tsx", "app/infer-form.tsx"];
   for (const path of walk("app")) {
-    assert.doesNotMatch(code(path), /kms|createKmsReceiptSigner/i, path);
+    assert.doesNotMatch(
+      code(path),
+      PAGE_FILES.includes(path)
+        ? /kms-receipt-signer|client-kms|createKmsReceiptSigner|KMSClient|SignCommand|KMS_KEY_ARN/
+        : /kms|createKmsReceiptSigner/i,
+      path,
+    );
     if (path !== ROUTE) {
       assert.doesNotMatch(code(path), /lib\/server/, path);
     }

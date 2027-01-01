@@ -1,4 +1,5 @@
-// Task 8.2: the POST /api/infer flow, end to end with mocks only: fake Auth,
+// Tasks 8.2, 8.4 and 10.1: the POST /api/infer flow, end to end with mocks
+// only, for signed-in users and guests: fake Auth,
 // admission and inference, the real receipt runtime and receipt service, an
 // in-memory store and a mocked KMS client. No database, no AWS, no network.
 
@@ -25,6 +26,7 @@ import {
 import {
   APPLICATION_VERSION_ENV,
   KMS_KEY_ARN_ENV,
+  SIGNING_KEY_ID_ENV,
   createReceiptRuntime,
 } from "../lib/server/receipt-runtime.mjs";
 import { isApplicationRequestId } from "../lib/server/request-id.mjs";
@@ -32,6 +34,7 @@ import { createLogger } from "../lib/server/structured-log.mjs";
 import {
   COOKIE_CANARY,
   ERROR_CANARY,
+  GUEST_ADDRESS,
   RUNTIME_APP_VERSION,
   fakeDeps,
   narrowStore,
@@ -58,6 +61,12 @@ const manifest = manifestOf(key);
 const ENV = Object.freeze({
   [KMS_KEY_ARN_ENV]: KEY_ARN,
   [APPLICATION_VERSION_ENV]: RUNTIME_APP_VERSION,
+  [SIGNING_KEY_ID_ENV]: key.keyId,
+});
+/** A guest request: no session cookie, one CloudFront viewer address. */
+const GUEST = Object.freeze({ deps: { session: "none" } });
+const guestHeaders = (address = GUEST_ADDRESS) => ({
+  "cloudfront-viewer-address": address,
 });
 const CONTENT = new RegExp(
   [PROMPT, ANSWER, OWNER, ACCOUNT, PROVIDER_REQUEST_ID, ERROR_CANARY]
@@ -272,26 +281,244 @@ test("the response waits for the confirmed insert", async () => {
   assert.equal(response.status, 200);
 });
 
-test("no session cookie is 401 before admission, Bedrock, KMS and the database", async () => {
-  const { handler, calls, kms, store, lines } = setup({
-    deps: { session: "none" },
-  });
-  const result = await call(handler);
-  assertFailure(result, INFER_FAILURES.INVALID_SESSION);
+test("a guest gets answer, verified envelope and persisted: false, and nothing is stored", async () => {
+  const { handler, store, kms, lines, calls } = setup(GUEST);
+  const result = await call(handler, { headers: guestHeaders() });
+  assert.equal(result.response.status, 200);
+  assertFixedHeaders(result.response);
+  assert.deepEqual(Object.keys(result.body), [
+    "answer",
+    "receipt",
+    "persisted",
+  ]);
+  assert.equal(result.body.answer, ANSWER);
+  assert.equal(result.body.persisted, false);
+  const payload = result.body.receipt.payload;
+  assert.equal(payload.schema_version, "2.0");
+  assert.equal(payload.chain_scope, "none");
+  assert.equal(payload.sequence, null);
+  assert.equal(payload.previous_receipt_hash, null);
+  assert.equal(payload.signing.key_id, key.keyId);
+  assert.equal(result.body.receipt.signature.key_id, key.keyId);
+  const verdict = await verifyReceipt(result.body.receipt, manifest);
+  assert.equal(verdict.verified, true);
+  // Zero store calls: no read, no insert, no row.
+  assert.deepEqual(store.log, { reads: 0, inserts: 0, conflicts: 0 });
+  assert.equal(store.rows.length, 0);
+  assert.equal(kms.log.sends.length, 1);
+  // Guest admission: the viewer address only, never a session lookup.
   assert.equal(calls.lookup.length, 0);
-  assert.equal(calls.admit.length, 0);
+  assert.deepEqual(calls.admit, [
+    { actorType: "guest", cloudFrontViewerAddress: GUEST_ADDRESS },
+  ]);
+  assert.deepEqual(calls.order, [
+    "hasSessionCookie",
+    "config",
+    "runtime.get",
+    "admit",
+    "invoke",
+  ]);
+  // No address, pseudonym, owner or content in the body or the log.
+  assert.doesNotMatch(result.text, /198\.51|owner|userId|"request_id"/);
+  const log = logOf(lines);
+  assert.doesNotMatch(lines[0], /198\.51|46532|pseudonym|address/i);
+  assert.equal(log.result, "OK");
+  assert.equal(log.receiptId, payload.receipt_id);
+  assert.deepEqual(Object.keys(log), [
+    "timestamp",
+    "event",
+    "requestId",
+    "route",
+    "result",
+    "durationMs",
+    "inputTokens",
+    "outputTokens",
+    "policyId",
+    "receiptId",
+  ]);
+});
+
+test("each guest receipt is fresh and unchained; still nothing is stored", async () => {
+  const { handler, store } = setup(GUEST);
+  const first = await call(handler, { headers: guestHeaders() });
+  const second = await call(handler, { headers: guestHeaders() });
+  for (const result of [first, second]) {
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.persisted, false);
+    assert.equal(result.body.receipt.payload.sequence, null);
+    assert.equal(result.body.receipt.payload.previous_receipt_hash, null);
+  }
+  assert.notEqual(
+    first.body.receipt.payload.receipt_id,
+    second.body.receipt.payload.receipt_id,
+  );
+  assert.deepEqual(store.log, { reads: 0, inserts: 0, conflicts: 0 });
+});
+
+test("a missing, repeated or malformed viewer address is 503 GUEST_SOURCE_UNAVAILABLE before admission", async () => {
+  const requests = [
+    webRequest(),
+    webRequest({ headers: guestHeaders("") }),
+    webRequest({ headers: guestHeaders("not-an-address") }),
+    webRequest({ headers: guestHeaders("198.51.100.10") }),
+    webRequest({ headers: guestHeaders(`${"1".repeat(70)}:1`) }),
+    webRequest({ headers: guestHeaders("198.51.100.10:1, 203.0.113.7:2") }),
+    (() => {
+      const headers = new Headers({ "content-type": "application/json" });
+      headers.append("cloudfront-viewer-address", GUEST_ADDRESS);
+      headers.append("cloudfront-viewer-address", "203.0.113.7:2");
+      return new Request("https://example.invalid/api/infer", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ prompt: PROMPT }),
+      });
+    })(),
+  ];
+  for (const request of requests) {
+    const { handler, calls, kms, store, lines } = setup(GUEST);
+    const response = await handler.handle(request);
+    const text = await response.text();
+    assertFailure(
+      { response, text, body: JSON.parse(text) },
+      INFER_FAILURES.GUEST_SOURCE_UNAVAILABLE,
+    );
+    assert.equal(calls.admit.length, 0);
+    assert.equal(calls.invoke.length, 0);
+    assert.equal(kms.log.sends.length, 0);
+    assert.equal(store.log.reads, 0);
+    assert.doesNotMatch(lines[0], /198\.51|203\.0\.113/);
+    assert.equal(logOf(lines).result, "GUEST_SOURCE_UNAVAILABLE");
+  }
+});
+
+test("an address the admission adapter refuses is 503 GUEST_SOURCE_UNAVAILABLE with no Bedrock call", async () => {
+  const { handler, calls, kms, store } = setup({
+    deps: {
+      session: "none",
+      admission: ADMISSION_RESULTS.INVALID_GUEST_SOURCE,
+    },
+  });
+  assertFailure(
+    await call(handler, { headers: guestHeaders() }),
+    INFER_FAILURES.GUEST_SOURCE_UNAVAILABLE,
+  );
+  assert.equal(calls.admit.length, 1);
   assert.equal(calls.invoke.length, 0);
   assert.equal(kms.log.sends.length, 0);
   assert.equal(store.log.reads, 0);
-  assert.equal(logOf(lines).result, "INVALID_SESSION");
+});
+
+test("a rate-limited guest is 429 with no Bedrock, KMS or store call", async () => {
+  const { handler, calls, kms, store, lines } = setup({
+    deps: { session: "none", admission: ADMISSION_RESULTS.RATE_LIMITED },
+  });
+  assertFailure(
+    await call(handler, { headers: guestHeaders() }),
+    INFER_FAILURES.RATE_LIMITED,
+  );
+  assert.equal(calls.admit.length, 1);
+  assert.equal(calls.invoke.length, 0);
+  assert.equal(kms.log.sends.length, 0);
+  assert.equal(store.log.reads, 0);
+  assert.equal(logOf(lines).result, "RATE_LIMITED");
+});
+
+test("a guest signing failure is 503 NO_RECEIPT with no answer and no store call", async () => {
+  const { handler, store, kms, lines } = setup({
+    ...GUEST,
+    kmsFail: "AccessDeniedException",
+  });
+  const result = await call(handler, { headers: guestHeaders() });
+  assertFailure(result, INFER_FAILURES.NO_RECEIPT);
+  assert.equal(kms.log.sends.length, 1);
+  assert.deepEqual(store.log, { reads: 0, inserts: 0, conflicts: 0 });
+  const log = logOf(lines);
+  assert.equal(log.result, "NO_RECEIPT");
+  assert.equal(log.dependency, "kms");
+  assert.equal(log.receiptId, undefined);
+});
+
+test("a guest signature by another key is 503 NO_RECEIPT", async () => {
+  const other = await makeKey("active");
+  const otherKms = mockKms(other);
+  const { handler, store } = setup({
+    ...GUEST,
+    createSigner: ({ keyId }) => otherKms.createSigner(keyId),
+  });
+  assertFailure(
+    await call(handler, { headers: guestHeaders() }),
+    INFER_FAILURES.NO_RECEIPT,
+  );
+  assert.equal(otherKms.log.sends.length, 1);
+  assert.equal(store.log.reads, 0);
+});
+
+test("a guest is refused with 503 before the guest source and admission when the runtime is not ready", async () => {
+  for (const env of [
+    {},
+    { ...ENV, [SIGNING_KEY_ID_ENV]: "A".repeat(43) },
+    {
+      [KMS_KEY_ARN_ENV]: KEY_ARN,
+      [APPLICATION_VERSION_ENV]: RUNTIME_APP_VERSION,
+    },
+  ]) {
+    const { handler, calls, kms, store, lines } = setup({ ...GUEST, env });
+    assertFailure(
+      await call(handler, { headers: guestHeaders() }),
+      INFER_FAILURES.SERVICE_UNAVAILABLE,
+    );
+    assert.equal(calls.admit.length, 0);
+    assert.equal(calls.invoke.length, 0);
+    assert.equal(kms.log.sends.length, 0);
+    assert.equal(store.log.reads, 0);
+    assert.equal(logOf(lines).result, "SERVICE_UNAVAILABLE");
+  }
+});
+
+test("each actor reaches only its own receipt service", async () => {
+  const seen = { create: [], createGuest: [] };
+  const runtime = Object.freeze({
+    isReady: () => true,
+    async create(input) {
+      seen.create.push(input);
+      return { ok: false, error: RECEIPT_FAILURES.NO_RECEIPT };
+    },
+    async createGuest(input) {
+      seen.createGuest.push(input);
+      return { ok: false, error: RECEIPT_FAILURES.NO_RECEIPT };
+    },
+  });
+  await call(setup({ runtime }).handler);
+  assert.equal(seen.create.length, 1);
+  assert.equal(seen.createGuest.length, 0);
+  await call(setup({ ...GUEST, runtime }).handler, {
+    headers: guestHeaders(),
+  });
+  assert.equal(seen.create.length, 1);
+  assert.equal(seen.createGuest.length, 1);
+  const [input] = seen.createGuest;
+  assert.deepEqual(Object.keys(input), ["actor", "prompt", "result"]);
+  assert.deepEqual(input.actor, { type: "guest" });
+  assert.equal(input.prompt, PROMPT);
 });
 
 test("an invalid session is 401 and never downgraded to guest", async () => {
   for (const session of ["invalid", "throws", "cookie-throws"]) {
-    const { handler, calls, store } = setup({ deps: { session } });
-    assertFailure(await call(handler), INFER_FAILURES.INVALID_SESSION);
-    assert.equal(calls.admit.length, 0);
-    assert.equal(store.log.reads, 0);
+    // Even with a valid guest source present, the request stays 401.
+    for (const headers of [{}, guestHeaders()]) {
+      const { handler, calls, store, kms, builds } = setup({
+        deps: { session },
+      });
+      assertFailure(
+        await call(handler, { headers }),
+        INFER_FAILURES.INVALID_SESSION,
+      );
+      assert.equal(calls.admit.length, 0);
+      assert.equal(calls.invoke.length, 0);
+      assert.equal(kms.log.sends.length, 0);
+      assert.equal(store.log.reads, 0);
+      assert.equal(builds.gets, 0);
+    }
   }
 });
 
@@ -306,6 +533,18 @@ const INVALID_RUNTIME = [
   [
     "an all-zero version",
     { ...ENV, [APPLICATION_VERSION_ENV]: "0".repeat(40) },
+  ],
+  [
+    "a missing signing key ID",
+    {
+      [KMS_KEY_ARN_ENV]: KEY_ARN,
+      [APPLICATION_VERSION_ENV]: RUNTIME_APP_VERSION,
+    },
+  ],
+  ["a malformed signing key ID", { ...ENV, [SIGNING_KEY_ID_ENV]: "preview" }],
+  [
+    "an unknown signing key ID",
+    { ...ENV, [SIGNING_KEY_ID_ENV]: "A".repeat(43) },
   ],
 ];
 for (const [label, env] of INVALID_RUNTIME) {
@@ -428,7 +667,16 @@ test("dependency categories are logged coarsely and never returned", async () =>
       "database",
     ],
     [{ env: {} }, INFER_FAILURES.SERVICE_UNAVAILABLE, undefined],
-    [{ deps: { session: "none" } }, INFER_FAILURES.INVALID_SESSION, undefined],
+    [
+      { deps: { session: "invalid" } },
+      INFER_FAILURES.INVALID_SESSION,
+      undefined,
+    ],
+    [
+      { deps: { session: "none" } },
+      INFER_FAILURES.GUEST_SOURCE_UNAVAILABLE,
+      undefined,
+    ],
     [
       { deps: { admission: ADMISSION_RESULTS.RATE_LIMITED } },
       INFER_FAILURES.RATE_LIMITED,
@@ -454,6 +702,9 @@ test("the receipt runtime receives exactly { actor, prompt, result }", async () 
     async create(...args) {
       inputs.push(args);
       return { ok: false, error: RECEIPT_FAILURES.NO_RECEIPT };
+    },
+    async createGuest() {
+      throw new Error("a signed-in user never reaches the guest service");
     },
   });
   const { handler } = setup({ runtime });
@@ -500,6 +751,7 @@ for (const [label, created, entry] of [
     const runtime = Object.freeze({
       isReady: () => true,
       create: async () => created,
+      createGuest: async () => created,
     });
     const { handler, lines } = setup({ runtime });
     assertFailure(await call(handler), entry);
@@ -511,6 +763,9 @@ test("a throwing receipt runtime is 503 with the request ID", async () => {
   const runtime = Object.freeze({
     isReady: () => true,
     create: async () => {
+      throw new Error(ERROR_CANARY);
+    },
+    createGuest: async () => {
       throw new Error(ERROR_CANARY);
     },
   });
@@ -631,7 +886,6 @@ test("early refusals never initialize or even request the receipt runtime", asyn
       {},
       INFER_FAILURES.POLICY_DENIED,
     ],
-    ["no cookie", {}, { session: "none" }, INFER_FAILURES.INVALID_SESSION],
     [
       "invalid session",
       {},
@@ -677,6 +931,10 @@ test("the runtime resolved by readiness is the one that creates the receipt", as
     entry.runtime = Object.freeze({
       isReady: () => true,
       async create() {
+        entry.creates += 1;
+        return { ok: false, error: RECEIPT_FAILURES.NO_RECEIPT };
+      },
+      async createGuest() {
         entry.creates += 1;
         return { ok: false, error: RECEIPT_FAILURES.NO_RECEIPT };
       },
@@ -747,6 +1005,10 @@ for (const [label, get] of [
   ],
   ["resolves to a malformed runtime", async () => ({ isReady: () => true })],
   [
+    "resolves to a runtime without a guest service",
+    async () => ({ isReady: () => true, create: async () => null }),
+  ],
+  [
     "resolves to a not-ready runtime",
     async () => ({ isReady: () => false, create: async () => null }),
   ],
@@ -781,6 +1043,7 @@ test("a runtime whose isReady resolves to true is awaited and used", async () =>
       inputs.push(input);
       return { ok: false, error: RECEIPT_FAILURES.RECEIPT_PERSISTENCE_FAILED };
     },
+    createGuest: async () => null,
   });
   const { handler, calls } = setup({ runtime });
   assertFailure(await call(handler), INFER_FAILURES.RECEIPT_PERSISTENCE_FAILED);
@@ -867,7 +1130,11 @@ const V1_ENVELOPE = JSON.parse(
 
 /** A fake ready runtime whose create() returns `result`. */
 const returning = (result) =>
-  Object.freeze({ isReady: () => true, create: async () => result });
+  Object.freeze({
+    isReady: () => true,
+    create: async () => result,
+    createGuest: async () => result,
+  });
 
 const accessor = (object, name, value) => {
   Object.defineProperty(object, name, {
@@ -1089,6 +1356,80 @@ test("readConfirmedReceipt returns a fresh frozen pair with a deeply frozen enve
   assert.ok(Object.isFrozen(confirmed.envelope.signature));
   assert.notEqual(confirmed.envelope, REAL.envelope);
   assert.equal(readConfirmedReceipt(null), null);
+});
+
+/** One real guest envelope and answer from the real guest service. */
+async function realGuestReceipt() {
+  const kms = mockKms(key);
+  const runtime = await createReceiptRuntime({
+    env: ENV,
+    manifest,
+    createStore: () => narrowStore(memoryStore()),
+    createSigner: ({ keyId }) => kms.createSigner(keyId),
+  });
+  const created = await runtime.createGuest({
+    actor: { type: "guest" },
+    prompt: PROMPT,
+    result: inferenceResult(),
+  });
+  assert.equal(created.ok, true);
+  return {
+    answer: created.value.answer,
+    envelope: JSON.parse(JSON.stringify(created.value.envelope)),
+  };
+}
+const REAL_GUEST = await realGuestReceipt();
+
+test("the envelope's chain scope must match the actor", async () => {
+  assert.equal(
+    readConfirmedReceipt({ ok: true, value: { ...REAL_GUEST } }, "none")
+      ?.envelope.payload.chain_scope,
+    "none",
+  );
+  assert.equal(
+    readConfirmedReceipt({ ok: true, value: { ...REAL_GUEST } }, "user"),
+    null,
+  );
+  assert.equal(
+    readConfirmedReceipt({ ok: true, value: { ...REAL_GUEST } }),
+    null,
+    "the default expects a stored, chained receipt",
+  );
+  assert.equal(
+    readConfirmedReceipt({ ok: true, value: { ...REAL } }, "none"),
+    null,
+  );
+  // A signed-in user never receives a guest receipt, and a guest never
+  // receives a chained one.
+  const signedIn = setup({
+    runtime: returning({ ok: true, value: { ...REAL_GUEST } }),
+  });
+  assertFailure(
+    await call(signedIn.handler),
+    INFER_FAILURES.SERVICE_UNAVAILABLE,
+  );
+  const guest = setup({
+    ...GUEST,
+    runtime: returning({ ok: true, value: { ...REAL } }),
+  });
+  assertFailure(
+    await call(guest.handler, { headers: guestHeaders() }),
+    INFER_FAILURES.SERVICE_UNAVAILABLE,
+  );
+  // The matching pairs succeed, with persisted set by the actor.
+  const okGuest = await call(
+    setup({
+      ...GUEST,
+      runtime: returning({ ok: true, value: { ...REAL_GUEST } }),
+    }).handler,
+    { headers: guestHeaders() },
+  );
+  assert.equal(okGuest.response.status, 200);
+  assert.deepEqual(okGuest.body, {
+    answer: REAL_GUEST.answer,
+    receipt: REAL_GUEST.envelope,
+    persisted: false,
+  });
 });
 
 // --- Malformed store and signer products fail closed before admission ---

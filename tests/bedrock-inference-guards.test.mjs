@@ -206,6 +206,10 @@ test("receipt-or-nothing: only /api/infer reaches inference, and only through th
     /bedrock-inference|createBedrockInference|runPreInvocationPipeline|runAuthenticatedPreInvocationPipeline|lib\/inference|\banswer\b|providerRequestId/,
   );
   assert.match(route, /serverPreInvocationDeps/);
+  // Task 10.2: the public page shows the answer it receives from
+  // POST /api/infer, so only its two files may name it; they still never
+  // reach inference (tests/inference-page.test.mjs).
+  const PAGE_FILES = ["app/page.tsx", "app/infer-form.tsx"];
   for (const path of walk("app")) {
     if (path === ROUTE) continue;
     const text = code(path);
@@ -214,8 +218,17 @@ test("receipt-or-nothing: only /api/infer reaches inference, and only through th
       /bedrock-inference|createBedrockInference|serverPreInvocationDeps|runPreInvocationPipeline|lib\/server|lib\/inference/,
       path,
     );
-    assert.doesNotMatch(text, /\banswer\b|providerRequestId/, path);
+    assert.doesNotMatch(text, /providerRequestId/, path);
+    if (!PAGE_FILES.includes(path)) {
+      assert.doesNotMatch(text, /\banswer\b/, path);
+    }
   }
+  assert.doesNotMatch(code("app/page.tsx"), /\.answer\b|\banswer\s*[:=]/);
+  assert.equal(
+    code("app/infer-form.tsx").match(/\boutcome\.answer\b/g).length,
+    1,
+    "the form renders only the answer read by readInferResponse",
+  );
   const pipeline = code("lib/inference/pipeline.mjs");
   assert.match(
     pipeline,

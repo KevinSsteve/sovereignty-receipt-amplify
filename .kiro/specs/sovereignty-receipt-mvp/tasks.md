@@ -430,6 +430,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - Local implementation first, then one preview deployment that sets `SOVEREIGNTY_SIGNING_KEY_ID` to the preview key ID. That deployment needs explicit Product Owner authorization.
   - Must be complete before Task 14.3 adds the production key to the manifest.
   - **Validate:** preview keeps signing with the preview key; a manifest with two active keys works; a missing, unknown or retired key ID fails closed before admission.
+  - **Progress (2027-01-01): local implementation done; open until the preview gate.** The runtime reads exactly three variables and selects the key by `SOVEREIGNTY_SIGNING_KEY_ID`, with no fallback; two active synthetic keys each sign under their own ID; missing, malformed, unknown and retired IDs are not ready before admission. The next preview deployment must set `SOVEREIGNTY_SIGNING_KEY_ID` to `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4`. Evidence: `docs/evidence/release/release-1-local.md`.
 
 ## 9. Complete public verification and export
 
@@ -453,11 +454,13 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - Use `chain_scope="none"` and null chain fields; return only after successful signing.
   - *(Amended 2026-12-31.)* Switch `POST /api/infer` from the authenticated-only entry point to the guest-capable pipeline: guests get no-chain signing and no persistence, under the Task 7.2 limits and receipt-or-nothing. Signed-in users keep the authenticated path unchanged.
   - **Validate:** Valid guest receipt verifies; no guest receipt row exists; signing failure returns no answer.
+  - **Progress (2027-01-01): local implementation done; open until the preview gate.** `/api/infer` uses one guest-capable entry point with readiness for both actors; guest receipts are schema 2.0 with `chain_scope` `none`, signed, verified and never stored (zero store calls); an invalid session stays 401. Evidence: `docs/evidence/release/release-1-local.md`.
 
 - [ ] **10.2 Build the public inference page.**
   - **Depends on:** 8.2, 10.1.
   - Build `/` as specified in `design.md` Section 4.1 (amended 2026-12-31). `/api/infer` stays the only inference path; no new API route.
   - **Validate:** a signed-in user and a guest each get an answer with a receipt from `/` on mobile and desktop; the downloaded receipt verifies (in `/verify` once Task 9.1 exists); no prompt or answer appears in the URL, browser storage, logs or analytics; every error shows its fixed message and the application request ID.
+  - **Progress (2027-01-01): local implementation done; open until the preview gate.** `/` has the prompt form, the byte count, the fixed error messages with request IDs, the receipt summary and download, and the claim limitation; a local headless check passed on mobile and desktop with a synthetic receipt. The live signed-in and guest checks remain. Evidence: `docs/evidence/release/release-1-local.md`.
 
 ## 11. Complete health, logs, and privacy controls
 
