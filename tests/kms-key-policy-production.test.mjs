@@ -284,7 +284,8 @@ test("a wrong production role name, another account and wildcards are refused", 
     );
   }
   // Missing or extra keys.
-  const { account: _a, ...missing } = PARAMS;
+  const missing = { ...PARAMS };
+  delete missing.account;
   assert.throws(() => validateProductionKmsParameters(missing));
   assert.throws(() =>
     validateProductionKmsParameters({ ...PARAMS, extra: "x" }),
