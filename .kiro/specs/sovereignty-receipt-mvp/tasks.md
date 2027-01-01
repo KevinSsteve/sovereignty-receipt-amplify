@@ -538,7 +538,7 @@ _(Amended 2026-12-31: release model.)_ Tasks 14.1 and 14.2 are one-time prerequi
   - **Validate:** Approval explicitly authorizes only Task 14.2 prerequisites and preserves the prohibition on deploying application code or a live backend before Task 14.3 completes.
   - **Approved 2027-01-01:** the Product Owner approved Task 14.1 for the Task 14.2 prerequisites only (P-1, P-3, P-4, P-5, P-6 without the version, and P-14). Better Auth option A is recorded. No production deployment happens before Task 14.3. See [`docs/release/task-14-1-production-prerequisites-approval.md`](../../../docs/release/task-14-1-production-prerequisites-approval.md).
 
-- [ ] **14.2 Prepare non-application production prerequisites and public evidence.**
+- [x] **14.2 Prepare non-application production prerequisites and public evidence.**
   - **Depends on:** 14.1.
   - Create the production KMS key/key policy and production execution role from the reviewed template. Prepare other non-application prerequisites without deploying application code or creating a live backend.
   - Normalize the preview-tested and production IAM policies, substitute only the approved environment-specific ARN components, calculate SHA-256 hashes, and perform a semantic diff. Fail if any action, resource pattern, principal, or condition is broader.
@@ -546,6 +546,7 @@ _(Amended 2026-12-31: release model.)_ Tasks 14.1 and 14.2 are one-time prerequi
   - _(Amended 2026-12-31.)_ Add the production Bedrock integration (direct `openai.gpt-oss-20b-1:0`, `eu-west-1`, no profile) and the production variables: `SOVEREIGNTY_GUEST_HMAC_KEY` and `SOVEREIGNTY_KMS_KEY_ARN` (both sensitive), `SOVEREIGNTY_APPLICATION_VERSION`, and `SOVEREIGNTY_SIGNING_KEY_ID` (the production key ID).
   - If Amplify requires an environment before an integration or role can be attached, document and perform only the minimum empty-environment operation: no application code, no live backend, no public application from an unapproved commit. Stop if Amplify requires more.
   - **Validate:** Normalized policy hashes match; only approved ARN substitutions differ; the public manifest contains no private material; no production application/backend deployment or diagnostic path exists.
+  - **Done 2027-01-01:** the production role, key, `FULL` mode, separate Bedrock integration, three variables and disabled skew protection exist; the normalized hashes match preview; the operator's `Sign` was denied; no deployment and no backend branch. The public manifest entry is prepared and added in Task 14.3. Evidence: [`docs/evidence/security/production-prerequisites.md`](../../../docs/evidence/security/production-prerequisites.md).
 
 - [ ] **14.3 Finalize, review, and merge the exact production source commit.**
   - **Depends on:** 14.2.
