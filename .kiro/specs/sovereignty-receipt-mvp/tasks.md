@@ -107,7 +107,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Reachability:** basic public reachability of preview was proven without a session (`/`, `/api/health`, `/signin`, `/receipts`, `/verify` returned 200).
     - **Header behavior:** tested in preview. `CloudFront-Viewer-Address` was replaced by infrastructure and unaffected by spoofed `X-Forwarded-For` prefixes. `X-Forwarded-For`, `True-Client-IP` and `Forwarded` keep caller values.
     - **U-4:** closed for the current Amplify architecture by Product Owner decision. `CloudFront-Viewer-Address` is the approved guest source. It is normalized and HMAC-pseudonymized in Task 7.2, and any architecture change requires revalidation.
-    - **U-7:** open. The full Bedrock, KMS and database latency is measured, and U-7 closes, in Task 8.3 (Task 7.4 records preliminary admission + Bedrock latency only; ownership updated 2026-12-30).
+    - **U-7:** open. The full Bedrock, KMS and database latency is measured, and U-7 closes, in Task 8.3 (Task 7.4 records preliminary admission + Bedrock latency only; ownership updated 2026-12-30). *(Later status, 2026-12-31: U-7 is resolved for the measured workload by Task 8.3; see `docs/evidence/receipts/receipt-failure-and-latency-live.md`.)*
 
 ## 4. Add authentication and the secure database foundation
 
@@ -301,7 +301,7 @@ A task may perform local work in parallel only when its declared dependencies ar
       - **U-2:** closed for the application runtime path. The cumulative evidence is design section 8.4: M3 for the direct path, plus the M5-E preview runtime call under effective `none` with logging absent.
       - **U-5:** closed for runtime request-ID correlation (M5-E).
       - **U-3 and G0:** superseded / not applicable for the deployed direct In-Region architecture.
-      - **U-7:** stays open (Task 8.3).
+      - **U-7:** stays open (Task 8.3). *(Later status, 2026-12-31: resolved for the measured workload by Task 8.3; see `docs/evidence/receipts/receipt-failure-and-latency-live.md`.)*
     - No other task changes status because of this migration.
   - **Validate:** M0–M5 all pass; a preview readback confirms the direct In-Region model and no active profile; U-2 closes on the D3 cumulative evidence; U-5 closes on the revised In-Region correlation.
 
@@ -350,7 +350,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Tested with mocked clients only.** No new KMS signature was created and the adapter was not invoked live. The live semantics come from the existing Task 6.2 vector, which still verifies in Node.js and in the browser against `public/keys/v1.json`.
     - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist. *(Later status (2026-12-31): Task 8.2 implemented and deployed the authenticated receipt-or-nothing route; see `docs/evidence/receipts/authenticated-infer-route-live.md`.)*
 
-- [ ] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
+- [x] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
   - **Depends on:** 4.3, 8.1.
   - Derive owner from the authoritative verified session, read predecessor, sign, verify every duplicated database value against the signed payload/envelope, insert the complete row, and on unique conflict rebuild/re-sign against the new predecessor.
   - Do not return answer/receipt before commit.
@@ -377,6 +377,10 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Cause:** `RECEIPT_READ_LATEST_SQL` selected `sequence::text as sequence` and ordered by the bare name `sequence`. PostgreSQL resolves that name to the output column, so the order was textual ("9" after "10"). From 10 receipts on, every attempt targets an existing sequence, and the three-attempt bound ends in `RECEIPT_PERSISTENCE_FAILED`. The unique `(owner_id, sequence)` constraint kept every stored link correct; availability failed.
     - **Fix (this record's PR):** the read orders by the table-qualified bigint column `r.sequence`, with a structural guard that every ORDER BY, GROUP BY or DISTINCT ON term in the store is table-qualified. The migration is unchanged.
     - **Closes again only when** the fix is deployed to preview and a live run goes past sequence 10. Until then the Validate line ("a continuous unique sequence") is not met beyond 10 receipts.
+  - **Closed again (2026-12-31): the chain continues past 10 receipts.** Evidence: `docs/evidence/receipts/receipt-failure-and-latency-live.md`, section 4; defect record: `docs/evidence/receipts/receipt-chain-order-defect.md`.
+    - **Fix deployed:** PR #43 squash-merged as `474a5d8035759fef35375624f7fb23d61f7201cf`, deployed to preview as `5d3hxlyexp` (`SUCCEEDED`, 0 migrations applied), with `SOVEREIGNTY_APPLICATION_VERSION` set to that commit.
+    - **Live validation:** one user, 21 strictly sequential authenticated requests, all 200 with verified schema-v2 receipts at sequences 1–21 and continuous predecessor links. One RLS-scoped read returned exactly 21 matching rows, with no stale, partial or extra row. Sequences 11–21 prove the fix.
+    - **Concurrency:** live concurrency ran at sequences 1–3, before the fix. For chains of up to nine receipts, the old and fixed statements return the same row. The fix changes only the ORDER BY term, and the conflict path is unchanged, so concurrency beyond 10 receipts was not rerun.
   - **Historical completion record (2026-12-31), accurate for sequences 1 and 1–3; superseded by the reopening above:** `docs/evidence/receipts/authenticated-infer-route-live.md`.
     - **Gates:** a read-only live preflight, the deployment gate, one single live receipt run and one three-request concurrency run, each separately authorized, all passed.
     - **Deployment:** `t6plmizzol` (`SUCCEEDED`), a manual clean export of `3a0d4810470471d72e23e8293cfc607c91f50459`; 0 migrations applied. The permanent preview variables are `SOVEREIGNTY_KMS_KEY_ARN` (SENSITIVE / ALL) and `SOVEREIGNTY_APPLICATION_VERSION` (PLAINTEXT / ALL, the reviewed commit). The KMS `GetPublicKey` fingerprint equals the active manifest key.
@@ -385,7 +389,7 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **Permanent artefacts:** four content-free append-only receipts remain under deleted synthetic owners. The KMS Sign count was not independently observed (no CloudTrail or log read).
     - **The route remains authenticated-only until Task 10.1.**
 
-- [ ] **8.3 Prove signing and persistence failure behavior.**
+- [x] **8.3 Prove signing and persistence failure behavior.**
   - **Next:** Task 8.3 is the immediate next task after Task 8.2. Every deployment, fault configuration or live execution for it still needs its own explicit Product Owner authorization.
   - **Latency run stopped (2026-12-31):** the latency-only run on `ggszi78agy` stopped at request 11 with 503 `RECEIPT_PERSISTENCE_FAILED`, because of the Task 8.2 chain-order defect (`docs/evidence/receipts/receipt-chain-order-defect.md`). The latency measurement must be rerun after the fix is deployed; Task 8.3 stays open.
   - **Depends on:** 8.2.
@@ -393,6 +397,12 @@ A task may perform local work in parallel only when its declared dependencies ar
   - For the deployed KMS-unavailable case, use a dedicated preview configuration that points the normal path to a nonexistent preview-only KMS key ARN after real Bedrock success; then restore and redeploy preview. Do not disable or mutate the real key and do not add a production fault route.
   - **Latency (U-7):** measure cold and warm p95 and failure behavior of the full authenticated receipt-or-nothing path (admission → Bedrock → KMS → required database persistence) in preview against the Amplify execution limits. Any deployment or live execution requires explicit Product Owner authorization.
   - **Validate:** AT-6 passes; no answer, unsigned row, partial row, or stale signature is returned/stored; production contains no fault-injection control; U-7 closes with the measured full-path latency.
+  - **Complete (2026-12-31) with live preview evidence:** `docs/evidence/receipts/receipt-failure-and-latency-live.md`.
+    - **Local failure injection:** unexpected KMS metadata, database failure and exhausted conflicts are covered by named existing tests (section 1). The seams are constructor parameters, not reachable from a request, header, query or environment variable.
+    - **AT-6 passes:** fault deployment `wayta1fpcq` pointed `SOVEREIGNTY_KMS_KEY_ARN` at a proven-nonexistent key. One authenticated request returned 503 `NO_RECEIPT` with no answer, and 0 rows were stored. CloudTrail showed one runtime-role `Converse` and one failed runtime-role `Sign`; tying that `Sign` to the fake ARN was not established, a limitation the Product Owner accepted. Restored as `ggszi78agy`; `wayta1fpcq` is permanently retired.
+    - **No answer, unsigned, partial or stale row:** the fault request and the defect run's request 11 released no answer and stored no row. Every stored row in the latency runs matched its signed envelope and verified (10 and 21 rows).
+    - **No production fault control:** the only routes are `/api/health` and `/api/infer`; the fault seams are constructor parameters only; production is untouched.
+    - **U-7 resolved for the measured workload:** on `5d3hxlyexp`, a first-after-deploy candidate took 3,002 ms, and twenty sequential warm requests had p50 631 ms, p95 861 ms and max 893 ms, all below the 60-second hosting-compute timeout. These are client-observed round trips for one user, one fixed prompt and 36 output tokens; there was no load test, and long outputs were not measured. The worst-case configured timeout budget exceeds 60 seconds; this is recorded as a residual risk.
 
 ## 9. Complete public verification and export
 

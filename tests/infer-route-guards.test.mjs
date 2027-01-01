@@ -401,6 +401,8 @@ test("no committed ARN, account ID or request ID in the new sources and evidence
     RUNTIME,
     "docs/evidence/receipts/authenticated-infer-route-local.md",
     "docs/evidence/receipts/authenticated-infer-route-live.md",
+    "docs/evidence/receipts/receipt-chain-order-defect.md",
+    "docs/evidence/receipts/receipt-failure-and-latency-live.md",
   ]) {
     const text = read(path);
     assert.doesNotMatch(text, /arn:aws:kms:[^`\s]*:[0-9]{12}:/, path);
@@ -413,10 +415,16 @@ test("no committed ARN, account ID or request ID in the new sources and evidence
   }
 });
 
-test("Task 8.2 is reopened (local, live and defect records); Tasks 7.4, 8.3 and 10.1 stay open", () => {
+test("Tasks 8.2 and 8.3 are complete (local, live, defect and Task 8.3 records); Tasks 7.4 and 10.1 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  assert.match(tasks, /^- \[ \] \*\*8\.2 /m, "8.2 reopened");
-  for (const id of ["7.4", "8.3", "10.1"]) {
+  for (const id of ["8.2", "8.3"]) {
+    assert.match(
+      tasks,
+      new RegExp(`^- \\[x\\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      `${id} complete`,
+    );
+  }
+  for (const id of ["7.4", "10.1"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
@@ -427,17 +435,34 @@ test("Task 8.2 is reopened (local, live and defect records); Tasks 7.4, 8.3 and 
   for (const doc of [
     "docs/evidence/receipts/authenticated-infer-route-live.md",
     "docs/evidence/receipts/receipt-chain-order-defect.md",
+    "docs/evidence/receipts/receipt-failure-and-latency-live.md",
   ]) {
     assert.ok(tasks.includes(doc), doc);
     assert.equal(existsSync(join(root, doc)), true, doc);
   }
+  assert.match(
+    read("docs/evidence/receipts/receipt-failure-and-latency-live.md"),
+    /\*\*Task 8\.3 live acceptance passes\.\*\*/,
+  );
+  assert.match(
+    read("docs/evidence/receipts/receipt-chain-order-defect.md"),
+    /\*\*Live validation passed\.\*\*/,
+  );
+  assert.match(
+    tasks,
+    /\*\*Reopened \(2026-12-31\): the chain stops at 10 receipts\.\*\*/,
+  );
+  assert.match(
+    tasks,
+    /\*\*Closed again \(2026-12-31\): the chain continues past 10 receipts\.\*\*/,
+  );
   assert.equal(existsSync(join(root, ROUTE)), true);
   const LIVE = "docs/evidence/receipts/authenticated-infer-route-live.md";
   assert.ok(tasks.includes(LIVE));
   assert.equal(existsSync(join(root, LIVE)), true);
   assert.match(read(LIVE), /\*\*Task 8\.2 live acceptance passes\.\*\*/);
   assert.match(read(LIVE), /authenticated-only until Task 10\.1/);
-  for (const id of ["7.4", "8.3", "10.1"]) {
+  for (const id of ["7.4", "10.1"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),

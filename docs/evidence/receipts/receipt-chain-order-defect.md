@@ -1,7 +1,7 @@
 # Receipt chain stops at 10 receipts: read-latest ordering defect (Task 8.2)
 
 - **Date:** 2026-12-31.
-- **Status:** fixed locally in the PR that adds this record; **live validation pending**. **Task 8.2 is reopened** until the fix is deployed to preview and a live run goes past sequence 10.
+- **Status:** **fixed and validated live** (2026-12-31). The fix merged as PR #43 (`474a5d8035759fef35375624f7fb23d61f7201cf`), was deployed to preview as `5d3hxlyexp`, and one user's chain then reached sequence 21. Task 8.2 closes again.
 - **Production:** untouched.
 - **Sanitization:** no prompt, answer, email, user or owner ID, receipt ID, request ID, cookie, token, receipt, signature, KMS ARN or raw response is recorded.
 
@@ -94,12 +94,20 @@ select r.sequence::text as sequence, r.payload_hash
   - a removed `limit 1`.
 - **No local PostgreSQL check:** no PostgreSQL server was available locally (only a `psql` client), and nothing was installed. PostgreSQL behavior is proven only by the live rerun.
 
-## Live validation (pending)
+## Live validation
 
-Each step needs its own authorization:
-1. Deploy the fix to preview.
-2. Run a live check that one user's chain goes past sequence 10 (for example the Task 8.3 latency rerun, which needs 21 receipts).
-3. Only then close Task 8.2 again.
+**Live validation passed.**
+
+- **Deployment:** `5d3hxlyexp`, a clean export of `474a5d8035759fef35375624f7fb23d61f7201cf`, with `SOVEREIGNTY_APPLICATION_VERSION` set to the same commit; `SUCCEEDED`, 0 migrations applied.
+- **Run:** the Task 8.3 latency rerun, with one temporary verified synthetic user and 21 strictly sequential authenticated requests.
+- **Responses:** all 21 returned 200 with verified schema-v2 receipts at sequences 1–21, each linked to the previous receipt hash.
+- **Database:** one RLS-scoped read with the user's own token returned exactly 21 rows, sequences 1–21. Every row matched its envelope, and every rebuilt envelope verified.
+- **The fix, live:** sequences 11–21, which the defect made unreachable, are stored and verified.
+- **Evidence:** [`receipt-failure-and-latency-live.md`](receipt-failure-and-latency-live.md), section 4.
+
+## Lesson
+
+Any later query that orders receipts, such as the Task 9.2 export cursor, must order by the `bigint` column, never by a text projection.
 
 ## Permanent artefacts
 
