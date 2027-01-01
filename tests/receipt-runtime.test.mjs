@@ -1143,10 +1143,15 @@ test("each factory runs exactly once during a shared async initialization", asyn
   assert.deepEqual(counts, { importKey: 1, store: 1, signer: 1, service: 1 });
 });
 
-test("the committed manifest is not modified: one active key, the preview key", () => {
-  assert.equal(
-    COMMITTED.keys.filter((key) => key.status === "active").length,
-    1,
+test("the committed manifest has two active keys: the preview key first, then the production key (P-2)", () => {
+  assert.deepEqual(
+    COMMITTED.keys
+      .filter((key) => key.status === "active")
+      .map((key) => key.key_id),
+    [
+      "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4",
+      "DxNzaRXOBu6QAvMwJSIdASO8-gRYw9JDXvN1JPjEaEM",
+    ],
   );
   assert.equal(COMMITTED_KEY_ID, "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4");
 });
