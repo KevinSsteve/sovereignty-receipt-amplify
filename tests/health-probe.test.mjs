@@ -411,7 +411,7 @@ test("the monitor workflow: both triggers, permissions {}, no action, no secret,
   assert.match(yml, /^permissions: \{\}$/m);
   assert.match(yml, /^concurrency:\n {2}group: health-monitor$/m);
   assert.match(yml, /^ {4}runs-on: ubuntu-24\.04$/m);
-  assert.match(yml, /^ {4}timeout-minutes: 5$/m);
+  assert.match(yml, /^ {4}timeout-minutes: 10$/m);
   assert.doesNotMatch(yml, /^\s*-?\s*uses:/m);
   assert.doesNotMatch(yml, /secrets\.|GITHUB_TOKEN|github\.token/);
   assert.doesNotMatch(yml, /checkout/);
@@ -419,9 +419,99 @@ test("the monitor workflow: both triggers, permissions {}, no action, no secret,
     [...yml.matchAll(/https?:\/\/[^\s"']+/g)].map((m) => m[0]),
     ["https://preview-ubad--sovereignty-receipt.amplify.app/api/health"],
   );
-  assert.match(yml, /--max-time 30 --retry 2 --retry-delay 20/);
+  // Review R1: no curl --retry (it appends the retried body to the first
+  // one); three attempts, each with its own output file, 65 s apart.
+  assert.doesNotMatch(yml, /--retry/);
+  assert.match(yml, /--max-time 30 --output "\$out"/);
+  assert.match(yml, /while \[ "\$attempt" -lt 3 \]; do/);
+  assert.equal(yml.match(/out="\$\(mktemp\)"/g).length, 1);
+  assert.match(yml, /rm -f "\$out"/);
+  assert.equal(yml.match(/sleep 65/g).length, 1);
+  assert.doesNotMatch(yml, /sleep (?!65\b)\d+/);
   assert.match(yml, /\[ "\$content" = '\{"status":"ok"\}' \]/);
   assert.match(yml, /\[ "\$status" = "200" \]/);
   const echoes = [...yml.matchAll(/echo "([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual(echoes, ["$target pass", "$target fail"]);
+  assert.deepEqual(echoes, ["$target $result (attempt $attempt of 3)"]);
+});
+
+// Review R1, behavioral: the workflow script itself, run with bash against
+// local servers, with `sleep` replaced by a no-op and the URL replaced.
+function monitorScript(url) {
+  const yml = read(WORKFLOW);
+  const start = yml.indexOf("        run: |\n") + "        run: |\n".length;
+  const body = yml
+    .slice(start)
+    .split("\n")
+    .map((line) => line.replace(/^ {10}/, ""))
+    .join("\n");
+  return `sleep() { :; }\n${body.replace(
+    "https://preview-ubad--sovereignty-receipt.amplify.app/api/health",
+    url,
+  )}`;
+}
+
+async function withServer(responses, fn) {
+  const { createServer } = await import("node:http");
+  let count = 0;
+  const server = createServer((req, res) => {
+    const [status, body] = responses[Math.min(count, responses.length - 1)];
+    count += 1;
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(body);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address();
+    return await fn(`http://127.0.0.1:${port}/api/health`, () => count);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+async function runMonitor(url) {
+  const { spawn } = await import("node:child_process");
+  return new Promise((resolve) => {
+    const child = spawn("bash", ["-c", monitorScript(url)]);
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.on("close", (code) => resolve({ code, out: out.trim() }));
+  });
+}
+
+test("the monitor script: 503 then 200 passes on attempt 2; always 503, a wrong body or nothing listening fail after 3", async () => {
+  const OK = '{"status":"ok"}';
+  const DOWN = '{"status":"unavailable"}';
+  await withServer(
+    [
+      [503, DOWN],
+      [200, OK],
+    ],
+    async (url, count) => {
+      assert.deepEqual(await runMonitor(url), {
+        code: 0,
+        out: `${url} pass (attempt 2 of 3)`,
+      });
+      assert.equal(count(), 2);
+    },
+  );
+  await withServer([[503, DOWN]], async (url, count) => {
+    assert.deepEqual(await runMonitor(url), {
+      code: 1,
+      out: `${url} fail (attempt 3 of 3)`,
+    });
+    assert.equal(count(), 3);
+  });
+  await withServer([[200, '{"status":"ok","x":1}']], async (url, count) => {
+    assert.deepEqual(await runMonitor(url), {
+      code: 1,
+      out: `${url} fail (attempt 3 of 3)`,
+    });
+    assert.equal(count(), 3);
+  });
+  // Nothing listening: a port taken and released again.
+  const closedUrl = await withServer([[200, OK]], async (url) => url);
+  assert.deepEqual(await runMonitor(closedUrl), {
+    code: 1,
+    out: `${closedUrl} fail (attempt 3 of 3)`,
+  });
 });
