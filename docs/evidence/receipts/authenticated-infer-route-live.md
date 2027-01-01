@@ -1,5 +1,7 @@
 # Authenticated `POST /api/infer`: live preview acceptance (Task 8.2)
 
+> **Later status (2026-12-31, fix validated):** the chain-order fix was deployed as `5d3hxlyexp` (`474a5d8035759fef35375624f7fb23d61f7201cf`) and validated live past sequence 10: one user's chain reached sequence 21. **Task 8.2 closes again.** Evidence: [`receipt-failure-and-latency-live.md`](receipt-failure-and-latency-live.md).
+
 > **Later status (2026-12-31):** the Task 8.3 latency run found that a user's chain stops at 10 receipts, because the read-latest statement ordered by the text cast of the sequence. **Task 8.2 is reopened** until the fix is deployed and validated live. Defect record: [`receipt-chain-order-defect.md`](receipt-chain-order-defect.md). The passes below remain accurate for their scope: sequence 1 in the single run and sequences 1–3 in the concurrency run.
 
 **Task 8.2 live acceptance passes.**

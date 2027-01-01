@@ -1,5 +1,7 @@
 # Amplify runtime preflight
 
+> **Later status (2026-12-31):** U-7 was measured in Task 8.3 and is **resolved for the measured workload**. Over the full authenticated receipt-or-nothing path, a first-after-deploy candidate took 3,002 ms, and twenty sequential warm requests had p95 861 ms and max 893 ms, all below the 60-second hosting-compute timeout. These are client-observed round trips for one user, one fixed prompt and short outputs. Evidence and limits: [`../receipts/receipt-failure-and-latency-live.md`](../receipts/receipt-failure-and-latency-live.md). The body below is the unchanged 2026-12-29 preflight.
+
 - **Reviewed:** 2026-12-29T19:18:11Z
 - **Target Region:** `eu-west-1`
 - **Scope:** Documentation and local runtime review only. No Amplify app, environment, integration, backend, role, variable, or deployment was created or changed.

@@ -1,5 +1,7 @@
 # Authenticated `POST /api/infer`: local implementation (Task 8.2, route phase)
 
+> **Later status (2026-12-31, fix validated):** a chain-order defect found in Task 8.3 reopened Task 8.2; the fix was deployed as `5d3hxlyexp` (`474a5d8035759fef35375624f7fb23d61f7201cf`) and validated live past sequence 10. **Task 8.2 closes again.** Evidence: [`receipt-failure-and-latency-live.md`](receipt-failure-and-latency-live.md).
+
 > **Later status (2026-12-31):** the route was then deployed to preview as deployment `t6plmizzol` and passed live acceptance: one single live receipt run and one three-request concurrency run. **Task 8.2 now passes.** Evidence: [`authenticated-infer-route-live.md`](authenticated-infer-route-live.md). The body below is kept unchanged as the historical local-only record; its "Task 8.2 stays open" and "zero AWS activity" statements describe the local phase only.
 
 - **Date:** 2026-12-31. Revised twice the same day after review:

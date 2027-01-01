@@ -202,11 +202,17 @@ test("historical v1 material is unchanged in the repository", () => {
   }
 });
 
-test("/api/infer exists (Task 8.2 reopened); Task 7.M complete with M5-E evidence; Tasks 7.4, 8.3 and 10.1 stay open", () => {
+test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3 complete; Tasks 7.4 and 10.1 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.M /m, "7.M");
-  assert.match(tasks, /^- \[ \] \*\*8\.2 /m, "8.2 reopened");
-  for (const id of ["7.4", "8.3", "10.1"]) {
+  for (const id of ["8.2", "8.3"]) {
+    assert.match(
+      tasks,
+      new RegExp(`^- \\[x\\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      `${id} complete`,
+    );
+  }
+  for (const id of ["7.4", "10.1"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
@@ -217,17 +223,27 @@ test("/api/infer exists (Task 8.2 reopened); Task 7.M complete with M5-E evidenc
   for (const doc of [
     "docs/evidence/receipts/authenticated-infer-route-live.md",
     "docs/evidence/receipts/receipt-chain-order-defect.md",
+    "docs/evidence/receipts/receipt-failure-and-latency-live.md",
   ]) {
     assert.ok(tasks.includes(doc), doc);
     assert.equal(existsSync(join(root, doc)), true, doc);
   }
-  for (const id of ["7.4", "8.3"]) {
-    assert.match(
-      tasks,
-      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
-      id,
-    );
-  }
+  assert.match(
+    read("docs/evidence/receipts/receipt-failure-and-latency-live.md"),
+    /\*\*Task 8\.3 live acceptance passes\.\*\*/,
+  );
+  assert.match(
+    read("docs/evidence/receipts/receipt-chain-order-defect.md"),
+    /\*\*Live validation passed\.\*\*/,
+  );
+  assert.match(
+    tasks,
+    /\*\*Reopened \(2026-12-31\): the chain stops at 10 receipts\.\*\*/,
+  );
+  assert.match(
+    tasks,
+    /\*\*Closed again \(2026-12-31\): the chain continues past 10 receipts\.\*\*/,
+  );
   const EVIDENCE =
     "docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md";
   assert.ok(tasks.includes(EVIDENCE), "tasks.md references the M5-E evidence");
