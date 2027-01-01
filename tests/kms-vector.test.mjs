@@ -17,6 +17,7 @@ import {
 } from "../lib/crypto/key-manifest.mjs";
 import { verifyReceipt } from "../lib/crypto/receipt-verifier.mjs";
 import { validateReceiptEnvelopeV1 } from "../lib/schema/receipt.mjs";
+import { selectSigningKey } from "../lib/server/receipt-signing-key.mjs";
 
 // Real preview KMS vector (Tasks 5.3 and 6.2). Public material only.
 
@@ -28,12 +29,13 @@ const VECTOR = JSON.parse(VECTOR_TEXT);
 const MANIFEST = parseKeyManifestV1(MANIFEST_TEXT).value;
 const SPKI_BOUNDS = { maxEncodedLength: 344, minBytes: 1, maxBytes: 256 };
 const FINGERPRINT = "EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4";
+const PRODUCTION_FINGERPRINT = "DxNzaRXOBu6QAvMwJSIdASO8-gRYw9JDXvN1JPjEaEM";
 
-test("public manifest: one active preview P-256 key whose fingerprint matches its SPKI", async () => {
+test("public manifest: the preview entry is an active P-256 key whose fingerprint matches its SPKI", async () => {
   const parsed = parseKeyManifestV1(MANIFEST_TEXT);
   assert.equal(parsed.ok, true);
-  assert.equal(MANIFEST.keys.length, 1);
-  const [entry] = MANIFEST.keys;
+  assert.equal(MANIFEST.keys.length, 2);
+  const entry = MANIFEST.keys.find((key) => key.key_id === FINGERPRINT);
   assert.deepEqual(
     { ...entry, spki_der: "<spki>" },
     {
@@ -221,4 +223,56 @@ test("public KMS files contain no private identifier", () => {
     assert.ok(!/https?:\/\//.test(text), "URL");
     assert.ok(!/@/.test(text), "email");
   }
+});
+
+test("public manifest: the production entry equals the Task 14.2 evidence and its fingerprint matches its SPKI", async () => {
+  const evidence = read("docs/evidence/security/production-prerequisites.md");
+  const block = evidence.slice(
+    evidence.indexOf("```json") + 7,
+    evidence.indexOf("```", evidence.indexOf("```json") + 7),
+  );
+  const prepared = JSON.parse(block);
+  const entry = MANIFEST.keys.find(
+    (key) => key.key_id === PRODUCTION_FINGERPRINT,
+  );
+  assert.ok(entry);
+  assert.deepEqual({ ...entry }, prepared);
+  assert.deepEqual(Object.keys(entry), Object.keys(MANIFEST.keys[0]));
+  assert.equal(entry.status, "active");
+  assert.equal(entry.valid_from, "2027-01-01T19:05:55.293Z");
+  const spki = decodeStrictBase64(entry.spki_der, SPKI_BOUNDS);
+  assert.equal(spki.length, 91);
+  assert.equal(await spkiFingerprint(spki), PRODUCTION_FINGERPRINT);
+  // Canonical P-256: the SPKI re-exports byte for byte.
+  const probe = await crypto.subtle.importKey(
+    "spki",
+    spki,
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["verify"],
+  );
+  const again = new Uint8Array(await crypto.subtle.exportKey("spki", probe));
+  assert.deepEqual(Array.from(again), Array.from(spki));
+  const imported = await importManifestKey(MANIFEST, PRODUCTION_FINGERPRINT);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.value.extractable, false);
+  assert.notEqual(PRODUCTION_FINGERPRINT, FINGERPRINT);
+  assert.equal(
+    new Set(MANIFEST.keys.map((key) => key.spki_der)).size,
+    MANIFEST.keys.length,
+  );
+});
+
+test("the committed manifest selects each key by its own ID, and only by it", () => {
+  for (const id of [FINGERPRINT, PRODUCTION_FINGERPRINT]) {
+    const selected = selectSigningKey(MANIFEST, id);
+    assert.equal(selected.ok, true);
+    assert.equal(selected.value.keyId, id);
+  }
+  assert.equal(selectSigningKey(MANIFEST, "A".repeat(43)).ok, false);
+  assert.equal(selectSigningKey(MANIFEST, undefined).ok, false);
+});
+
+test("every committed vector still verifies against the two-key manifest", async () => {
+  assert.equal((await verifyReceipt(VECTOR.envelope, MANIFEST)).verified, true);
 });

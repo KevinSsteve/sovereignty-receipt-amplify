@@ -9,6 +9,15 @@
       "spki_der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYogbnRwfiadFeggo6AYeCUJDGyLiZygcDr0RlM96kEsPRWDanJf8x/qO4Q8wbis9UU2K8zBGZiT54vxN4METAg==",
       "status": "active",
       "valid_from": "2026-12-30T10:26:35.493Z"
+    },
+    {
+      "key_id": "DxNzaRXOBu6QAvMwJSIdASO8-gRYw9JDXvN1JPjEaEM",
+      "key_spec": "ECC_NIST_P256",
+      "key_usage": "SIGN_VERIFY",
+      "algorithm": "ECDSA_SHA_256",
+      "spki_der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDaBc2qEg9w4Z6EpBVWsESXzgejoDBKwcHw9s4o9zaltt8LTwUCnIqqzavmsNudXlpFoc9m1mSx1KalcNkVzl/w==",
+      "status": "active",
+      "valid_from": "2027-01-01T19:05:55.293Z"
     }
   ]
 }
