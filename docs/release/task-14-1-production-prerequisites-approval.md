@@ -10,7 +10,7 @@ The approval scope is stated in section 9, after the prerequisites it refers to.
 
 | Item | State |
 | --- | --- |
-| `main` | R2 `3d190e6267a197935679833a57d7025ca1886710` (squash of PR #49; tree `6a07064c…`) |
+| `main` | M52 `e2174f9382732cb4bef037114d7cd387159f2518` (squash of PR #52; tree `902a53c1918f745b1962a8e96eb197d9770da756`) |
 | Preview | Deployment `kre6hwdt6k`, source R2, 26 deployments, `SOVEREIGNTY_SIGNING_KEY_ID` set to the preview key ID, role mode `FULL`. The Release 1 gate ran on `1m5drvsg2y` (source R1). The sign-out evidence is in [`sign-out-host-cookie-fix-live.md`](../evidence/auth/sign-out-host-cookie-fix-live.md) |
 | Production | Environment `production` exists (`SCOPED`, created with the app), with no deployment, no backend branch, no variables, no integration connection and no `sovereignty-receipt-production-execution` role. Read-only preflight of 2027-01-01: [`production-readonly-preflight.md`](../evidence/release/production-readonly-preflight.md) |
 | Production dependency risk | Option A accepted on 2027-01-01 with six conditions: [`production-dependency-risk-review.md`](../security/production-dependency-risk-review.md) |
@@ -117,7 +117,7 @@ The Bedrock, CloudWatch and KMS rates are the AWS Price List API values for `eu-
 | Item | Source (publication) | Rate |
 | --- | --- | --- |
 | Bedrock `gpt-oss-20b`, Standard on-demand, `eu-west-1` | https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/20261229164034/eu-west-1/index.json (2026-12-29T16:40:34Z) | input $0.00008 per 1K tokens (**$0.08 per 1M**), output $0.00035 per 1K tokens (**$0.35 per 1M**). The flex, priority and batch rates do not apply |
-| CloudWatch Logs, `eu-west-1` | https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/20261217171758/eu-west-1/index.json (2026-12-17T17:17:58Z) | custom log data ingested (Standard class) $0.57 per GB; storage $0.03 per GB-month. The Amplify pricing page (https://aws.amazon.com/amplify/pricing/) says the CloudWatch free tier includes 5 GB of log data each month, shared across ingestion, archive storage and Logs Insights |
+| CloudWatch Logs, `eu-west-1` | https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/20261217171758/eu-west-1/index.json (2026-12-17T17:17:58Z) | custom log data ingested (Standard class) $0.57 per GB; storage $0.03 per GB-month. The Amplify pricing page (https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html, "Costs covered by your plan") says the CloudWatch free tier includes 5 GB of log data each month, shared across ingestion, archive storage and Logs Insights |
 | KMS, `eu-west-1` | https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awskms/20261210175552/eu-west-1/index.json (2026-12-10T17:55:52Z) | $1 per customer managed key version per month; asymmetric requests $0.15 per 10,000 (RSA 2048 excluded). https://aws.amazon.com/kms/pricing/ says `Sign` on asymmetric keys is excluded from the 20,000-request free tier, and a key scheduled for deletion is not charged |
 | Amplify hosting, compute and database | https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html | Basic is $0 a month with **no overage**. Allowances are in the subsection below. Pro is $20 a month |
 
@@ -193,7 +193,7 @@ The preview key's existing $1 a month is separate and is not in these totals. Th
 | P-5 separate production integration (`sovereignty-receipt-bedrock-gpt-oss-production`) | `integration disconnect --name sovereignty-receipt-bedrock-gpt-oss-production --env production --app sovereignty-receipt`, then `integration delete --name sovereignty-receipt-bedrock-gpt-oss-production --yes` (refused while connected). The preview integration is not touched | Nothing. The variables it supplies disappear from the next deployment |
 | P-6 variables | `var unset` for the three Task 14.2 variables | Values of sensitive variables that were already in a deployment's build-time snapshot stay in that deployment |
 | P-14 skew protection disabled | `env edit --env production --skew-protection enable --skew-cookie-max-age 86400` | Nothing. Requests served while it was disabled went to the active deployment |
-| Deployments (Task 14.4 onward) | A clean-export redeploy of the last approved commit with the matching `SOVEREIGNTY_APPLICATION_VERSION`. **Never `rollback` or `promote`.** | The previous deployment's variable snapshot and its source stay. See the skew-protection effect below: pages already open keep talking to the deployment that served them |
+| Deployments (Task 14.4 onward) | A clean-export redeploy of the last approved commit with the matching `SOVEREIGNTY_APPLICATION_VERSION`. **Never `rollback` or `promote`.** | The previous deployment's variable snapshot and its source stay. With skew protection disabled in production (P-14), the redeploy reaches every open page at once. In preview, while skew protection is enabled there, pages already open keep calling the deployment that served them |
 
 ## 7. Skew-protection options for production
 
@@ -230,7 +230,7 @@ Each decision below is pending. The reviewer's recommendation is given for each.
 4. **P-5 integration.** Recommended: approve a separate production integration, `sovereignty-receipt-bedrock-gpt-oss-production` (F8). The preview integration is not reused.
 5. **P-6 variables.** Recommended: approve the three Task 14.2 variables. `APPLICATION_VERSION` is set in Task 14.4.
 6. **P-14 skew protection.** Recommended: disable in production (F7, section 7).
-7. **U-9 plan capture.** Recommended: the Product Owner captures the Amplify plan and BCU reading in the console before Task 14.2. The CLI cannot read them.
+7. **U-9 plan capture.** Recommended: the Product Owner captures the Amplify plan and BCU reading in the console. U-9 is captured before Task 14.4, the first production deployment. It does not block Task 14.2, which creates no Amplify-billed resource. The CLI cannot read them.
 8. The Product Owner marks Task 14.1 complete later, through a final approval commit. Until then Task 14.1 stays open.
 
 ## 9. Approval scope
