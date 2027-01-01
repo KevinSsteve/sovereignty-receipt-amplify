@@ -308,7 +308,7 @@ test("Tasks 8.2 and 8.3 are complete with live evidence; Task 7.4 is superseded;
   }
   assert.match(
     read("docs/security/production-dependency-risk-review.md"),
-    /^\*\*Status:\*\* proposed; effective only when the Product Owner records the decision in Task 14\.1$/m,
+    /^\*\*Status:\*\* accepted for production with the six conditions in section 4, by Product Owner decision of 2027-01-01, recorded in Task 14\.1$/m,
   );
   assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
   for (const doc of [

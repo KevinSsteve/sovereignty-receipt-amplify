@@ -230,7 +230,7 @@ test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3
   }
   assert.match(
     read("docs/security/production-dependency-risk-review.md"),
-    /^\*\*Status:\*\* proposed; effective only when the Product Owner records the decision in Task 14\.1$/m,
+    /^\*\*Status:\*\* accepted for production with the six conditions in section 4, by Product Owner decision of 2027-01-01, recorded in Task 14\.1$/m,
   );
   assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
   for (const doc of [
