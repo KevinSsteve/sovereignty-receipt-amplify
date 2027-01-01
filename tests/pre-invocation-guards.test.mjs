@@ -223,17 +223,13 @@ test("the only public inference route is the Task 8.2 receipt-or-nothing path", 
   }
 });
 
-test("Task 7.4 is not marked complete", () => {
+test("Task 7.4 is marked complete only as superseded", () => {
   // Task 7.2 completed with live preview evidence and Task 7.3 with local
-  // implementation evidence on 2026-12-30.
+  // implementation evidence on 2026-12-30. Task 7.4 was superseded on
+  // 2026-12-31 (Task 7.M and Task 8.3).
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
-  for (const id of ["7.4"]) {
-    assert.match(
-      tasks,
-      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
-      id,
-    );
-  }
+  assert.match(tasks, /^- \[x\] \*\*7\.4 /m);
+  assert.match(tasks, /\*\*Superseded \(2026-12-31\):\*\*/);
 });
 
 test("the body reader never buffers the whole request through the platform", () => {

@@ -224,9 +224,8 @@ test("receipt-or-nothing: only /api/infer reaches inference, and only through th
   assert.doesNotMatch(pipeline, /new Response\([^)]*result/);
 });
 
-test("Task 7.4 is not marked complete", () => {
-  assert.match(
-    read(".kiro/specs/sovereignty-receipt-mvp/tasks.md"),
-    /^- \[ \] \*\*7\.4 /m,
-  );
+test("Task 7.4 is marked complete only as superseded", () => {
+  const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
+  assert.match(tasks, /^- \[x\] \*\*7\.4 /m);
+  assert.match(tasks, /\*\*Superseded \(2026-12-31\):\*\*/);
 });
