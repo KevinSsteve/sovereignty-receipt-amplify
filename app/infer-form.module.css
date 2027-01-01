@@ -1,0 +1,146 @@
+.panel,
+.limits {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.panel h2,
+.limits h2 {
+  font-size: 1.15rem;
+}
+
+.limits p,
+.state,
+.meta {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.label {
+  font-weight: 700;
+}
+
+.prompt {
+  width: 100%;
+  min-height: 9rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.row,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.count,
+.over {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.count {
+  color: var(--muted);
+}
+
+.over {
+  color: #b42318;
+  font-weight: 700;
+}
+
+.panel button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border: 0;
+  border-radius: 0.5rem;
+  color: #ffffff;
+  background: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.panel button:disabled {
+  background: var(--muted);
+  cursor: not-allowed;
+}
+
+.error {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border: 1px solid #f1b5ae;
+  border-radius: 0.5rem;
+  background: #fef3f2;
+}
+
+.error p {
+  margin-bottom: 0.25rem;
+}
+
+.result {
+  margin-top: 1.5rem;
+}
+
+.result h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.summary {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.summaryRow {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) 1fr;
+  gap: 0.75rem;
+}
+
+.summaryRow dt {
+  font-weight: 700;
+}
+
+.summaryRow dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .summaryRow {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+
+  .panel,
+  .limits {
+    padding: 1rem;
+  }
+
+  .row button,
+  .actions button {
+    width: 100%;
+  }
+}

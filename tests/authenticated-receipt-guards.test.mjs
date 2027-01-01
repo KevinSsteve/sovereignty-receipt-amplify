@@ -27,7 +27,10 @@ const STORE = "lib/server/receipt-store.mjs";
 const ORCHESTRATOR = "lib/server/authenticated-receipt.mjs";
 const PAYLOAD = "lib/server/authenticated-receipt-payload.mjs";
 const SIGNING_KEY = "lib/server/receipt-signing-key.mjs";
-const NEW_MODULES = [STORE, ORCHESTRATOR, PAYLOAD, SIGNING_KEY];
+// Task 10.1: the guest receipt service uses the payload builder and key
+// selection, and never the store (tests/guest-receipt.test.mjs).
+const GUEST_SERVICE = "lib/server/guest-receipt.mjs";
+const NEW_MODULES = [STORE, ORCHESTRATOR, PAYLOAD, SIGNING_KEY, GUEST_SERVICE];
 const APP_AND_LIB = [...walk("app"), ...walk("lib")];
 const store = code(STORE);
 const orchestrator = code(ORCHESTRATOR);
@@ -65,10 +68,11 @@ test("only /api/infer reaches the receipt modules, through the runtime compositi
     if (path === ROUTE) continue;
     assert.doesNotMatch(
       code(path),
-      /authenticated-receipt|receipt-store|receipt-signing-key|kms-receipt-signer|receipt-runtime|infer-handler|lib\/server/,
+      /authenticated-receipt|guest-receipt|receipt-store|receipt-signing-key|kms-receipt-signer|receipt-runtime|infer-handler|lib\/server/,
       path,
     );
   }
+  assert.doesNotMatch(code(GUEST_SERVICE), /receipt-store|db-js|\bpg\b/);
   assert.doesNotMatch(
     code(ROUTE),
     /authenticated-receipt|receipt-store|receipt-signing-key|kms-receipt-signer/,
@@ -295,9 +299,23 @@ test("every signature is verified against the manifest before the row is built",
   assert.match(signingKey, /return copy;/);
   assert.doesNotMatch(signingKey, /verifyReceipt\(envelope/);
   assert.match(signingKey, /v\.verified === true &&/);
+  // Task 8.4: the configured key ID selects exactly one manifest key, which
+  // must be active; no other key is a fallback.
   assert.match(
     signingKey,
-    /if \(active\.length !== 1\) \{\s*return MISCONFIGURED;/,
+    /export function selectSigningKey\(manifest, keyId\) \{\s*try \{\s*if \(!isBase64Url32\(keyId\)\) \{\s*return MISCONFIGURED;/,
+  );
+  assert.match(
+    signingKey,
+    /const matching = validated\.value\.keys\.filter\(\s*\(key\) => key\.key_id === keyId,?\s*\);\s*if \(matching\.length !== 1 \|\| matching\[0\]\.status !== "active"\) \{\s*return MISCONFIGURED;/,
+  );
+  assert.doesNotMatch(
+    signingKey,
+    /selectActiveSigningKey|\[0\]\.key_id\s*\?\?|\.find\(/,
+  );
+  assert.match(
+    signingKey,
+    /copy\.signature\.key_id !== signingKey\.keyId \|\|\s*copy\.payload\.signing\.key_id !== signingKey\.keyId/,
   );
   assert.doesNotMatch(signingKey, /fetch\(|http|process\.env/i);
 });

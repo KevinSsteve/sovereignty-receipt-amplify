@@ -96,14 +96,40 @@ test("the handler imports only the boundary, pipeline, policy, validators and re
   assert.deepEqual(importsOf("lib/server/strict-data.mjs"), ["node:util"]);
 });
 
-test("the handler uses only the authenticated entry point until Task 10.1", () => {
+test("the handler uses only the guest-capable receipt entry point (Task 10.1)", () => {
   const handler = code(HANDLER);
-  assert.equal(
-    handler.match(/runAuthenticatedPreInvocationPipeline\(/g).length,
-    1,
+  assert.equal(handler.match(/runReceiptPreInvocationPipeline\(/g).length, 1);
+  assert.doesNotMatch(
+    handler,
+    /runPreInvocationPipeline\b|runAuthenticatedPreInvocationPipeline\b/,
   );
-  assert.doesNotMatch(handler, /runPreInvocationPipeline\b/);
-  assert.doesNotMatch(handler, /guest|persisted: false|chain_scope/i);
+  // Each actor reaches only its own receipt service, selected by the actor
+  // type the pipeline derived: create() persists, createGuest() never stores.
+  assert.equal(handler.match(/runtime\.create\(/g).length, 1);
+  assert.equal(handler.match(/runtime\.createGuest\(/g).length, 1);
+  assert.match(
+    handler,
+    /actorType === "authenticated"\s*\? await runtime\.create\(\{[\s\S]*?\}\)\s*: await runtime\.createGuest\(\{/,
+  );
+  assert.match(
+    handler,
+    /\(actorType !== "authenticated" && actorType !== "guest"\) \|\|\s*runtime === null/,
+  );
+  // The envelope's chain scope must match the actor.
+  assert.match(
+    handler,
+    /const CHAIN_SCOPES = Object\.freeze\(\{ authenticated: "user", guest: "none" \}\);/,
+  );
+  assert.match(
+    handler,
+    /readConfirmedReceipt\(created, CHAIN_SCOPES\[actorType\]\)/,
+  );
+  assert.match(
+    handler,
+    /envelope\.value\.payload\.chain_scope !== expectedChainScope/,
+  );
+  // The handler never reads a guest address or pseudonym.
+  assert.doesNotMatch(handler, /readGuestSource|viewer|pseudonym|hmac/i);
 });
 
 test("the handler does not directly read the URL, query, cookie values or arbitrary headers", () => {
@@ -131,7 +157,12 @@ test("no streaming: every response body is one JSON string", () => {
 
 test("receipt-or-nothing: the answer leaves only through the confirmed-receipt path", () => {
   const handler = code(HANDLER);
-  assert.equal(handler.match(/persisted: true/g).length, 1);
+  // persisted is true only for the authenticated path; a guest is false.
+  assert.equal(handler.match(/persisted:/g).length, 1);
+  assert.match(
+    handler,
+    /persisted: actorType === "authenticated" \? true : false,/,
+  );
   assert.equal(handler.match(/answer: value\.answer/g).length, 1);
   assert.equal(
     handler.match(/successResponse\(/g).length,
@@ -140,11 +171,14 @@ test("receipt-or-nothing: the answer leaves only through the confirmed-receipt p
   );
   const flow = handler.slice(handler.indexOf("async function handleOnce"));
   const check = flow.indexOf(
-    "const confirmed = readConfirmedReceipt(created);",
+    "const confirmed = readConfirmedReceipt(created, CHAIN_SCOPES[actorType]);",
   );
-  const success = flow.indexOf("successResponse(confirmed)");
+  const success = flow.indexOf("successResponse(confirmed, actorType)");
   assert.ok(check > 0 && success > check);
-  assert.equal(handler.match(/successResponse\(confirmed\)/g).length, 1);
+  assert.equal(
+    handler.match(/successResponse\(confirmed, actorType\)/g).length,
+    1,
+  );
   assert.match(flow, /if \(confirmed === null\) \{/);
   // After the strict read, nothing reads the runtime's original result.
   assert.doesNotMatch(flow.slice(check), /created\.value|created\.ok/);
@@ -198,7 +232,7 @@ test("receipt-or-nothing: the answer leaves only through the confirmed-receipt p
       flow.indexOf("const readiness = Object.freeze({"),
     "no get() before the readiness callback",
   );
-  assert.match(flow, /runtime === null\) \{/);
+  assert.match(flow, /runtime === null\s*\) \{/);
   // Content references are dropped after use.
   assert.match(flow, /outcome = null;/);
   assert.match(flow, /created = null;/);
@@ -294,7 +328,7 @@ test("the logger accepts the receipt failure codes and nothing new", () => {
   ]);
 });
 
-test("the runtime reads two named variables and imports the manifest statically", () => {
+test("the runtime reads three named variables and imports the manifest statically", () => {
   const runtime = code(RUNTIME);
   assert.equal(runtime.match(/process\.env/g).length, 1);
   assert.match(
@@ -307,11 +341,18 @@ test("the runtime reads two named variables and imports the manifest statically"
   );
   assert.equal(
     runtime.match(/readVariable\(env, /g).length,
-    3,
-    "definition plus two reads",
+    4,
+    "definition plus three reads",
   );
   assert.match(runtime, /readVariable\(env, KMS_KEY_ARN_ENV\)/);
   assert.match(runtime, /readVariable\(env, APPLICATION_VERSION_ENV\)/);
+  assert.match(runtime, /readVariable\(env, SIGNING_KEY_ID_ENV\)/);
+  assert.match(
+    runtime,
+    /export const SIGNING_KEY_ID_ENV = "SOVEREIGNTY_SIGNING_KEY_ID";/,
+  );
+  // Task 8.4: a strict 32-byte base64url key ID, with no fallback.
+  assert.match(runtime, /!isBase64Url32\(signingKeyId\)/);
   assert.doesNotMatch(
     runtime,
     /fetch\(|console\.|AWS_|npm_package|VERCEL|GIT_|package\.json|Date\.now|new Date|deployment/i,
@@ -349,14 +390,11 @@ test("the runtime reads two named variables and imports the manifest statically"
     runtime,
     /narrowFunctions\(\s*createSigner\(\{ keyArn, keyId \}\),\s*SIGNER_KEYS,?\s*\)/,
   );
-  assert.match(
-    build,
-    /createSigner: \(requestedKeyId\) =>\s*requestedKeyId === keyId \? validatedSigner : null,/,
-  );
+  assert.match(build, /createSigner: signerFor,/);
   assert.match(build, /store: validatedStore,/);
   const order = [
     "receiptRuntimeConfigFrom(env)",
-    "selectActiveSigningKey(manifest)",
+    "selectSigningKey(manifest, signingKeyId)",
     "await importKey(",
     "createStore()",
     "createSigner({ keyArn, keyId })",
@@ -370,6 +408,16 @@ test("the runtime reads two named variables and imports the manifest statically"
     [...order].sort((a, b) => a - b),
     order,
     "fixed order",
+  );
+  assert.doesNotMatch(runtime, /selectActiveSigningKey/);
+  assert.match(
+    build,
+    /const signerFor = \(requestedKeyId\) =>\s*requestedKeyId === keyId \? validatedSigner : null;/,
+  );
+  // Only the authenticated service receives the store.
+  assert.match(
+    build,
+    /createGuestService\(\{\s*createSigner: signerFor,\s*manifest: validated,\s*keyId,\s*applicationVersion,\s*\}\)/,
   );
   assert.equal(build.match(/createStore\(\)/g).length, 1);
   assert.equal(build.match(/createSigner\(\{ keyArn, keyId \}\)/g).length, 1);
@@ -387,7 +435,7 @@ test("the runtime reads two named variables and imports the manifest statically"
     if (path !== RUNTIME) {
       assert.doesNotMatch(
         code(path),
-        /SOVEREIGNTY_KMS_KEY_ARN|SOVEREIGNTY_APPLICATION_VERSION/,
+        /SOVEREIGNTY_KMS_KEY_ARN|SOVEREIGNTY_APPLICATION_VERSION|SOVEREIGNTY_SIGNING_KEY_ID/,
         path,
       );
     }

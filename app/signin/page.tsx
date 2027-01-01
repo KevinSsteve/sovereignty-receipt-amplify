@@ -64,6 +64,18 @@ export default async function SignInPage({
         </>
       ) : (
         <>
+          {expired ? (
+            <section aria-labelledby="ended-heading">
+              <h2 id="ended-heading">Your session has ended</h2>
+              <p>
+                Sign in again below, or sign out to clear the ended session and
+                continue as a guest.
+              </p>
+              <form action={signOut}>
+                <button type="submit">Sign out</button>
+              </form>
+            </section>
+          ) : null}
           <section aria-labelledby="signin-heading">
             <h2 id="signin-heading">Sign in</h2>
             <form action={signIn}>

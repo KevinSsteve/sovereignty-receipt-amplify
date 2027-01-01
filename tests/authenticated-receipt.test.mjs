@@ -73,6 +73,7 @@ function service({
   store = memoryStore(),
   kms = mockKms(KEY),
   manifest = MANIFEST,
+  keyId = KEY.keyId,
   applicationVersion = APP_VERSION,
   extraSeams = seams(),
 } = {}) {
@@ -83,6 +84,7 @@ function service({
       store,
       createSigner: kms.createSigner,
       manifest,
+      keyId,
       applicationVersion,
       seams: extraSeams,
     }),
@@ -424,6 +426,7 @@ test("a signer failure: NO_RECEIPT, no insert, no answer", async () => {
       store,
       createSigner: () => ({ sign }),
       manifest: MANIFEST,
+      keyId: KEY.keyId,
       applicationVersion: APP_VERSION,
       seams: seams(),
     });
@@ -455,6 +458,7 @@ test("an envelope that does not match this attempt is refused (stale or tampered
     store,
     createSigner: () => ({ sign: async () => ({ ok: true, value: stale }) }),
     manifest: MANIFEST,
+    keyId: KEY.keyId,
     applicationVersion: APP_VERSION,
     // Default seams: a fresh random receipt ID and salt for this attempt.
   });
@@ -466,8 +470,15 @@ test("manifest, version and signer configuration failures: NO_RECEIPT with nothi
   const second = await makeKey("active");
   for (const config of [
     { manifest: manifestOf(RETIRED) },
-    { manifest: manifestOf(KEY, second) },
     { manifest: null },
+    // Task 8.4: the configured key ID must name exactly one active key.
+    { keyId: second.keyId },
+    { keyId: RETIRED.keyId },
+    { keyId: "" },
+    { keyId: null },
+    { keyId: "not-a-key-id" },
+    { keyId: `${KEY.keyId}=` },
+    { manifest: manifestOf(KEY, { ...KEY, entry: { ...KEY.entry } }) },
     { applicationVersion: "A".repeat(40) },
     { applicationVersion: null },
   ]) {
@@ -489,6 +500,7 @@ test("manifest, version and signer configuration failures: NO_RECEIPT with nothi
       store,
       createSigner,
       manifest: MANIFEST,
+      keyId: KEY.keyId,
       applicationVersion: APP_VERSION,
     });
     failed(await instance.create(request()), RECEIPT_FAILURES.NO_RECEIPT);
@@ -496,7 +508,71 @@ test("manifest, version and signer configuration failures: NO_RECEIPT with nothi
   }
 });
 
-test("the signer is configured with the manifest's single active key ID", async () => {
+test("two active keys: each configured key ID signs with its own key only", async () => {
+  const second = await makeKey("active", "2030-06-01T00:00:00.000Z");
+  const manifest = manifestOf(RETIRED, KEY, second);
+  for (const [selected, other] of [
+    [KEY, second],
+    [second, KEY],
+  ]) {
+    const received = [];
+    const store = memoryStore();
+    const kms = mockKms(selected);
+    const { instance } = service({
+      store,
+      manifest,
+      keyId: selected.keyId,
+      kms: {
+        ...kms,
+        createSigner: (keyId) => {
+          received.push(keyId);
+          return kms.createSigner(keyId);
+        },
+      },
+    });
+    const result = await instance.create(request());
+    assert.equal(result.ok, true);
+    assert.deepEqual(received, [selected.keyId]);
+    assert.equal(result.value.envelope.signature.key_id, selected.keyId);
+    assert.equal(result.value.envelope.payload.signing.key_id, selected.keyId);
+    assert.equal(store.log.inserts, 1);
+    // The other active key's signature under this configuration is refused.
+    const wrong = memoryStore();
+    const { instance: mismatched } = service({
+      store: wrong,
+      manifest,
+      keyId: selected.keyId,
+      kms: mockKms(other),
+    });
+    failed(await mismatched.create(request()), RECEIPT_FAILURES.NO_RECEIPT);
+    assert.equal(wrong.log.inserts, 0);
+  }
+});
+
+test("two active keys: a valid envelope signed by the other key under its own ID is NO_RECEIPT with no insert", async () => {
+  const second = await makeKey("active", "2030-06-01T00:00:00.000Z");
+  const manifest = manifestOf(KEY, second);
+  const foreignSigner = mockKms(second).createSigner(second.keyId);
+  const store = memoryStore();
+  const requested = [];
+  const instance = createAuthenticatedReceiptService({
+    store,
+    createSigner: (keyId) => {
+      requested.push(keyId);
+      return foreignSigner;
+    },
+    manifest,
+    keyId: KEY.keyId,
+    applicationVersion: APP_VERSION,
+    seams: seams(),
+  });
+  failed(await instance.create(request()), RECEIPT_FAILURES.NO_RECEIPT);
+  assert.deepEqual(requested, [KEY.keyId]);
+  assert.equal(store.log.inserts, 0);
+  assert.equal(store.rows.length, 0);
+});
+
+test("the signer is configured with the configured active key ID", async () => {
   const received = [];
   createAuthenticatedReceiptService({
     store: memoryStore(),
@@ -505,6 +581,7 @@ test("the signer is configured with the manifest's single active key ID", async 
       return { sign: async () => ({ ok: false }) };
     },
     manifest: MANIFEST,
+    keyId: KEY.keyId,
     applicationVersion: APP_VERSION,
   });
   assert.deepEqual(received, [KEY.keyId]);
@@ -740,6 +817,7 @@ test("a hostile signer that mutates its envelope after validation cannot change 
       },
     }),
     manifest: MANIFEST,
+    keyId: KEY.keyId,
     applicationVersion: APP_VERSION,
     seams: seams(),
   });
@@ -795,6 +873,7 @@ test("a malformed signer envelope is NO_RECEIPT with no insert", async () => {
       store,
       createSigner: () => ({ sign: async () => ({ ok: true, value: bad }) }),
       manifest: MANIFEST,
+      keyId: KEY.keyId,
       applicationVersion: APP_VERSION,
     });
     failed(await instance.create(request()), RECEIPT_FAILURES.NO_RECEIPT);
