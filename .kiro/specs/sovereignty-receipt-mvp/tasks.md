@@ -130,12 +130,13 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 
 ## 4. Add authentication and the secure database foundation
 
-- [ ] **4.1 Configure verified email authentication.**
+- [x] **4.1 Configure verified email authentication.**
   - **Depends on:** 3.2.
   - Enable Amplify Gen 3 email/password auth, require email verification, set trusted preview/production origins, and use non-enumerating account behavior where supported.
   - Add sign-up, verify, sign-in, sign-out, and expired-session handling only. Server authorization must call Amplify Auth `getUser()` or the current documented authoritative equivalent before deriving an owner.
   - **Validate:** Unverified email cannot establish an accepted authenticated session; verified User A and User B can sign in independently.
   - **Reopened 2027-01-01:** on deployed environments, sign-out does not remove the `__Host-` session cookie, because the deletion header lacks `Secure`. Fix in PR #48. Evidence: docs/evidence/release/release-1-preview.md. Closes after the fix passes a live preview check.
+  - **Closed again (2027-01-01):** on the deployed preview (deployment `kre6hwdt6k`, source `3d190e6267a197935679833a57d7025ca1886710`), sign-out removes the `__Host-` session cookie on desktop and in a mobile viewport: the sign-out response carries `Path=/`, `Secure`, a 1970 expiry and no `Domain`, the backend revokes the session, and an ended session can sign out and return to guest mode. Evidence: `docs/evidence/auth/sign-out-host-cookie-fix-live.md`.
 
 - [x] **4.2 Create the receipt and usage-counter migrations.**
   - **Depends on:** 4.1.
