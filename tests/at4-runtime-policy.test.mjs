@@ -37,7 +37,7 @@ import { KMS_KEY_ARN_ENV } from "../lib/server/receipt-runtime.mjs";
 
 const NOW = Date.parse("2027-01-02T10:00:00.000Z");
 const TOKEN = "A".repeat(21) + "b".repeat(22); // 43 characters
-const ACCOUNT = "111122223333";
+const ACCOUNT = "4".repeat(12);
 const PREVIEW_ARN = `arn:aws:kms:eu-west-1:${ACCOUNT}:key/11111111-1111-4111-8111-111111111111`;
 const PRODUCTION_ARN = `arn:aws:kms:eu-west-1:${ACCOUNT}:key/22222222-2222-4222-8222-222222222222`;
 const BRANCH = `arn:aws:amplifygen3:eu-west-1:${ACCOUNT}:app/sovereignty-receipt/environment/preview/branch/source-upload`;
