@@ -1,6 +1,6 @@
 # Task 11.1: twice-daily public health monitor. It calls only the public
 # health endpoint, with no checkout, no action, no secret and no token.
-# The Task 13.3 release candidate adds the production health URL.
+# The production URL exists only after Task 14.4; the Task 14.5 evidence PR adds the production health target.
 name: health-monitor
 
 on:

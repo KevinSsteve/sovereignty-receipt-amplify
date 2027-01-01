@@ -24,13 +24,13 @@
   - the logger's route and event allowlists gained exactly `/api/health` and `health.check`. Its field list is unchanged.
 - **Monitor** (`.github/workflows/health-monitor.yml`):
   - it runs on `schedule` (`17 6,18 * * *`) and `workflow_dispatch`;
-  - `permissions: {}`, concurrency group `health-monitor`, `timeout-minutes: 5`, `runs-on: ubuntu-24.04`;
+  - `permissions: {}`, concurrency group `health-monitor`, `timeout-minutes: 10`, `runs-on: ubuntu-24.04`;
   - it has one `run` step. There is no `uses:` line, no checkout and no secret;
-  - it calls each target with `curl --max-time 30 --retry 2 --retry-delay 20`. It fails unless the status is `200` and the body is exactly `{"status":"ok"}`, and it prints only the target and `pass` or `fail`;
-  - the only target is `https://preview-ubad--sovereignty-receipt.amplify.app/api/health`. The Task 13.3 release candidate adds the production URL, which does not exist yet (see the Phase B reads);
-  - the script was run locally against a local HTTP server. It gave `pass` with exit 0 for the exact body, and `fail` with exit 1 for a 404.
+  - it makes up to three attempts per target, 65 seconds apart, each with `curl --max-time 30` into its own temporary file (no `--retry`; see R1). It fails unless one attempt gets status `200` and exactly `{"status":"ok"}`, and it prints only `<target> pass|fail (attempt N of 3)`;
+  - the only target is `https://preview-ubad--sovereignty-receipt.amplify.app/api/health`. The production URL exists only after Task 14.4; the Task 14.5 evidence PR adds the production health target. (see the Phase B reads);
+  - a behavioral test runs the script with bash against local servers (see R1).
 
-## Tests (`tests/health-probe.test.mjs`, 11 tests)
+## Tests (`tests/health-probe.test.mjs`, 12 tests)
 
 - `200` with the exact body and the three headers. `503` with the exact body for a failed, throwing or non-`true` probe, and for a probe that hangs past the timeout.
 - A second call inside 6 hours makes no database call, and the probe runs again after 6 hours.
@@ -40,7 +40,7 @@
 - The probe issues only `select 1 as ready`, with no parameters and the admission timeouts. The connector is created once. The connection closes on success, on a bad result, on a query error and on an `end()` error. A connector failure gives not ready.
 - No top-level work, no table and one `.query(` call.
 - The route imports only the health module. The full transitive import graph is pinned, and no file in it is a Bedrock, KMS, Auth, admission, guest or receipt module.
-- The workflow: both triggers, `permissions: {}`, no `uses:`, no `secrets.` or token, no checkout, only the preview URL, the curl bounds, the exact body check, and only the `pass` or `fail` output.
+- The workflow: both triggers, `permissions: {}`, no `uses:`, no `secrets.` or token, no checkout, only the preview URL, the curl bound, no `--retry`, three attempts with one output file each and `sleep 65`, the exact body check, and the one output line. The behavioral script test is described under R1.
 
 **Existing guards changed narrowly.** Each previously refused any `lib/server` import or any SQL outside the admission and receipt modules. Each now accepts exactly the health route importing exactly `lib/server/health-probe.mjs`, and exactly its one `select 1` and its one `.query(HEALTH_SQL)`:
 - `tests/authenticated-receipt-guards.test.mjs` (the route imports, and the SQL-only-in-store check);
@@ -84,6 +84,15 @@ No guard pinned the old liveness-only body.
 
   All groups use the `STANDARD` class. Two groups never expire, `build` and `preview/runtime-logs.local`. Task 11.2 bounds them.
 - **`app get`:** 0.3417 BCU-hours this month, last used 2027-01-01T17:15Z.
+
+## Review corrections (2027-01-01)
+
+- **R1, monitor retry.** With `--output -` and `--retry`, curl kept the first (503) body on stdout and appended the retried body, so a retry that passed still read `{"status":"unavailable"}{"status":"ok"}` and failed. Also, a 20-second retry delay falls inside the 60-second failure cache, so a retry could never see a new probe result. The script now makes up to three separate attempts. Each writes to its own temporary file, and the attempts are 65 seconds apart, longer than the failure cache and enough for a sleeping database to wake. It prints one line, `<target> pass|fail (attempt N of 3)`, and `timeout-minutes` is 10. A behavioral test runs the workflow's own script with bash against local servers, with `sleep` a no-op: 503 then 200 passes on attempt 2; always 503 (exactly 3 requests), a wrong body, and nothing listening each fail after 3 attempts with exit 1.
+- **R2, anonymous page views.** `app/page.tsx` called `getAuthenticatedIdentity()` on every render, and with an empty cookie jar that makes one `GET /auth/get-session`. So every cookie-less view of `/` called the backend, which on Basic may keep it awake (F4). The page now counts the documented session cookies first and looks up the session only when one is present, as `/api/infer` already does (pipeline stage 5). `/signin` is unchanged.
+  - New guard: `getAuthenticatedIdentity()` is called exactly once in `app/page.tsx`, and only when `sessionCookieCount > 0`.
+  - Local check on the production build, with the backend URL pointed at a local counting server that answers `/auth/get-session` with 200 and `null`. `GET /` with no cookie made 0 backend requests and showed the guest text. `GET /` with a synthetic `__Host-amplifygen3.session_token` cookie made exactly 1 `get-session` request and showed "Your session has ended".
+  - Mutation (the unconditional lookup restored): the guard failed, and the local check showed 1 `get-session` request for the cookie-less view. The file was restored and checked by SHA-256.
+- **R3.** The production URL exists only after Task 14.4; the Task 14.5 evidence PR adds the production health target.
 
 ## Still open for the live check (Task 11.1)
 
