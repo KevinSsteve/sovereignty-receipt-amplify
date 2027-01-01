@@ -1,8 +1,8 @@
 # Production dependency risk review: Better Auth phone-number advisory
 
-**Status:** proposed; effective only when the Product Owner records the decision in Task 14.1
+**Status:** accepted for production with the six conditions in section 4, by Product Owner decision of 2027-01-01, recorded in Task 14.1
 
-This review does not record an acceptance. Until Task 14.1 records a decision, production stays blocked by [`dependency-risk-acceptance.md`](dependency-risk-acceptance.md), which covers development and `preview` only.
+The Product Owner accepted option A on 2027-01-01 (section 5). The acceptance is binding only together with the six conditions in section 4. [`dependency-risk-acceptance.md`](dependency-risk-acceptance.md) still covers development and `preview` only. The Product Owner marks Task 14.1 complete later, through a final approval commit.
 
 ## 1. Facts
 
@@ -52,4 +52,18 @@ The upstream fix exists, but no official Amplify Auth release has adopted it.
 
 ## 5. Decision
 
-Not recorded. The Product Owner records it in Task 14.1.
+**Option A, accepted on 2027-01-01.** In the Product Owner's words: "Aprovo a opção A". The six conditions in section 4 are binding.
+
+## 6. Recheck for condition 2 (Task 14.1, 2027-01-01 17:01 UTC)
+
+- **npm registry (read-only):**
+  - `@aws-amplifygen3/auth-js` latest `1.0.0`. It is the only release besides `0.0.1`, and it depends on `better-auth` `1.7.7` exactly (also `tslib` 2.8.1, `@smithy/core` ^3, `@smithy/signature-v4`, `@aws-crypto/sha256-js` ^5.2.0, `@simplewebauthn/browser` 13.3.0, `@aws-sdk/credential-providers` ^3).
+  - `@aws-amplifygen3/db-js` latest `1.0.0`, which depends on `@aws-amplifygen3/auth-js` `1.0.0` exactly.
+  - `better-auth` latest `1.7.32`; its dist-tags include `release-1.6` 1.6.35, `release-1.4` 1.4.22 and `beta` 1.8.0-beta.13.
+  - So the fix exists upstream, but no official Amplify Auth release has adopted it. Condition 3 is not yet actionable.
+- **GitHub advisories for `better-auth` whose range includes 1.7.7** (`gh api advisories?ecosystem=npm&affects=better-auth@1.7.7`):
+  - [GHSA-q747-mqgr-4gh7](https://github.com/better-auth/better-auth/security/advisories/GHSA-q747-mqgr-4gh7): severity high, CVE-2026-141323, published 2026-12-22, not withdrawn. The vulnerable range is `>=0.4.12-beta.7 <1.7.16` (and `>=1.8.0-beta.0 <1.8.0-beta.5`). It is patched in 1.7.16 and 1.8.0-beta.5.
+  - GHSA-vr8j-hjfq-3p96: medium, **withdrawn** on 2026-12-22 as a duplicate of GHSA-q747-mqgr-4gh7.
+  - No other advisory affects 1.7.7.
+- **`npm audit` on R2** (`3d190e6267a197935679833a57d7025ca1886710`, clean export): 3 high, no critical. All three entries (`better-auth`, `@aws-amplifygen3/auth-js`, `@aws-amplifygen3/db-js`) are GHSA-q747-mqgr-4gh7.
+- **Result:** no new high or critical advisory affects the installed versions, so condition 4 does not block.

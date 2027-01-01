@@ -529,13 +529,14 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 
 _(Amended 2026-12-31: release model.)_ Tasks 14.1 and 14.2 are one-time prerequisites done for Release 1. Each later release repeats Tasks 14.3–14.5 from its own approved commit. The ordered AWS write steps and their authorizations are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md).
 
-- [ ] **14.1 Obtain explicit human approval for production prerequisites.**
+- [x] **14.1 Obtain explicit human approval for production prerequisites.**
   - **Depends on:** 12.3, 13.3.
   - Present the release-candidate commit, preview acceptance evidence, unresolved-assumption status, expected resources/cost, and rollback plan.
   - Do not create or change production resources until approval is recorded.
   - _(Amended 2026-12-31.)_ Record the Better Auth production decision from [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md). No production deployment happens without a recorded decision.
   - _(Amended 2026-12-31.)_ For Release 1 this approval may run before Tasks 12.3 and 13.3 complete. It then presents the current `main` commit and the preview evidence available at that time, and authorizes only the Task 14.2 prerequisites. The Release 1 deployment still requires Tasks 12.3, 13.3 and 14.3.
   - **Validate:** Approval explicitly authorizes only Task 14.2 prerequisites and preserves the prohibition on deploying application code or a live backend before Task 14.3 completes.
+  - **Approved 2027-01-01:** the Product Owner approved Task 14.1 for the Task 14.2 prerequisites only (P-1, P-3, P-4, P-5, P-6 without the version, and P-14). Better Auth option A is recorded. No production deployment happens before Task 14.3. See [`docs/release/task-14-1-production-prerequisites-approval.md`](../../../docs/release/task-14-1-production-prerequisites-approval.md).
 
 - [ ] **14.2 Prepare non-application production prerequisites and public evidence.**
   - **Depends on:** 14.1.
