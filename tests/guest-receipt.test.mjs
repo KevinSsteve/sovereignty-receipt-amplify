@@ -9,6 +9,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import {
+  canonicalizeReceiptPayloadV2,
+  payloadHashFromCanonicalBytes,
+} from "../lib/crypto/canonical-payload.mjs";
 import { verifyContentBinding } from "../lib/crypto/content-binding.mjs";
 import { verifyReceipt } from "../lib/crypto/receipt-verifier.mjs";
 import {
@@ -431,6 +435,29 @@ test("two active keys: the guest service signs with the configured key only", as
   });
 });
 
+test("two active keys: a guest envelope signed by the other key under its own ID is NO_RECEIPT", async () => {
+  // A fully valid guest envelope, signed by the second active key under
+  // its own key ID, returned by a signer wired to the selected key.
+  const { instance: second } = guestService({
+    keyId: SECOND.keyId,
+    kms: mockKms(SECOND),
+  });
+  const foreign = (await second.create(guestInput())).value.envelope;
+  assert.equal((await verifyReceipt(foreign, MANIFEST)).verified, true);
+  const instance = createGuestReceiptService({
+    createSigner: () => ({
+      sign: async () => ({ ok: true, value: foreign }),
+    }),
+    manifest: MANIFEST,
+    keyId: KEY.keyId,
+    applicationVersion: APP_VERSION,
+  });
+  assert.deepEqual(await instance.create(guestInput()), {
+    ok: false,
+    error: GUEST_RECEIPT_FAILURES.NO_RECEIPT,
+  });
+});
+
 test("missing, unknown, malformed or retired key IDs: NO_RECEIPT with nothing sent", async () => {
   const unknown = await makeKey("active");
   for (const keyId of [
@@ -495,8 +522,8 @@ test("a valid but stale or chained envelope is refused", async () => {
     ok: false,
     error: GUEST_RECEIPT_FAILURES.NO_RECEIPT,
   });
-  // isExactGuestEnvelope refuses a chained payload and a mismatched hash.
-  // A fresh payload (default seams: new receipt ID, salt and time).
+  // isExactGuestEnvelope refuses a stale envelope against a fresh payload
+  // (default seams: new receipt ID, salt and time) and a missing envelope.
   const built = await buildGuestReceiptPayload({
     ...guestInput(),
     applicationVersion: APP_VERSION,
@@ -504,6 +531,126 @@ test("a valid but stale or chained envelope is refused", async () => {
   });
   assert.equal(await isExactGuestEnvelope(stale, built.value.payload), false);
   assert.equal(await isExactGuestEnvelope(null, built.value.payload), false);
+});
+
+test("isExactGuestEnvelope: exact guest envelope only; chained, hash or key mismatches refused", async () => {
+  const built = await buildGuestReceiptPayload({
+    ...guestInput(),
+    applicationVersion: APP_VERSION,
+    keyId: KEY.keyId,
+  });
+  const payload = built.value.payload;
+  const hashOf = async (p) => {
+    const canonical = canonicalizeReceiptPayloadV2(p);
+    return canonical.ok
+      ? payloadHashFromCanonicalBytes(canonical.value.bytes)
+      : "H".repeat(42) + "A";
+  };
+  const envelopeOf = async (p, overrides = {}) => ({
+    payload: p,
+    receipt_hash: await hashOf(p),
+    signature: { key_id: p.signing.key_id },
+    ...overrides,
+  });
+  // The exact envelope for this payload passes.
+  assert.equal(
+    await isExactGuestEnvelope(await envelopeOf(payload), payload),
+    true,
+  );
+  // A chained payload is refused even when it is the payload built.
+  const chained = {
+    ...payload,
+    chain_scope: "user",
+    sequence: 1,
+    previous_receipt_hash: null,
+  };
+  assert.equal(
+    await isExactGuestEnvelope(await envelopeOf(chained), chained),
+    false,
+  );
+  // A schema-valid chained payload fails only the chain check.
+  assert.equal(canonicalizeReceiptPayloadV2(chained).ok, true);
+  const sequenced = { ...payload, sequence: 2 };
+  assert.equal(
+    await isExactGuestEnvelope(await envelopeOf(sequenced), sequenced),
+    false,
+  );
+  // A receipt hash that does not match the canonical payload is refused.
+  assert.equal(
+    await isExactGuestEnvelope(
+      await envelopeOf(payload, { receipt_hash: "H".repeat(42) + "A" }),
+      payload,
+    ),
+    false,
+  );
+  // A signature key ID other than the payload's signing key is refused.
+  assert.equal(
+    await isExactGuestEnvelope(
+      await envelopeOf(payload, { signature: { key_id: SECOND.keyId } }),
+      payload,
+    ),
+    false,
+  );
+});
+
+// ---------------- stage 5 fails closed on the session probe ----------------
+
+for (const [label, probe] of [
+  ["true", true],
+  ["1", 1],
+  ['"true"', "true"],
+  ["{}", {}],
+  ["undefined", undefined],
+  ["null", null],
+  ['"false"', "false"],
+  ["0", 0],
+]) {
+  test(`a session probe of ${label} is a present session: lookup, then 401 unless verified`, async () => {
+    for (const verified of [false, true]) {
+      const { deps, calls } = fakeDeps({
+        session: verified ? "verified" : "invalid",
+      });
+      const probed = {
+        ...deps,
+        auth: Object.freeze({
+          async hasSessionCookie() {
+            return probe;
+          },
+          lookupVerifiedUser: deps.auth.lookupVerifiedUser,
+        }),
+      };
+      const { request, calls: requestCalls } = viewRequest();
+      const outcome = await runReceiptPreInvocationPipeline(
+        request,
+        probed,
+        fakeReadiness(true).readiness,
+      );
+      assert.equal(calls.lookup.length, 1, "the lookup always runs");
+      assert.equal(requestCalls.guestSourceReads, 0, "never a guest");
+      if (verified) {
+        assert.equal(outcome.ok, true);
+        assert.deepEqual(outcome.actor, {
+          type: "authenticated",
+          userId: OWNER,
+        });
+      } else {
+        assert.deepEqual(outcome, failed(PIPELINE_FAILURES.INVALID_SESSION));
+        assert.equal(calls.admit.length, 0);
+      }
+    }
+  });
+}
+
+test("only an exact false probe means no session (guest)", async () => {
+  const { deps, calls } = fakeDeps({ session: "none" });
+  const outcome = await runReceiptPreInvocationPipeline(
+    viewRequest().request,
+    deps,
+    fakeReadiness(true).readiness,
+  );
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(outcome.actor, { type: "guest" });
+  assert.equal(calls.lookup.length, 0);
 });
 
 test("the guest service refuses a signed-in actor or extra input", async () => {

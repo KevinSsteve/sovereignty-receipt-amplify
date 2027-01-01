@@ -225,7 +225,7 @@ test("receipt-or-nothing: only /api/infer reaches inference, and only through th
   }
   assert.doesNotMatch(code("app/page.tsx"), /\.answer\b|\banswer\s*[:=]/);
   assert.equal(
-    code("app/infer-form.tsx").match(/\boutcome\.answer\b/g).length,
+    code("app/infer-form.tsx").match(/\bsuccess\.answer\b/g).length,
     1,
     "the form renders only the answer read by readInferResponse",
   );

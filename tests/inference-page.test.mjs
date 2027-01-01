@@ -16,8 +16,12 @@ import {
   INFER_ENDPOINT,
   MAX_PROMPT_BYTES,
   USAGE_LIMITS,
+  DOWNLOAD_URL_LIFETIME_MS,
+  INITIAL_PAGE_STATE,
   buildInferRequest,
   errorView,
+  nextPageState,
+  sessionViewFrom,
   isSubmittablePrompt,
   readInferResponse,
   receiptDownload,
@@ -274,9 +278,17 @@ test("the form sends exactly one fetch, built by buildInferRequest, with no retr
   const form = code(FORM);
   assert.match(read(FORM), /^"use client";$/m);
   assert.equal(form.match(/\bfetch\(/g).length, 1);
-  assert.match(form, /const \{ url, init \} = buildInferRequest\(prompt\);/);
+  assert.match(form, /const sent = prompt;/);
+  assert.match(form, /const \{ url, init \} = buildInferRequest\(sent\);/);
   assert.match(form, /await fetch\(url, init as RequestInit\)/);
-  assert.doesNotMatch(form, /setInterval|setTimeout|retry|while \(|for \(/i);
+  assert.doesNotMatch(form, /setInterval|retry|while \(|for \(/i);
+  // One timer only: the delayed revocation of the download's object URL.
+  assert.equal(form.match(/setTimeout\(/g).length, 1);
+  assert.match(
+    form,
+    /setTimeout\(\(\) => URL\.revokeObjectURL\(href\), DOWNLOAD_URL_LIFETIME_MS\);/,
+  );
+  assert.equal(form.match(/revokeObjectURL\(/g).length, 1, "never at once");
   assert.doesNotMatch(form, /XMLHttpRequest|WebSocket|EventSource|axios/);
   // Submit is disabled while pending and while the prompt is not sendable.
   assert.match(
@@ -285,19 +297,57 @@ test("the form sends exactly one fetch, built by buildInferRequest, with no retr
   );
   assert.match(form, /<button type="submit" disabled=\{!canSubmit\}>/);
   assert.match(form, /if \(!canSubmit\) \{\s*return;\s*\}/);
-  // The answer is rendered as text, never as HTML.
-  assert.match(form, /\{outcome\.answer\}/);
+  // The answer and the sent prompt are rendered as text, never as HTML.
+  assert.match(form, /\{success\.answer\}/);
+  assert.match(form, /\{success\.prompt\}/);
+  // The textarea has no name (a native submission before hydration carries
+  // no prompt) and is read-only while a request is pending.
+  const textarea = form.slice(
+    form.indexOf("<textarea"),
+    form.indexOf("/>", form.indexOf("<textarea")),
+  );
+  assert.doesNotMatch(textarea, /\bname=/);
+  assert.match(textarea, /readOnly=\{pending\}/);
+  assert.doesNotMatch(form, /\bname="prompt"/);
+  // The page state comes only from nextPageState; nothing clears a success.
+  assert.match(form, /useReducer\(/);
+  assert.doesNotMatch(
+    form,
+    /setOutcome|setSuccess|success: null|dispatch\(\{ type: "reset"/,
+  );
+  assert.equal(form.match(/dispatch\(\{ type: "submit" \}\)/g).length, 1);
+  // Links to /verify open in a new tab, so the page keeps its result.
+  for (const path of [FORM, PAGE]) {
+    const links = [...code(path).matchAll(/<Link\s+href="\/verify"[^>]*>/g)];
+    assert.ok(links.length >= 1, path);
+    for (const [link] of links) {
+      assert.match(link, /target="_blank"/, path);
+      assert.match(link, /rel="noopener noreferrer"/, path);
+    }
+  }
   // The helper module imports nothing and touches no global state.
   assert.doesNotMatch(code(HELPERS), /\bimport\b|fetch\(|window|document/);
 });
 
-test("the page passes only a boolean to the client form; no identity reaches the client", () => {
+test("the page passes only two booleans to the client form; no identity reaches the client", () => {
   const page = code(PAGE);
   assert.doesNotMatch(read(PAGE), /["']use client["']/);
-  assert.match(page, /<InferForm signedIn=\{signedIn\} \/>/);
   assert.match(
     page,
-    /const signedIn = toPublicSessionView\(identity\)\.authenticated === true;/,
+    /<InferForm signedIn=\{signedIn\} sessionEnded=\{sessionEnded\} \/>/,
+  );
+  assert.match(
+    page,
+    /const authenticated = toPublicSessionView\(identity\)\.authenticated === true;/,
+  );
+  // The ended-session state is detected the way /signin detects it.
+  assert.match(
+    page,
+    /configured && !authenticated \? \(await getSessionCookies\(\)\)\.length : 0;/,
+  );
+  assert.match(
+    page,
+    /const \{ signedIn, sessionEnded \} = sessionViewFrom\(\{\s*configured,\s*authenticated,\s*sessionCookieCount,\s*\}\);/,
   );
   assert.doesNotMatch(page, /email|userId|fetch\(|lib\/server/);
   assert.doesNotMatch(
@@ -339,11 +389,43 @@ test("/api/infer stays the only inference path; the page adds no API route", () 
   );
 });
 
-test("the built client bundle holds no server module or environment variable name", () => {
+// Markers unique to server-only modules. Each must exist in its server
+// module and in no browser-safe module (lib/schema, lib/crypto, lib/ui),
+// which /verify and / legitimately bundle.
+const SERVER_MARKERS = [
+  ["processingRegions", "lib/inference/policy.mjs"],
+  ["policyDecision", "lib/server/authenticated-receipt-payload.mjs"],
+];
+
+test("each server-only bundle marker exists only in its server module", () => {
+  const browserSafe = [
+    ...walk("lib/schema", /\.mjs$/),
+    ...walk("lib/crypto", /\.mjs$/),
+    ...walk("lib/ui", /\.mjs$/),
+  ];
+  assert.ok(browserSafe.length > 5);
+  for (const [marker, module] of SERVER_MARKERS) {
+    assert.ok(read(module).includes(marker), `${marker} in ${module}`);
+    for (const path of browserSafe) {
+      assert.equal(read(path).includes(marker), false, `${marker} in ${path}`);
+    }
+  }
+});
+
+test("the built client bundle holds no server module or environment variable name", (t) => {
   const files = walk(".next/static", /\.js$/);
-  if (files.length === 0) return; // no build output in this checkout
+  if (files.length === 0) {
+    t.skip("no .next/static build output in this checkout");
+    return;
+  }
   const bundle = files.map((path) => read(path)).join("\n");
-  assert.match(bundle, /Download receipt JSON/, "the form is in the bundle");
+  assert.ok(
+    bundle.includes("Download receipt JSON"),
+    "the form is in the bundle",
+  );
+  for (const [marker] of SERVER_MARKERS) {
+    assert.equal(bundle.includes(marker), false, marker);
+  }
   for (const forbidden of [
     "SOVEREIGNTY_",
     "BEDROCK_MODEL_ID",
@@ -362,10 +444,150 @@ test("the built client bundle holds no server module or environment variable nam
     "ConverseCommand",
     "createServerAuth",
     "pg-protocol",
-    'eu-in-region-v1",decision',
   ]) {
     assert.equal(bundle.includes(forbidden), false, forbidden);
   }
+});
+
+// ---------------- page state: a guest never loses a receipt by accident ----------------
+
+const SUCCESS_VIEW = Object.freeze({
+  kind: "success",
+  answer: "A",
+  receipt: { payload: {} },
+  persisted: false,
+});
+const FAILURE_VIEW = errorView("RATE_LIMITED", REQUEST_ID);
+
+test("a new submission and a failure keep the last success; only a new success replaces it", () => {
+  let state = nextPageState(INITIAL_PAGE_STATE, { type: "submit" });
+  assert.deepEqual(state, { pending: true, success: null, failure: null });
+  state = nextPageState(state, {
+    type: "success",
+    view: SUCCESS_VIEW,
+    prompt: PROMPT,
+  });
+  assert.equal(state.pending, false);
+  assert.deepEqual(state.success, { ...SUCCESS_VIEW, prompt: PROMPT });
+  const first = state.success;
+  // A second submission keeps the success on screen.
+  state = nextPageState(state, { type: "submit" });
+  assert.equal(state.pending, true);
+  assert.equal(state.success, first);
+  assert.equal(state.failure, null);
+  // Its failure is shown next to the success, not instead of it.
+  state = nextPageState(state, { type: "failure", view: FAILURE_VIEW });
+  assert.equal(state.pending, false);
+  assert.equal(state.success, first);
+  assert.equal(state.failure, FAILURE_VIEW);
+  // The next submission clears only the failure.
+  state = nextPageState(state, { type: "submit" });
+  assert.equal(state.success, first);
+  assert.equal(state.failure, null);
+  // A new success replaces the old one, with its own sent prompt.
+  state = nextPageState(state, {
+    type: "success",
+    view: { ...SUCCESS_VIEW, answer: "B" },
+    prompt: "second prompt",
+  });
+  assert.equal(state.success.answer, "B");
+  assert.equal(state.success.prompt, "second prompt");
+  assert.ok(Object.isFrozen(state) && Object.isFrozen(state.success));
+  // Unknown events change nothing.
+  assert.equal(nextPageState(state, { type: "reset" }), state);
+  assert.equal(nextPageState(state, undefined), state);
+});
+
+test("the download URL is revoked after a delay, not at once", () => {
+  assert.equal(DOWNLOAD_URL_LIFETIME_MS, 60_000);
+});
+
+test("the guest note says another prompt or leaving discards the guest receipt", () => {
+  const form = read(FORM).replace(/\s+/g, " ");
+  assert.ok(
+    form.includes(
+      "Sending another prompt or leaving this page discards the current guest receipt.",
+    ),
+  );
+  assert.ok(form.includes("Prompt sent"));
+});
+
+// ---------------- ended sessions ----------------
+
+test("sessionViewFrom: an ended session is not presented as guest mode", () => {
+  const view = (configured, authenticated, sessionCookieCount) =>
+    sessionViewFrom({ configured, authenticated, sessionCookieCount });
+  assert.deepEqual(view(true, true, 1), {
+    signedIn: true,
+    sessionEnded: false,
+  });
+  assert.deepEqual(view(true, false, 1), {
+    signedIn: false,
+    sessionEnded: true,
+  });
+  assert.deepEqual(view(true, false, 3), {
+    signedIn: false,
+    sessionEnded: true,
+  });
+  assert.deepEqual(view(true, false, 0), {
+    signedIn: false,
+    sessionEnded: false,
+  });
+  assert.deepEqual(view(false, false, 2), {
+    signedIn: false,
+    sessionEnded: false,
+  });
+  assert.deepEqual(view(false, true, 0), {
+    signedIn: false,
+    sessionEnded: false,
+  });
+  for (const count of [NaN, -1, "1", undefined, 1.5]) {
+    assert.equal(view(true, false, count).sessionEnded, false, String(count));
+  }
+  for (const value of [
+    view(true, true, 1),
+    view(true, false, 1),
+    view(false, false, 0),
+  ]) {
+    assert.deepEqual(Object.keys(value), ["signedIn", "sessionEnded"]);
+    assert.ok(Object.values(value).every((x) => typeof x === "boolean"));
+  }
+});
+
+test("/: an ended session shows 'Your session has ended' with a link to /signin", () => {
+  const form = code(FORM);
+  assert.match(
+    form,
+    /\{signedIn \? \([\s\S]*?\) : sessionEnded \? \([\s\S]*?Your session has ended\.[\s\S]*?<Link href="\/signin">Sign in again<\/Link>[\s\S]*?\) : \(/,
+  );
+  assert.match(
+    form,
+    /export default function InferForm\(\{\s*signedIn,\s*sessionEnded,\s*\}: \{\s*signedIn: boolean;\s*sessionEnded: boolean;\s*\}\)/,
+  );
+});
+
+test("/signin: the sign-out form is offered for an ended session too", () => {
+  const signin = code("app/signin/page.tsx");
+  assert.match(
+    signin,
+    /const expired =\s*configured && !session\.authenticated\s*\? \(await getSessionCookies\(\)\)\.length > 0\s*: false;/,
+  );
+  const forms = signin.match(/<form action=\{signOut\}>/g);
+  assert.equal(forms.length, 2, "verified session and ended session");
+  assert.match(
+    signin,
+    /\{expired \? \(\s*<section aria-labelledby="ended-heading">[\s\S]*?<form action=\{signOut\}>[\s\S]*?<\/section>\s*\) : null\}/,
+  );
+});
+
+test("the lede states the model and Region as the application's declaration", () => {
+  const page = read(PAGE).replace(/\s+/g, " ");
+  assert.ok(
+    page.includes(
+      "The application declares one fixed model and one AWS Region for every request",
+    ),
+  );
+  assert.equal(page.includes("The answer comes from one fixed model"), false);
 });
 
 test("nothing prints to the console and nothing reaches the network", () => {

@@ -12,6 +12,7 @@ import {
 import {
   isFullyVerified,
   selectSigningKey,
+  verifySignedEnvelope,
 } from "../lib/server/receipt-signing-key.mjs";
 import {
   ANSWER,
@@ -23,6 +24,7 @@ import {
   inferenceResult,
   makeKey,
   manifestOf,
+  mockKms,
   seams,
 } from "./helpers/receipt-fixtures.mjs";
 
@@ -375,6 +377,43 @@ test("selectSigningKey: an invalid manifest fails closed for any key ID", async 
   ]) {
     assert.deepEqual(selectSigningKey(bad, active.keyId), MISCONFIGURED);
   }
+});
+
+test("verifySignedEnvelope: a fully valid envelope from the other active key is refused", async () => {
+  const selected = await makeKey("active");
+  const other = await makeKey("active", "2030-06-01T00:00:00.000Z");
+  const manifest = manifestOf(selected, other);
+  const signOwn = async (key) => {
+    const built = await buildAuthenticatedReceiptPayload(
+      {
+        actor: actor(),
+        prompt: PROMPT,
+        result: inferenceResult(),
+        applicationVersion: APP_VERSION,
+        sequence: 1,
+        previousReceiptHash: null,
+        keyId: key.keyId,
+      },
+      seams(),
+    );
+    const signed = await mockKms(key)
+      .createSigner(key.keyId)
+      .sign({ payload: built.value.payload, prompt: PROMPT, response: ANSWER });
+    assert.equal(signed.ok, true);
+    return signed.value;
+  };
+  // Signed by the second key under its own key ID: it fully verifies
+  // against the manifest, so only the selected-key comparison refuses it.
+  const foreign = await signOwn(other);
+  const asSelected = selectSigningKey(manifest, selected.keyId);
+  const asOther = selectSigningKey(manifest, other.keyId);
+  assert.equal(asSelected.ok && asOther.ok, true);
+  assert.notEqual(await verifySignedEnvelope(foreign, asOther.value), null);
+  assert.equal(await verifySignedEnvelope(foreign, asSelected.value), null);
+  // The selected key's own envelope passes.
+  const own = await signOwn(selected);
+  assert.notEqual(await verifySignedEnvelope(own, asSelected.value), null);
+  assert.equal(await verifySignedEnvelope(own, asOther.value), null);
 });
 
 test("isFullyVerified requires every verdict exactly", () => {

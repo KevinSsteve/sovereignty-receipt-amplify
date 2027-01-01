@@ -1,32 +1,50 @@
 import Link from "next/link";
 
 import { toPublicSessionView } from "../lib/auth/core.mjs";
-import { getAuthenticatedIdentity, getBackendConfig } from "../lib/auth/server";
+import {
+  getAuthenticatedIdentity,
+  getBackendConfig,
+  getSessionCookies,
+} from "../lib/auth/server";
+import { sessionViewFrom } from "../lib/ui/inference-client.mjs";
 import InferForm from "./infer-form";
 import styles from "./infer-form.module.css";
 
-// The public inference page (Task 10.2, design section 4.1). The signed-in
-// state comes from the authoritative server-side session lookup; only a
-// boolean reaches the client component. The page itself sends nothing: the
-// client form calls POST /api/infer.
+// The public inference page (Task 10.2, design section 4.1). The session
+// state comes from the authoritative server-side session lookup and, like
+// /signin, the presence of a documented session cookie that no longer
+// verifies (an ended session). Only two booleans reach the client
+// component. The page itself sends nothing: the client form calls
+// POST /api/infer.
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const configured = getBackendConfig() !== null;
   const identity = configured ? await getAuthenticatedIdentity() : null;
-  const signedIn = toPublicSessionView(identity).authenticated === true;
+  const authenticated = toPublicSessionView(identity).authenticated === true;
+  const sessionCookieCount =
+    configured && !authenticated ? (await getSessionCookies()).length : 0;
+  const { signedIn, sessionEnded } = sessionViewFrom({
+    configured,
+    authenticated,
+    sessionCookieCount,
+  });
 
   return (
     <main className="shell">
       <p className="eyebrow">Sovereign AI Cloud · Hackathon MVP</p>
       <h1>Sovereignty Receipt</h1>
       <p className="lede">
-        Ask a question. The answer comes from one fixed model in one AWS Region,
-        with a receipt signed by AWS KMS that anyone can check in the{" "}
-        <Link href="/verify">verifier</Link>. No receipt, no answer.
+        Ask a question. The application declares one fixed model and one AWS
+        Region for every request and returns the answer only with a receipt
+        signed by AWS KMS, which anyone can check in the{" "}
+        <Link href="/verify" target="_blank" rel="noopener noreferrer">
+          verifier (opens in a new tab)
+        </Link>
+        . No receipt, no answer.
       </p>
 
-      <InferForm signedIn={signedIn} />
+      <InferForm signedIn={signedIn} sessionEnded={sessionEnded} />
 
       <section className={styles.limits} aria-labelledby="limits-heading">
         <h2 id="limits-heading">What a receipt proves, and what it does not</h2>

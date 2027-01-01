@@ -4,18 +4,26 @@
 // the answer live in this component's state only: never in the URL, the
 // query string, cookies, localStorage, sessionStorage or analytics. The only
 // request is one same-origin POST /api/infer with a JSON body, sent on an
-// explicit submit, with no automatic retry and no streaming.
+// explicit submit, with no automatic retry and no streaming. The textarea has
+// no name, so a native submission before hydration carries no prompt.
+//
+// A guest receipt is never stored, so the last success stays on screen
+// until a new success replaces it (nextPageState); links to /verify open in
+// a new tab.
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useReducer, useState, type FormEvent } from "react";
 
 import {
   APPLICATION_ID_HEADER,
+  DOWNLOAD_URL_LIFETIME_MS,
+  INITIAL_PAGE_STATE,
   MAX_PROMPT_BYTES,
   USAGE_LIMITS,
   buildInferRequest,
   errorView,
   isSubmittablePrompt,
+  nextPageState,
   readInferResponse,
   receiptDownload,
   receiptSummary,
@@ -28,6 +36,7 @@ type Success = {
   answer: string;
   receipt: Record<string, unknown>;
   persisted: boolean;
+  prompt: string;
 };
 type Failure = {
   kind: "error";
@@ -35,11 +44,34 @@ type Failure = {
   message: string;
   requestId: string | null;
 };
+type PageState = {
+  pending: boolean;
+  success: Success | null;
+  failure: Failure | null;
+};
+type PageEvent =
+  | { type: "submit" }
+  | { type: "success"; view: Omit<Success, "prompt">; prompt: string }
+  | { type: "failure"; view: Failure };
 
-export default function InferForm({ signedIn }: { signedIn: boolean }) {
+const reduce = nextPageState as unknown as (
+  state: PageState,
+  event: PageEvent,
+) => PageState;
+
+export default function InferForm({
+  signedIn,
+  sessionEnded,
+}: {
+  signedIn: boolean;
+  sessionEnded: boolean;
+}) {
   const [prompt, setPrompt] = useState("");
-  const [pending, setPending] = useState(false);
-  const [outcome, setOutcome] = useState<Success | Failure | null>(null);
+  const [state, dispatch] = useReducer(
+    reduce,
+    INITIAL_PAGE_STATE as unknown as PageState,
+  );
+  const { pending, success, failure } = state;
 
   const bytes = utf8ByteLength(prompt);
   const overLimit = bytes > MAX_PROMPT_BYTES;
@@ -50,10 +82,10 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
     if (!canSubmit) {
       return;
     }
-    setPending(true);
-    setOutcome(null);
-    const { url, init } = buildInferRequest(prompt);
-    let next: Success | Failure;
+    const sent = prompt;
+    dispatch({ type: "submit" });
+    const { url, init } = buildInferRequest(sent);
+    let view: Omit<Success, "prompt"> | Failure;
     try {
       const response = await fetch(url, init as RequestInit);
       let body: unknown = undefined;
@@ -62,16 +94,19 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
       } catch {
         body = undefined;
       }
-      next = readInferResponse(
+      view = readInferResponse(
         response.status,
         body,
         response.headers.get(APPLICATION_ID_HEADER),
-      ) as Success | Failure;
+      ) as Omit<Success, "prompt"> | Failure;
     } catch {
-      next = errorView("NETWORK_ERROR") as Failure;
+      view = errorView("NETWORK_ERROR") as Failure;
     }
-    setOutcome(next);
-    setPending(false);
+    if (view.kind === "success") {
+      dispatch({ type: "success", view, prompt: sent });
+    } else {
+      dispatch({ type: "failure", view });
+    }
   }
 
   function download(receipt: unknown) {
@@ -85,7 +120,9 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
-    URL.revokeObjectURL(href);
+    // Revoked later, not at once: some browsers (Safari on iOS) cancel a
+    // download whose object URL is revoked immediately.
+    setTimeout(() => URL.revokeObjectURL(href), DOWNLOAD_URL_LIFETIME_MS);
   }
 
   return (
@@ -97,12 +134,18 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
             You are signed in. Your receipts are stored in your own chain.{" "}
             <Link href="/signin">Account</Link>
           </>
+        ) : sessionEnded ? (
+          <>
+            Your session has ended. <Link href="/signin">Sign in again</Link>,
+            or sign out there to continue as a guest.
+          </>
         ) : (
           <>
             You are using guest mode. Guest receipts are not stored, so download
-            yours to keep it. Guests may send {USAGE_LIMITS.guestPerHour}{" "}
-            prompts per hour. <Link href="/signin">Sign in</Link> to keep a
-            receipt chain.
+            yours to keep it. Sending another prompt or leaving this page
+            discards the current guest receipt. Guests may send{" "}
+            {USAGE_LIMITS.guestPerHour} prompts per hour.{" "}
+            <Link href="/signin">Sign in</Link> to keep a receipt chain.
           </>
         )}{" "}
         The whole service accepts {USAGE_LIMITS.deploymentPerDay} prompts per
@@ -115,10 +158,10 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
         </label>
         <textarea
           id="prompt"
-          name="prompt"
           className={styles.prompt}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
+          readOnly={pending}
           rows={6}
           autoComplete="off"
           spellCheck={false}
@@ -141,30 +184,38 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
         </div>
       </form>
 
-      {outcome?.kind === "error" ? (
+      {failure ? (
         <div className={styles.error} role="alert">
-          <p>{outcome.message}</p>
-          {outcome.requestId ? (
+          <p>{failure.message}</p>
+          {failure.requestId ? (
             <p className={styles.meta}>
-              Request ID: <code>{outcome.requestId}</code>
+              Request ID: <code>{failure.requestId}</code>
+            </p>
+          ) : null}
+          {success ? (
+            <p className={styles.meta}>
+              The previous answer and its receipt are still shown below.
             </p>
           ) : null}
         </div>
       ) : null}
 
-      {outcome?.kind === "success" ? (
+      {success ? (
         <div className={styles.result}>
+          <h3>Prompt sent</h3>
+          <p className={styles.answer}>{success.prompt}</p>
+
           <h3>Answer</h3>
-          <p className={styles.answer}>{outcome.answer}</p>
+          <p className={styles.answer}>{success.answer}</p>
 
           <h3>Receipt</h3>
           <p className={styles.meta}>
-            {outcome.persisted
+            {success.persisted
               ? "Stored in your receipt chain (persisted: true)."
               : "Not stored: this guest receipt exists only in this page. Download it to keep it."}
           </p>
           <dl className={styles.summary}>
-            {receiptSummary(outcome.receipt).map(([name, value]) => (
+            {receiptSummary(success.receipt).map(([name, value]) => (
               <div key={name} className={styles.summaryRow}>
                 <dt>{name}</dt>
                 <dd>
@@ -174,10 +225,12 @@ export default function InferForm({ signedIn }: { signedIn: boolean }) {
             ))}
           </dl>
           <div className={styles.actions}>
-            <button type="button" onClick={() => download(outcome.receipt)}>
+            <button type="button" onClick={() => download(success.receipt)}>
               Download receipt JSON
             </button>
-            <Link href="/verify">Verify a receipt</Link>
+            <Link href="/verify" target="_blank" rel="noopener noreferrer">
+              Verify a receipt (opens in a new tab)
+            </Link>
           </div>
         </div>
       ) : null}

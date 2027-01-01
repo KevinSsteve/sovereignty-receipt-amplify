@@ -549,6 +549,29 @@ test("two active keys: each configured key ID signs with its own key only", asyn
   }
 });
 
+test("two active keys: a valid envelope signed by the other key under its own ID is NO_RECEIPT with no insert", async () => {
+  const second = await makeKey("active", "2030-06-01T00:00:00.000Z");
+  const manifest = manifestOf(KEY, second);
+  const foreignSigner = mockKms(second).createSigner(second.keyId);
+  const store = memoryStore();
+  const requested = [];
+  const instance = createAuthenticatedReceiptService({
+    store,
+    createSigner: (keyId) => {
+      requested.push(keyId);
+      return foreignSigner;
+    },
+    manifest,
+    keyId: KEY.keyId,
+    applicationVersion: APP_VERSION,
+    seams: seams(),
+  });
+  failed(await instance.create(request()), RECEIPT_FAILURES.NO_RECEIPT);
+  assert.deepEqual(requested, [KEY.keyId]);
+  assert.equal(store.log.inserts, 0);
+  assert.equal(store.rows.length, 0);
+});
+
 test("the signer is configured with the configured active key ID", async () => {
   const received = [];
   createAuthenticatedReceiptService({
