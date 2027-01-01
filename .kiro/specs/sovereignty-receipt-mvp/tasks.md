@@ -552,6 +552,7 @@ _(Amended 2026-12-31: release model.)_ Tasks 14.1 and 14.2 are one-time prerequi
   - **Depends on:** 14.2.
   - Add only the production public-key manifest and sanitized prerequisite/policy-comparison evidence to the reviewed release branch.
   - _(Amended 2026-12-31.)_ Add the production key to `public/keys/v1.json` as a second `active` key and keep the preview key (`design.md` Section 6.5). Requires Task 8.4. Later releases repeat this task without a key change unless a key rotates.
+  - _(Amended 2027-01-01: P-2 done early by Product Owner decision, PR #54. Task 14.3 still re-reads GetPublicKey and confirms it matches the committed entry.)_
   - Run all checks from a clean checkout, commit, push, complete review, and merge according to repository policy.
   - Record this final public commit as the only commit approved for the first production application/backend deployment.
   - **Validate:** The public repository at that commit contains all runnable code, `amplify.jsonc`, migrations, tests, README, skill evidence, production public key, and sanitized evidence; it contains no diagnostic route, temporary secret, test hook, special build, alternate invocation path, private material, or uncommitted dependency.
