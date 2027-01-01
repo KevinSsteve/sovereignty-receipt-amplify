@@ -1,0 +1,41 @@
+# Task 11.1: twice-daily public health monitor. It calls only the public
+# health endpoint, with no checkout, no action, no secret and no token.
+# The Task 13.3 release candidate adds the production health URL.
+name: health-monitor
+
+on:
+  schedule:
+    - cron: "17 6,18 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: health-monitor
+  cancel-in-progress: false
+
+jobs:
+  health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the public health endpoints
+        shell: bash
+        run: |
+          set -u
+          failed=0
+          for target in \
+            "https://preview-ubad--sovereignty-receipt.amplify.app/api/health"
+          do
+            body="$(curl --silent --show-error --max-time 30 --retry 2 --retry-delay 20 \
+              --output - --write-out '\n%{http_code}' "$target" 2>/dev/null || true)"
+            status="${body##*$'\n'}"
+            content="${body%$'\n'*}"
+            if [ "$status" = "200" ] && [ "$content" = '{"status":"ok"}' ]; then
+              echo "$target pass"
+            else
+              echo "$target fail"
+              failed=1
+            fi
+          done
+          exit "$failed"

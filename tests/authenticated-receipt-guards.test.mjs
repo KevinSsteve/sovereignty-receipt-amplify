@@ -66,6 +66,13 @@ test("only /api/infer reaches the receipt modules, through the runtime compositi
   );
   for (const path of walk("app")) {
     if (path === ROUTE) continue;
+    if (path === "app/api/health/route.ts") {
+      // Task 11.1: the health route imports exactly the health module.
+      assert.deepEqual(importsOf(path), [
+        "../../../lib/server/health-probe.mjs",
+      ]);
+      continue;
+    }
     assert.doesNotMatch(
       code(path),
       /authenticated-receipt|guest-receipt|receipt-store|receipt-signing-key|kms-receipt-signer|receipt-runtime|infer-handler|lib\/server/,
@@ -130,6 +137,15 @@ test("SQL exists only in the store, and only the two approved statements", () =>
     /\b(select\s+[\w*(]|insert\s+into|update\s+\w+\s+set|delete\s+from|truncate\s|create\s+table|alter\s+table|drop\s+table|pg_advisory)/i;
   for (const path of APP_AND_LIB) {
     if (path === STORE || path === "lib/server/usage-admission.mjs") continue;
+    if (path === "lib/server/health-probe.mjs") {
+      // Task 11.1: the constant readiness probe, and nothing else.
+      assert.equal(code(path).match(sqlish)?.[0], "select 1");
+      assert.match(
+        code(path),
+        /export const HEALTH_SQL = "select 1 as ready";/,
+      );
+      continue;
+    }
     assert.doesNotMatch(code(path), sqlish, path);
   }
   const literals = [...store.matchAll(/`([^`]*)`/g)].map((m) => m[1]);

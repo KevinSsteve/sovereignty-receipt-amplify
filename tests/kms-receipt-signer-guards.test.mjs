@@ -36,6 +36,13 @@ function section(start, end) {
   return adapter.slice(from, to);
 }
 
+const HEALTH_ROUTE = "app/api/health/route.ts";
+// Task 11.1: the health route imports exactly the health module, nothing else.
+const healthRouteImports = () =>
+  [...code(HEALTH_ROUTE).matchAll(/\bfrom\s+["']([^"']+)["']/g)].map(
+    (m) => m[1],
+  );
+
 test("the KMS SDK is imported only by the server adapter, never by client code", () => {
   // Task 8.2: the runtime composition is the one module that imports the
   // adapter (to build the signer factory); nothing imports the SDK itself.
@@ -254,7 +261,11 @@ test("receipt-or-nothing: no app code reaches the signer; /api/infer only via th
         : /kms|createKmsReceiptSigner/i,
       path,
     );
-    if (path !== ROUTE) {
+    if (path === HEALTH_ROUTE) {
+      assert.deepEqual(healthRouteImports(), [
+        "../../../lib/server/health-probe.mjs",
+      ]);
+    } else if (path !== ROUTE) {
       assert.doesNotMatch(code(path), /lib\/server/, path);
     }
   }
