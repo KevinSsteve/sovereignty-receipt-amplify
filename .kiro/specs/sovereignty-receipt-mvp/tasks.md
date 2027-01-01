@@ -26,11 +26,11 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## Critical path to submission (amended 2026-12-31)
 
-*(Amended 2026-12-31: release model, requirement 2.10.)* Production ships in releases. Each release passes the same gate (`design.md` Section 12.5) and needs explicit Product Owner approval. The prerequisite checklist, the acceptance-test status and the ordered AWS write steps are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md). The Better Auth production recommendation is in [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md); it is decided only in Task 14.1.
+_(Amended 2026-12-31: release model, requirement 2.10.)_ Production ships in releases. Each release passes the same gate (`design.md` Section 12.5) and needs explicit Product Owner approval. The prerequisite checklist, the acceptance-test status and the ordered AWS write steps are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md). The Better Auth production recommendation is in [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md); it is decided only in Task 14.1.
 
 Target dates (proposed by the Product Owner; every deployment and live execution still needs its own authorization):
 
-1. **31 December 2026:** Task 8.3 evidence and this amendment merged. *(Actual: the Task 8.3 evidence merged on 1 January 2027, PR #44; this amendment merges when the Product Owner approves it. No later date moves.)*
+1. **31 December 2026:** Task 8.3 evidence and this amendment merged. _(Actual: the Task 8.3 evidence merged on 1 January 2027, PR #44; this amendment merges when the Product Owner approves it. No later date moves.)_
 2. **By 3 January 2027:** Tasks 8.4, 10.1, 10.2 and 9.1 implemented, deployed to preview and checked live.
 3. **2–4 January 2027, in parallel:** Task 14.1 (including the Better Auth decision), the Task 14.2 prerequisites, the U-9 plan evidence, and the AT-4 live denials under the gpt-oss policy (a temporary preview-only harness, as in Task 6.3).
 4. **4–6 January 2027:** the Release 1 gate: Tasks 11.1, 11.2, 11.3, 12.1–12.3 and 13.1–13.3.
@@ -71,7 +71,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - **Depends on:** 1.1.
   - Query and record the current account/project data-retention configuration; do not infer provider behavior from application behavior. Nova 2 Lite is `bedrock-runtime`-only and that control plane exposes no per-model retention signal, so no per-model query is planned.
   - Identify the authoritative evidence required for cross-Region destinations and model invocation logging. Open an AWS Support question if current documentation is ambiguous.
-  - **Validate:** The required evidence sources and preview verification procedure are documented. U-2 stays open until the future cumulative evidence of design section 8.4 is complete (Task 7.4 gates G1 and G5). U-3 stays open until Task 7.4 gate G0 passes. No provider-level zero-retention claim is made. Plan: `docs/evidence/inference/task-7-4-live-validation-plan.md`. *(Later status, 2026-12-31: U-2 is closed for the application runtime path and U-3 is superseded / not applicable, by Task 7.M M5-E; evidence `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`.)*
+  - **Validate:** The required evidence sources and preview verification procedure are documented. U-2 stays open until the future cumulative evidence of design section 8.4 is complete (Task 7.4 gates G1 and G5). U-3 stays open until Task 7.4 gate G0 passes. No provider-level zero-retention claim is made. Plan: `docs/evidence/inference/task-7-4-live-validation-plan.md`. _(Later status, 2026-12-31: U-2 is closed for the application runtime path and U-3 is superseded / not applicable, by Task 7.M M5-E; evidence `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`.)_
 
 - [x] **1.3 Verify the Amplify Gen 3 runtime assumptions.**
   - **Depends on:** 0.2.
@@ -126,15 +126,16 @@ Target dates (proposed by the Product Owner; every deployment and live execution
     - **Reachability:** basic public reachability of preview was proven without a session (`/`, `/api/health`, `/signin`, `/receipts`, `/verify` returned 200).
     - **Header behavior:** tested in preview. `CloudFront-Viewer-Address` was replaced by infrastructure and unaffected by spoofed `X-Forwarded-For` prefixes. `X-Forwarded-For`, `True-Client-IP` and `Forwarded` keep caller values.
     - **U-4:** closed for the current Amplify architecture by Product Owner decision. `CloudFront-Viewer-Address` is the approved guest source. It is normalized and HMAC-pseudonymized in Task 7.2, and any architecture change requires revalidation.
-    - **U-7:** open. The full Bedrock, KMS and database latency is measured, and U-7 closes, in Task 8.3 (Task 7.4 records preliminary admission + Bedrock latency only; ownership updated 2026-12-30). *(Later status, 2026-12-31: U-7 is resolved for the measured workload by Task 8.3; see `docs/evidence/receipts/receipt-failure-and-latency-live.md`.)*
+    - **U-7:** open. The full Bedrock, KMS and database latency is measured, and U-7 closes, in Task 8.3 (Task 7.4 records preliminary admission + Bedrock latency only; ownership updated 2026-12-30). _(Later status, 2026-12-31: U-7 is resolved for the measured workload by Task 8.3; see `docs/evidence/receipts/receipt-failure-and-latency-live.md`.)_
 
 ## 4. Add authentication and the secure database foundation
 
-- [x] **4.1 Configure verified email authentication.**
+- [ ] **4.1 Configure verified email authentication.**
   - **Depends on:** 3.2.
   - Enable Amplify Gen 3 email/password auth, require email verification, set trusted preview/production origins, and use non-enumerating account behavior where supported.
   - Add sign-up, verify, sign-in, sign-out, and expired-session handling only. Server authorization must call Amplify Auth `getUser()` or the current documented authoritative equivalent before deriving an owner.
   - **Validate:** Unverified email cannot establish an accepted authenticated session; verified User A and User B can sign in independently.
+  - **Reopened 2027-01-01:** on deployed environments, sign-out does not remove the `__Host-` session cookie, because the deletion header lacks `Secure`. Fix in PR #48. Evidence: docs/evidence/release/release-1-preview.md. Closes after the fix passes a live preview check.
 
 - [x] **4.2 Create the receipt and usage-counter migrations.**
   - **Depends on:** 4.1.
@@ -320,7 +321,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
       - **U-2:** closed for the application runtime path. The cumulative evidence is design section 8.4: M3 for the direct path, plus the M5-E preview runtime call under effective `none` with logging absent.
       - **U-5:** closed for runtime request-ID correlation (M5-E).
       - **U-3 and G0:** superseded / not applicable for the deployed direct In-Region architecture.
-      - **U-7:** stays open (Task 8.3). *(Later status, 2026-12-31: resolved for the measured workload by Task 8.3; see `docs/evidence/receipts/receipt-failure-and-latency-live.md`.)*
+      - **U-7:** stays open (Task 8.3). _(Later status, 2026-12-31: resolved for the measured workload by Task 8.3; see `docs/evidence/receipts/receipt-failure-and-latency-live.md`.)_
     - No other task changes status because of this migration.
   - **Validate:** M0–M5 all pass; a preview readback confirms the direct In-Region model and no active profile; U-2 closes on the D3 cumulative evidence; U-5 closes on the revised In-Region correlation.
 
@@ -336,7 +337,8 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 
     This prohibition does not cover the direct In-Region synthetic call separately authorized under Task 7.M / M3-C. M3-C used no application route, no runtime role, no Amplify integration and no Nova profile. M3-C does not make G0 pass, and G0 keeps applying to the Nova path until M5 of Task 7.M.
 
-    Since Task 7.M M4 (2026-12-31) the source code targets the direct In-Region model, and since M5-D the deployed preview does too (role, integration and active deployment); no Nova path is deployed any more. By decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E; until then G0 stays administratively `awaiting response`. *(Later status, 2026-12-31: M5-E passed, so G0 and U-3 are now superseded / not applicable; see the notice at the top of this task.)*
+    Since Task 7.M M4 (2026-12-31) the source code targets the direct In-Region model, and since M5-D the deployed preview does too (role, integration and active deployment); no Nova path is deployed any more. By decision D2, G0 and U-3 are formally marked superseded / not applicable only after M5-E; until then G0 stays administratively `awaiting response`. _(Later status, 2026-12-31: M5-E passed, so G0 and U-3 are now superseded / not applicable; see the notice at the top of this task.)_
+
   - **U-2 cumulative evidence (design section 8.4):** no `projectIdentifier` (default project); G1 reads, read-only with the isolated official CLI 2.44.10, the default project (`get-project --project-identifier default`: `id` exactly `default`, `status` exactly `active`, `dataRetention.mode` exactly `inherit`) and the account mode (`get-account-data-retention`: exactly `none`), so the effective mode is `none`; any other value stops, and the project is never updated; Nova 2 Lite runtime-only with no per-model `allowed_modes`; a successful real invocation under `none` (G5); the documented rule that a model requiring retention is blocked. Never run `put-account-data-retention` in this task.
   - **Logging absent:** confirm (G2) that `loggingConfig` is absent/null in each of the six profile Regions (`eu-central-1`, `eu-north-1`, `eu-south-1`, `eu-south-2`, `eu-west-1`, `eu-west-3`). Any existing configuration stops, even with every delivery flag `false`. Recheck the profile (G3).
   - **CloudTrail (G6):** correlate all six successful provider request IDs (1 cold + 5 warm) with CloudTrail `requestID` in `eu-west-1`, checking `eventSource`, `eventName`, `awsRegion`, `eventType`, `managementEvent` and `additionalEventData.inferenceRegion` against the six profile Regions. Poll every 15 seconds, at most 40 times, over one fixed window, with no new invocation; record the first-visible upper bound per call.
@@ -352,7 +354,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
       - the UTC timestamp of the invocation start;
       - `durationMs`, `inputTokens` and `outputTokens`;
       - `stopReason` on success, or the fixed category on failure.
-      It never returns the prompt or the answer.
+        It never returns the prompt or the answer.
     - **Provider request ID:** it never enters the normal logger, the database, a cache or any application storage. It appears only in the authorized harness response, and in the sanitized evidence needed for the correlation.
     - **CloudTrail:** the correlation is done separately by the authorized operator, using the returned provider request ID and timestamp. No CloudTrail permission is added to the runtime role.
     - **Permanent route:** `POST /api/infer` belongs to Task 8.2, after signing and persistence.
@@ -368,7 +370,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - **Complete (2026-12-30) for implementation:** `lib/server/kms-receipt-signer.mjs`. Evidence: `docs/evidence/crypto/kms-signing-adapter-local.md`.
     - **Adapter:** `createKmsReceiptSigner({ keyArn, keyId })`; one `SignCommand` with the key ARN, the exact canonical bytes, `RAW` and `ECDSA_SHA_256`; `maxAttempts` 1; 5 s abort timeout; a strict response check (`KeyId`, algorithm, strict DER, high-S preserved); a strict, deeply frozen envelope; fixed internal categories.
     - **Tested with mocked clients only.** No new KMS signature was created and the adapter was not invoked live. The live semantics come from the existing Task 6.2 vector, which still verifies in Node.js and in the browser against `public/keys/v1.json`.
-    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist. *(Later status (2026-12-31): Task 8.2 implemented and deployed the authenticated receipt-or-nothing route; see `docs/evidence/receipts/authenticated-infer-route-live.md`.)*
+    - **Still for Task 8.2:** composition with the environment and manifest, mapping every signing failure to `NO_RECEIPT`, persistence and the route. `/api/infer` does not exist. _(Later status (2026-12-31): Task 8.2 implemented and deployed the authenticated receipt-or-nothing route; see `docs/evidence/receipts/authenticated-infer-route-live.md`.)_
 
 - [x] **8.2 Add authenticated chain read, insert, and bounded conflict retry.**
   - **Depends on:** 4.3, 8.1.
@@ -381,7 +383,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
     - **Still pending:** the real database, runtime composition, the permanent route and live concurrency.
     - **G0 is superseded / not applicable after Task 7.M M5-E** (no Nova path is deployed). It no longer blocks the deployed preview.
     - **Separately gated:** live deployment, model invocation, KMS signatures, database writes, live concurrency tests and CloudTrail reads each still need their own explicit authorization.
-    - `/api/infer` stays absent until Task 8.2 implements it. Runtime composition and the live database are still pending. *(Later status, 2026-12-31: the route and the runtime composition are implemented locally; see the route-phase progress below.)*
+    - `/api/infer` stays absent until Task 8.2 implements it. Runtime composition and the live database are still pending. _(Later status, 2026-12-31: the route and the runtime composition are implemented locally; see the route-phase progress below.)_
     - **Next:** Task 8.2 is the immediate next implementation task after Task 7.M (M5-E evidence merged), starting with local and mocked work.
     - **Adapted by Task 7.M M4 (2026-12-31):** the payload builder, signer and active-key check now produce and require receipt schema `2.0` (`eu-in-region-v1`); the verifier accepts `1.0` and `2.0`, and a chain may cross from `1.0` to `2.0`. The store, retry and orchestrator were not reimplemented. Evidence: `docs/evidence/inference/in-region-gpt-oss-m4-local.md`.
   - **Historical progress (2026-12-31), local route phase before live acceptance; the task was still open then:**
@@ -391,7 +393,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
     - **Known limits (revised 2026-12-31 after review):** a well-formed ARN of the wrong key is detected only after signing: no answer or receipt is released (`NO_RECEIPT`), but admission and Bedrock have already run. The application version is SHA-shaped only (40 lowercase hex, not all-zero) and is not proven to be a Git commit; manual Amplify deploys have no AWS-native Git attestation.
     - **Receipt-or-nothing:** the answer is returned only with the verified envelope and `persisted: true`, after the insert is confirmed.
     - **Strict boundaries (final review, 2026-12-31):** readiness also requires a complete `importManifestKey` result (a real non-extractable public ECDSA P-256 `CryptoKey`, usage `verify` only) and narrow store and signer products, created once; the signer factory serves only the active key ID. The handler strictly re-reads the runtime's success (exact keys, answer bounds, `validateReceiptEnvelopeV2` copy) before serializing it. This supplements, and does not replace, the service's signature verification and confirmed insert.
-    - **Still pending:** a live `GetPublicKey` fingerprint preflight against the active manifest key, comparing the version with the reviewed head and clean export commit, the preview variables, the real database run, a deployed run of the full path and live concurrency. Each needs its own explicit authorization. *(Later status, 2026-12-31: all of these passed; see the completion record below.)*
+    - **Still pending:** a live `GetPublicKey` fingerprint preflight against the active manifest key, comparing the version with the reviewed head and clean export commit, the preview variables, the real database run, a deployed run of the full path and live concurrency. Each needs its own explicit authorization. _(Later status, 2026-12-31: all of these passed; see the completion record below.)_
   - **Reopened (2026-12-31): the chain stops at 10 receipts.** Defect record: `docs/evidence/receipts/receipt-chain-order-defect.md`.
     - **Found by:** the Task 8.3 latency run on `ggszi78agy`. Requests 1–10 returned 200 with sequences 1–10; request 11 returned 503 `RECEIPT_PERSISTENCE_FAILED`, and exactly 10 rows were stored. Receipt-or-nothing held.
     - **Cause:** `RECEIPT_READ_LATEST_SQL` selected `sequence::text as sequence` and ordered by the bare name `sequence`. PostgreSQL resolves that name to the output column, so the order was textual ("9" after "10"). From 10 receipts on, every attempt targets an existing sequence, and the three-attempt bound ends in `RECEIPT_PERSISTENCE_FAILED`. The unique `(owner_id, sequence)` constraint kept every stored link correct; availability failed.
@@ -424,22 +426,24 @@ Target dates (proposed by the Product Owner; every deployment and live execution
     - **No production fault control:** the only routes are `/api/health` and `/api/infer`; the fault seams are constructor parameters only; production is untouched.
     - **U-7 resolved for the measured workload:** on `5d3hxlyexp`, a first-after-deploy candidate took 3,002 ms, and twenty sequential warm requests had p50 631 ms, p95 861 ms and max 893 ms, all below the 60-second hosting-compute timeout. These are client-observed round trips for one user, one fixed prompt and 36 output tokens; there was no load test, and long outputs were not measured. The worst-case configured timeout budget exceeds 60 seconds; this is recorded as a residual risk.
 
-- [ ] **8.4 Select the signing key per environment.**
+- [x] **8.4 Select the signing key per environment.**
   - **Depends on:** 8.2.
   - Implement `design.md` Section 6.5: the runtime reads `SOVEREIGNTY_SIGNING_KEY_ID` (plaintext, the public key ID) and requires exactly one manifest key with that `key_id` and status `active`, with the fingerprint and import readiness check and no fallback. The verifier keeps accepting every manifest key by `key_id`; the manifest schema is unchanged.
   - Local implementation first, then one preview deployment that sets `SOVEREIGNTY_SIGNING_KEY_ID` to the preview key ID. That deployment needs explicit Product Owner authorization.
   - Must be complete before Task 14.3 adds the production key to the manifest.
   - **Validate:** preview keeps signing with the preview key; a manifest with two active keys works; a missing, unknown or retired key ID fails closed before admission.
   - **Progress (2027-01-01): local implementation done; open until the preview gate.** The runtime reads exactly three variables and selects the key by `SOVEREIGNTY_SIGNING_KEY_ID`, with no fallback; two active synthetic keys each sign under their own ID; missing, malformed, unknown and retired IDs are not ready before admission. The next preview deployment must set `SOVEREIGNTY_SIGNING_KEY_ID` to `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4`. Evidence: `docs/evidence/release/release-1-local.md`.
+  - **Complete (2027-01-01) with live preview evidence:** deployment `1m5drvsg2y` (source `56caa211ac5c9c219777bb0af3bb62fbc8c44a21`) runs with `SOVEREIGNTY_SIGNING_KEY_ID` set to the preview key ID. It signed 2 guest and 2 signed-in receipts with that key. Two active keys are proven locally only and run live at Tasks 14.3 to 14.5. Evidence: `docs/evidence/release/release-1-preview.md`.
 
 ## 9. Complete public verification and export
 
-- [ ] **9.1 Build the anonymous browser verifier.**
+- [x] **9.1 Build the anonymous browser verifier.**
   - **Depends on:** 5.3, 8.1.
   - Add paste/file receipt input, optional predecessor, exact prompt/response checks, separate verdicts, responsive layout, and explicit claim limitations.
   - Keep all uploaded text/receipts in browser memory; do not call an API with them.
   - **Validate:** AT-1 and AT-8 pass on current mobile and desktop browsers; network inspection shows no receipt/text upload.
   - **Progress (2027-01-01): local implementation done; open until the preview gate.** `/verify` runs entirely in the browser with the bundled manifest and makes no request; the real KMS vector and the local v1/v2 vectors (guest and chained) verify; each AT-1 mutation fails; malformed input is a local error; a local headless check passed on mobile and desktop. AT-1 and AT-8 in preview remain. Evidence: `docs/evidence/verify/verify-page-local.md`.
+  - **Complete (2027-01-01) with live preview evidence:** AT-1 and AT-8 passed in headless Chromium on desktop and in a mobile viewport against the preview. The guest, chained and first receipts verified with matching bindings, each AT-1 mutation failed, the page made 0 requests after load, and storage and URL stayed clean. WebKit and a real iOS device were not tested; a real-device check goes to Task 12.2. Evidence: `docs/evidence/release/release-1-preview.md`.
 
 - [ ] **9.2 Build authenticated receipt list and JSON export.**
   - **Depends on:** 4.3, 8.2, 9.1.
@@ -450,18 +454,20 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 
 ## 10. Complete guest receipt behavior
 
-- [ ] **10.1 Sign but do not persist guest receipts.**
+- [x] **10.1 Sign but do not persist guest receipts.**
   - **Depends on:** 7.2, 8.1.
   - Use `chain_scope="none"` and null chain fields; return only after successful signing.
-  - *(Amended 2026-12-31.)* Switch `POST /api/infer` from the authenticated-only entry point to the guest-capable pipeline: guests get no-chain signing and no persistence, under the Task 7.2 limits and receipt-or-nothing. Signed-in users keep the authenticated path unchanged.
+  - _(Amended 2026-12-31.)_ Switch `POST /api/infer` from the authenticated-only entry point to the guest-capable pipeline: guests get no-chain signing and no persistence, under the Task 7.2 limits and receipt-or-nothing. Signed-in users keep the authenticated path unchanged.
   - **Validate:** Valid guest receipt verifies; no guest receipt row exists; signing failure returns no answer.
   - **Progress (2027-01-01): local implementation done; open until the preview gate.** `/api/infer` uses one guest-capable entry point with readiness for both actors; guest receipts are schema 2.0 with `chain_scope` `none`, signed, verified and never stored (zero store calls); an invalid session stays 401. Evidence: `docs/evidence/release/release-1-local.md`.
+  - **Complete (2027-01-01) with live preview evidence:** two guest receipts (`persisted` false, `chain_scope` `none`, null chain fields, preview key) verified in `/verify`, and an ended session got 401 `INVALID_SESSION` and never a guest answer. The database-side search for guest rows and the log search go to Task 11.3 (AT-7). Evidence: `docs/evidence/release/release-1-preview.md`.
 
-- [ ] **10.2 Build the public inference page.**
+- [x] **10.2 Build the public inference page.**
   - **Depends on:** 8.2, 10.1.
   - Build `/` as specified in `design.md` Section 4.1 (amended 2026-12-31). `/api/infer` stays the only inference path; no new API route.
   - **Validate:** a signed-in user and a guest each get an answer with a receipt from `/` on mobile and desktop; the downloaded receipt verifies (in `/verify` once Task 9.1 exists); no prompt or answer appears in the URL, browser storage, logs or analytics; every error shows its fixed message and the application request ID.
   - **Progress (2027-01-01): local implementation done; open until the preview gate.** `/` has the prompt form, the byte count, the fixed error messages with request IDs, the receipt summary and download, and the claim limitation; a local headless check passed on mobile and desktop with a synthetic receipt. The live signed-in and guest checks remain. Evidence: `docs/evidence/release/release-1-local.md`.
+  - **Complete (2027-01-01) with live preview evidence:** a guest and a signed-in user each got an answer with a receipt from `/` on desktop and in a mobile viewport, and the downloaded receipts verified. No prompt or answer appeared in a URL, browser storage or cookie. Fixed error messages with request IDs were shown, including for the ended session. The database-side search and the log search go to Task 11.3 (AT-7). Evidence: `docs/evidence/release/release-1-preview.md`.
 
 ## 11. Complete health, logs, and privacy controls
 
@@ -484,7 +490,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 ## 12. Run the complete quality and security gate
 
 - [ ] **12.1 Run all automated checks from a clean checkout.**
-  - **Depends on:** 9.2, 10.1, 11.3. *(Amended 2026-12-31: runs once per release; 9.2 is required only for the release that includes it.)*
+  - **Depends on:** 9.2, 10.1, 11.3. _(Amended 2026-12-31: runs once per release; 9.2 is required only for the release that includes it.)_
   - Run format, lint, type-check, unit, database integration, browser, build, migration lint, dependency audit, secret scan, and generated-file checks.
   - **Validate:** All pass with documented commands; repository contains no credentials or local state.
 
@@ -496,7 +502,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 - [ ] **12.3 Review claim language across the product.**
   - **Depends on:** 12.2.
   - Search UI, README, comments, article draft, video script, receipt labels, and metadata for “attestation,” “EU-only,” “zero retention,” and equivalent claims.
-  - *(Moved from Task 7.4, 2026-12-31.)* Confirm that no wording presents the application Region as the effective inference Region.
+  - _(Moved from Task 7.4, 2026-12-31.)_ Confirm that no wording presents the application Region as the effective inference Region.
   - **Validate:** Every claim matches `design.md` Section 14 and includes the global CDN, CloudTrail, key trust, chain completeness, and AWS retention boundaries where relevant.
 
 ## 13. Finish the public repository deliverables
@@ -520,14 +526,14 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 
 ## 14. Approve and deploy production in strict order
 
-*(Amended 2026-12-31: release model.)* Tasks 14.1 and 14.2 are one-time prerequisites done for Release 1. Each later release repeats Tasks 14.3–14.5 from its own approved commit. The ordered AWS write steps and their authorizations are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md).
+_(Amended 2026-12-31: release model.)_ Tasks 14.1 and 14.2 are one-time prerequisites done for Release 1. Each later release repeats Tasks 14.3–14.5 from its own approved commit. The ordered AWS write steps and their authorizations are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md).
 
 - [ ] **14.1 Obtain explicit human approval for production prerequisites.**
   - **Depends on:** 12.3, 13.3.
   - Present the release-candidate commit, preview acceptance evidence, unresolved-assumption status, expected resources/cost, and rollback plan.
   - Do not create or change production resources until approval is recorded.
-  - *(Amended 2026-12-31.)* Record the Better Auth production decision from [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md). No production deployment happens without a recorded decision.
-  - *(Amended 2026-12-31.)* For Release 1 this approval may run before Tasks 12.3 and 13.3 complete. It then presents the current `main` commit and the preview evidence available at that time, and authorizes only the Task 14.2 prerequisites. The Release 1 deployment still requires Tasks 12.3, 13.3 and 14.3.
+  - _(Amended 2026-12-31.)_ Record the Better Auth production decision from [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md). No production deployment happens without a recorded decision.
+  - _(Amended 2026-12-31.)_ For Release 1 this approval may run before Tasks 12.3 and 13.3 complete. It then presents the current `main` commit and the preview evidence available at that time, and authorizes only the Task 14.2 prerequisites. The Release 1 deployment still requires Tasks 12.3, 13.3 and 14.3.
   - **Validate:** Approval explicitly authorizes only Task 14.2 prerequisites and preserves the prohibition on deploying application code or a live backend before Task 14.3 completes.
 
 - [ ] **14.2 Prepare non-application production prerequisites and public evidence.**
@@ -535,14 +541,14 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - Create the production KMS key/key policy and production execution role from the reviewed template. Prepare other non-application prerequisites without deploying application code or creating a live backend.
   - Normalize the preview-tested and production IAM policies, substitute only the approved environment-specific ARN components, calculate SHA-256 hashes, and perform a semantic diff. Fail if any action, resource pattern, principal, or condition is broader.
   - Generate the public production key manifest and sanitized prerequisite/policy-comparison evidence. Production must not reuse preview database branches, roles, or signing keys.
-  - *(Amended 2026-12-31.)* Add the production Bedrock integration (direct `openai.gpt-oss-20b-1:0`, `eu-west-1`, no profile) and the production variables: `SOVEREIGNTY_GUEST_HMAC_KEY` and `SOVEREIGNTY_KMS_KEY_ARN` (both sensitive), `SOVEREIGNTY_APPLICATION_VERSION`, and `SOVEREIGNTY_SIGNING_KEY_ID` (the production key ID).
+  - _(Amended 2026-12-31.)_ Add the production Bedrock integration (direct `openai.gpt-oss-20b-1:0`, `eu-west-1`, no profile) and the production variables: `SOVEREIGNTY_GUEST_HMAC_KEY` and `SOVEREIGNTY_KMS_KEY_ARN` (both sensitive), `SOVEREIGNTY_APPLICATION_VERSION`, and `SOVEREIGNTY_SIGNING_KEY_ID` (the production key ID).
   - If Amplify requires an environment before an integration or role can be attached, document and perform only the minimum empty-environment operation: no application code, no live backend, no public application from an unapproved commit. Stop if Amplify requires more.
   - **Validate:** Normalized policy hashes match; only approved ARN substitutions differ; the public manifest contains no private material; no production application/backend deployment or diagnostic path exists.
 
 - [ ] **14.3 Finalize, review, and merge the exact production source commit.**
   - **Depends on:** 14.2.
   - Add only the production public-key manifest and sanitized prerequisite/policy-comparison evidence to the reviewed release branch.
-  - *(Amended 2026-12-31.)* Add the production key to `public/keys/v1.json` as a second `active` key and keep the preview key (`design.md` Section 6.5). Requires Task 8.4. Later releases repeat this task without a key change unless a key rotates.
+  - _(Amended 2026-12-31.)_ Add the production key to `public/keys/v1.json` as a second `active` key and keep the preview key (`design.md` Section 6.5). Requires Task 8.4. Later releases repeat this task without a key change unless a key rotates.
   - Run all checks from a clean checkout, commit, push, complete review, and merge according to repository policy.
   - Record this final public commit as the only commit approved for the first production application/backend deployment.
   - **Validate:** The public repository at that commit contains all runnable code, `amplify.jsonc`, migrations, tests, README, skill evidence, production public key, and sanitized evidence; it contains no diagnostic route, temporary secret, test hook, special build, alternate invocation path, private material, or uncommitted dependency.
@@ -550,7 +556,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 - [ ] **14.4 Deploy the production application and backend for the first time.**
   - **Depends on:** 14.3.
   - Use `aws amplifygen3 deploy --env production` through the approved Amplify skill/current workflow, only after the required confirmation and from a clean checkout of the exact commit recorded in Task 14.3.
-  - *(Amended 2026-12-31.)* For Release 1 this is the first production deployment, from the approved Release 1 commit, including the backend and the migrations. Later releases deploy their own approved commit.
+  - _(Amended 2026-12-31.)_ For Release 1 this is the first production deployment, from the approved Release 1 commit, including the backend and the migrations. Later releases deploy their own approved commit.
   - Create the production backend only as part of this first approved deployment and attach/connect the already reviewed prerequisites as the current Amplify workflow requires.
   - **Validate:** The deployed source identifier exactly matches the approved public commit; the normalized production policy hash remains unchanged; the public URL works without cookies/account; AI/human accessibility closes U-8/U-9.
 

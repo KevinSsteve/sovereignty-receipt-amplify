@@ -86,6 +86,8 @@ All tests were driven from the sandbox against the public preview URL and its ba
 | Sign-out | Backend accepted the forwarded cookie encoding. The app deleted the documented session cookie (1 deleted) and kept an unrelated cookie |
 | Revocation | The old cookie stopped authenticating immediately and still failed 35 seconds later. A separate session of the same user stayed valid, so sign-out ended only that session |
 
+**Erratum (2027-01-01).** The Sign-out row's "1 deleted" was not a real-browser result. The app's deletion header was `<name>=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT` with no `Secure`, and a browser rejects a `__Host-` Set-Cookie without `Secure` (RFC 6265bis 4.1.3.2), so the browser keeps the cookie. The Revocation row is unaffected: the backend session is revoked. The Release 1 preview gate found the defect (`docs/evidence/release/release-1-preview.md`, section 6), and the fix is in [PR #48](https://github.com/KevinSsteve/sovereignty-receipt-amplify/pull/48). Task 4.1 is reopened until the fix passes a live preview check.
+
 ## Limitations
 
 - **Verification-link click not exercised.** No controlled inbox was available, and per the Amplify documentation the shared sender does not deliver to `example.com`. The invalid and expired link paths are also untested. Backend enforcement of verification was proven directly.

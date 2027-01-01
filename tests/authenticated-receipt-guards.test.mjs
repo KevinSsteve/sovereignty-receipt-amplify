@@ -490,7 +490,7 @@ test("no module reads the environment or fetches the manifest", () => {
   }
 });
 
-test("Tasks 8.2 and 8.3 are complete with live evidence; Task 7.4 is superseded; Tasks 8.4, 10.1 and 10.2 stay open", () => {
+test("Tasks 8.2 and 8.3 are complete with live evidence; Task 7.4 is superseded; Tasks 8.4, 9.1, 10.1 and 10.2 are complete (Release 1 preview gate)", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   for (const id of ["8.2", "8.3"]) {
     assert.match(
@@ -501,10 +501,10 @@ test("Tasks 8.2 and 8.3 are complete with live evidence; Task 7.4 is superseded;
   }
   assert.match(tasks, /^- \[x\] \*\*7\.4 /m, "7.4 superseded");
   assert.match(tasks, /\*\*Superseded \(2026-12-31\):\*\*/, "7.4 note");
-  for (const id of ["8.4", "10.1", "10.2"]) {
+  for (const id of ["8.4", "9.1", "10.1", "10.2"]) {
     assert.match(
       tasks,
-      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      new RegExp(`^- \\[x\\] \\*\\*${id.replace(".", "\\.")} `, "m"),
       id,
     );
   }
@@ -518,6 +518,13 @@ test("Tasks 8.2 and 8.3 are complete with live evidence; Task 7.4 is superseded;
   assert.match(
     read("docs/security/production-dependency-risk-review.md"),
     /^\*\*Status:\*\* proposed; effective only when the Product Owner records the decision in Task 14\.1$/m,
+  );
+  // Release 1 preview gate: the four Release 1 tasks carry the evidence link,
+  // and the evidence file exists.
+  assert.ok(tasks.includes("docs/evidence/release/release-1-preview.md"));
+  assert.equal(
+    existsSync(join(root, "docs/evidence/release/release-1-preview.md")),
+    true,
   );
   assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
   for (const doc of [

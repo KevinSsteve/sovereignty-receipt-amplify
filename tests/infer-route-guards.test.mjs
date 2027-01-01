@@ -463,7 +463,7 @@ test("no committed ARN, account ID or request ID in the new sources and evidence
   }
 });
 
-test("Tasks 8.2 and 8.3 are complete (local, live, defect and Task 8.3 records); Task 7.4 is superseded; Tasks 8.4, 10.1 and 10.2 stay open", () => {
+test("Tasks 8.2 and 8.3 are complete (local, live, defect and Task 8.3 records); Task 7.4 is superseded; Tasks 8.4, 9.1, 10.1 and 10.2 are complete (Release 1 preview gate)", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   for (const id of ["8.2", "8.3"]) {
     assert.match(
@@ -474,10 +474,10 @@ test("Tasks 8.2 and 8.3 are complete (local, live, defect and Task 8.3 records);
   }
   assert.match(tasks, /^- \[x\] \*\*7\.4 /m, "7.4 superseded");
   assert.match(tasks, /\*\*Superseded \(2026-12-31\):\*\*/, "7.4 note");
-  for (const id of ["8.4", "10.1", "10.2"]) {
+  for (const id of ["8.4", "9.1", "10.1", "10.2"]) {
     assert.match(
       tasks,
-      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      new RegExp(`^- \\[x\\] \\*\\*${id.replace(".", "\\.")} `, "m"),
       id,
     );
   }
@@ -523,10 +523,10 @@ test("Tasks 8.2 and 8.3 are complete (local, live, defect and Task 8.3 records);
   assert.equal(existsSync(join(root, LIVE)), true);
   assert.match(read(LIVE), /\*\*Task 8\.2 live acceptance passes\.\*\*/);
   assert.match(read(LIVE), /authenticated-only until Task 10\.1/);
-  for (const id of ["8.4", "10.1", "10.2"]) {
+  for (const id of ["8.4", "9.1", "10.1", "10.2"]) {
     assert.match(
       tasks,
-      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      new RegExp(`^- \\[x\\] \\*\\*${id.replace(".", "\\.")} `, "m"),
       id,
     );
   }
