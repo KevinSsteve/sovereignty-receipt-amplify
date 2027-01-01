@@ -301,7 +301,7 @@ test("the composition does no work at import time and builds dependencies once",
   assert.equal(route.match(/serverPreInvocationDeps/g).length, 2);
 });
 
-test("Tasks 7.2 and 7.3 are complete only with evidence; 7.4 stays open", () => {
+test("Tasks 7.2 and 7.3 are complete only with evidence; 7.4 is superseded", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.2 /m);
   assert.ok(
@@ -317,5 +317,5 @@ test("Tasks 7.2 and 7.3 are complete only with evidence; 7.4 stays open", () => 
   assert.ok(
     existsSync(join(root, "docs/evidence/inference/bedrock-adapter-local.md")),
   );
-  assert.match(tasks, /^- \[ \] \*\*7\.4 /m);
+  assert.match(tasks, /^- \[x\] \*\*7\.4 /m);
 });

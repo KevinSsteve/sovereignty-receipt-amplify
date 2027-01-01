@@ -8,6 +8,10 @@ https://preview-ubad--sovereignty-receipt.amplify.app
 
 The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in and, for signed-in users only, `POST /api/infer`: one answer with a KMS-signed, persisted receipt, or no answer at all. It does not yet provide guest inference, a receipt list or export, or a verification page.
 
+## Path to submission
+
+Production is not deployed yet. The target for Release 1 in production is 6 January 2027, through the gate and dates in the [critical path to submission](.kiro/specs/sovereignty-receipt-mvp/tasks.md#critical-path-to-submission-amended-2026-12-31). Production still waits on the prerequisites in the [production readiness plan](docs/release/production-readiness-plan.md) and on the Better Auth decision in Task 14.1 ([risk review](docs/security/production-dependency-risk-review.md)).
+
 ## Inference target (Task 7.M complete)
 
 - **Target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.

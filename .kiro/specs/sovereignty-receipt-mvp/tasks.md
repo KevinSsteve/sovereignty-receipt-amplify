@@ -24,6 +24,25 @@ Execute the MVP in this order, without bypassing a gate:
 
 A task may perform local work in parallel only when its declared dependencies are complete. The production sequence in Task 14 is strictly serial.
 
+## Critical path to submission (amended 2026-12-31)
+
+*(Amended 2026-12-31: release model, requirement 2.10.)* Production ships in releases. Each release passes the same gate (`design.md` Section 12.5) and needs explicit Product Owner approval. The prerequisite checklist, the acceptance-test status and the ordered AWS write steps are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md). The Better Auth production recommendation is in [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md); it is decided only in Task 14.1.
+
+Target dates (proposed by the Product Owner; every deployment and live execution still needs its own authorization):
+
+1. **31 December 2026:** Task 8.3 evidence and this amendment merged. *(Actual: the Task 8.3 evidence merged on 1 January 2027, PR #44; this amendment merges when the Product Owner approves it. No later date moves.)*
+2. **By 3 January 2027:** Tasks 8.4, 10.1, 10.2 and 9.1 implemented, deployed to preview and checked live.
+3. **2–4 January 2027, in parallel:** Task 14.1 (including the Better Auth decision), the Task 14.2 prerequisites, the U-9 plan evidence, and the AT-4 live denials under the gpt-oss policy (a temporary preview-only harness, as in Task 6.3).
+4. **4–6 January 2027:** the Release 1 gate: Tasks 11.1, 11.2, 11.3, 12.1–12.3 and 13.1–13.3.
+5. **By 6 January 2027:** Tasks 14.3–14.5; Release 1 in production.
+6. **6–9 January 2027:** Task 9.2 and the Release 2 gate, then a production update.
+7. **9–12 January 2027:** Tasks 15.1–15.3.
+8. **13 January 2027:** Task 15.4; Task 15.5 through judging.
+
+**Release 1 scope:** Tasks 8.4, 9.1, 10.1 and 10.2, plus the gate. **Release 2:** Task 9.2 and anything not ready for Release 1, through an abbreviated gate: Task 12.1, the affected acceptance tests in Task 12.2, Task 12.3, the Task 13.x updates and Tasks 14.3–14.5.
+
+**Per-release dependencies:** Tasks 12.1–14.5 run once per release. Task 12.1 requires Task 9.2 only for the release that includes it. Task 8.4 must be complete before Task 14.3 adds the production key. For Release 1, Task 14.1 approves the production prerequisites before the gate completes (step 3 above); the deployment itself still waits for Tasks 12.3, 13.3 and 14.3.
+
 ## 0. Approve the Spec and freeze scope
 
 - [x] **0.1 Review and approve `requirements.md`, `design.md`, and this task plan.**
@@ -305,7 +324,8 @@ A task may perform local work in parallel only when its declared dependencies ar
     - No other task changes status because of this migration.
   - **Validate:** M0–M5 all pass; a preview readback confirms the direct In-Region model and no active profile; U-2 closes on the D3 cumulative evidence; U-5 closes on the revised In-Region correlation.
 
-- [ ] **7.4 Measure and corroborate the inference path.**
+- [x] **7.4 Measure and corroborate the inference path.**
+  - **Superseded (2026-12-31):** U-2, U-3 and U-5 were resolved or superseded by Task 7.M (M3, M5-E), and the preliminary latency by the full-path measurement of Task 8.3 (U-7). The remaining check, that no wording presents the application Region as the effective inference Region, moves to Task 12.3. The body below is kept as the historical record; none of its gates may be executed.
   - **Superseded Nova gates (2026-12-31, Task 7.M M5-E):** the details below are the **historical Nova cross-Region plan**. G0 and its Nova-specific gates are **superseded / not applicable** and are **not an active blocker**: no Nova path is deployed, and the AWS Support case is not a dependency. None of the Nova invocation steps below may be executed. Task 7.4 stays open for a later direct In-Region measurement plan, and it does not block Task 8.2. Evidence: `docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`.
   - **Depends on:** 7.3.
   - **Plan and gates:** `docs/evidence/inference/task-7-4-live-validation-plan.md`, gates G0–G7. Each gate needs explicit Product Owner authorization.
@@ -404,6 +424,13 @@ A task may perform local work in parallel only when its declared dependencies ar
     - **No production fault control:** the only routes are `/api/health` and `/api/infer`; the fault seams are constructor parameters only; production is untouched.
     - **U-7 resolved for the measured workload:** on `5d3hxlyexp`, a first-after-deploy candidate took 3,002 ms, and twenty sequential warm requests had p50 631 ms, p95 861 ms and max 893 ms, all below the 60-second hosting-compute timeout. These are client-observed round trips for one user, one fixed prompt and 36 output tokens; there was no load test, and long outputs were not measured. The worst-case configured timeout budget exceeds 60 seconds; this is recorded as a residual risk.
 
+- [ ] **8.4 Select the signing key per environment.**
+  - **Depends on:** 8.2.
+  - Implement `design.md` Section 6.5: the runtime reads `SOVEREIGNTY_SIGNING_KEY_ID` (plaintext, the public key ID) and requires exactly one manifest key with that `key_id` and status `active`, with the fingerprint and import readiness check and no fallback. The verifier keeps accepting every manifest key by `key_id`; the manifest schema is unchanged.
+  - Local implementation first, then one preview deployment that sets `SOVEREIGNTY_SIGNING_KEY_ID` to the preview key ID. That deployment needs explicit Product Owner authorization.
+  - Must be complete before Task 14.3 adds the production key to the manifest.
+  - **Validate:** preview keeps signing with the preview key; a manifest with two active keys works; a missing, unknown or retired key ID fails closed before admission.
+
 ## 9. Complete public verification and export
 
 - [ ] **9.1 Build the anonymous browser verifier.**
@@ -424,7 +451,13 @@ A task may perform local work in parallel only when its declared dependencies ar
 - [ ] **10.1 Sign but do not persist guest receipts.**
   - **Depends on:** 7.2, 8.1.
   - Use `chain_scope="none"` and null chain fields; return only after successful signing.
+  - *(Amended 2026-12-31.)* Switch `POST /api/infer` from the authenticated-only entry point to the guest-capable pipeline: guests get no-chain signing and no persistence, under the Task 7.2 limits and receipt-or-nothing. Signed-in users keep the authenticated path unchanged.
   - **Validate:** Valid guest receipt verifies; no guest receipt row exists; signing failure returns no answer.
+
+- [ ] **10.2 Build the public inference page.**
+  - **Depends on:** 8.2, 10.1.
+  - Build `/` as specified in `design.md` Section 4.1 (amended 2026-12-31). `/api/infer` stays the only inference path; no new API route.
+  - **Validate:** a signed-in user and a guest each get an answer with a receipt from `/` on mobile and desktop; the downloaded receipt verifies (in `/verify` once Task 9.1 exists); no prompt or answer appears in the URL, browser storage, logs or analytics; every error shows its fixed message and the application request ID.
 
 ## 11. Complete health, logs, and privacy controls
 
@@ -447,7 +480,7 @@ A task may perform local work in parallel only when its declared dependencies ar
 ## 12. Run the complete quality and security gate
 
 - [ ] **12.1 Run all automated checks from a clean checkout.**
-  - **Depends on:** 9.2, 10.1, 11.3.
+  - **Depends on:** 9.2, 10.1, 11.3. *(Amended 2026-12-31: runs once per release; 9.2 is required only for the release that includes it.)*
   - Run format, lint, type-check, unit, database integration, browser, build, migration lint, dependency audit, secret scan, and generated-file checks.
   - **Validate:** All pass with documented commands; repository contains no credentials or local state.
 
@@ -459,6 +492,7 @@ A task may perform local work in parallel only when its declared dependencies ar
 - [ ] **12.3 Review claim language across the product.**
   - **Depends on:** 12.2.
   - Search UI, README, comments, article draft, video script, receipt labels, and metadata for “attestation,” “EU-only,” “zero retention,” and equivalent claims.
+  - *(Moved from Task 7.4, 2026-12-31.)* Confirm that no wording presents the application Region as the effective inference Region.
   - **Validate:** Every claim matches `design.md` Section 14 and includes the global CDN, CloudTrail, key trust, chain completeness, and AWS retention boundaries where relevant.
 
 ## 13. Finish the public repository deliverables
@@ -482,10 +516,14 @@ A task may perform local work in parallel only when its declared dependencies ar
 
 ## 14. Approve and deploy production in strict order
 
+*(Amended 2026-12-31: release model.)* Tasks 14.1 and 14.2 are one-time prerequisites done for Release 1. Each later release repeats Tasks 14.3–14.5 from its own approved commit. The ordered AWS write steps and their authorizations are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md).
+
 - [ ] **14.1 Obtain explicit human approval for production prerequisites.**
   - **Depends on:** 12.3, 13.3.
   - Present the release-candidate commit, preview acceptance evidence, unresolved-assumption status, expected resources/cost, and rollback plan.
   - Do not create or change production resources until approval is recorded.
+  - *(Amended 2026-12-31.)* Record the Better Auth production decision from [`docs/security/production-dependency-risk-review.md`](../../../docs/security/production-dependency-risk-review.md). No production deployment happens without a recorded decision.
+  - *(Amended 2026-12-31.)* For Release 1 this approval may run before Tasks 12.3 and 13.3 complete. It then presents the current `main` commit and the preview evidence available at that time, and authorizes only the Task 14.2 prerequisites. The Release 1 deployment still requires Tasks 12.3, 13.3 and 14.3.
   - **Validate:** Approval explicitly authorizes only Task 14.2 prerequisites and preserves the prohibition on deploying application code or a live backend before Task 14.3 completes.
 
 - [ ] **14.2 Prepare non-application production prerequisites and public evidence.**
@@ -493,12 +531,14 @@ A task may perform local work in parallel only when its declared dependencies ar
   - Create the production KMS key/key policy and production execution role from the reviewed template. Prepare other non-application prerequisites without deploying application code or creating a live backend.
   - Normalize the preview-tested and production IAM policies, substitute only the approved environment-specific ARN components, calculate SHA-256 hashes, and perform a semantic diff. Fail if any action, resource pattern, principal, or condition is broader.
   - Generate the public production key manifest and sanitized prerequisite/policy-comparison evidence. Production must not reuse preview database branches, roles, or signing keys.
+  - *(Amended 2026-12-31.)* Add the production Bedrock integration (direct `openai.gpt-oss-20b-1:0`, `eu-west-1`, no profile) and the production variables: `SOVEREIGNTY_GUEST_HMAC_KEY` and `SOVEREIGNTY_KMS_KEY_ARN` (both sensitive), `SOVEREIGNTY_APPLICATION_VERSION`, and `SOVEREIGNTY_SIGNING_KEY_ID` (the production key ID).
   - If Amplify requires an environment before an integration or role can be attached, document and perform only the minimum empty-environment operation: no application code, no live backend, no public application from an unapproved commit. Stop if Amplify requires more.
   - **Validate:** Normalized policy hashes match; only approved ARN substitutions differ; the public manifest contains no private material; no production application/backend deployment or diagnostic path exists.
 
 - [ ] **14.3 Finalize, review, and merge the exact production source commit.**
   - **Depends on:** 14.2.
   - Add only the production public-key manifest and sanitized prerequisite/policy-comparison evidence to the reviewed release branch.
+  - *(Amended 2026-12-31.)* Add the production key to `public/keys/v1.json` as a second `active` key and keep the preview key (`design.md` Section 6.5). Requires Task 8.4. Later releases repeat this task without a key change unless a key rotates.
   - Run all checks from a clean checkout, commit, push, complete review, and merge according to repository policy.
   - Record this final public commit as the only commit approved for the first production application/backend deployment.
   - **Validate:** The public repository at that commit contains all runnable code, `amplify.jsonc`, migrations, tests, README, skill evidence, production public key, and sanitized evidence; it contains no diagnostic route, temporary secret, test hook, special build, alternate invocation path, private material, or uncommitted dependency.
@@ -506,6 +546,7 @@ A task may perform local work in parallel only when its declared dependencies ar
 - [ ] **14.4 Deploy the production application and backend for the first time.**
   - **Depends on:** 14.3.
   - Use `aws amplifygen3 deploy --env production` through the approved Amplify skill/current workflow, only after the required confirmation and from a clean checkout of the exact commit recorded in Task 14.3.
+  - *(Amended 2026-12-31.)* For Release 1 this is the first production deployment, from the approved Release 1 commit, including the backend and the migrations. Later releases deploy their own approved commit.
   - Create the production backend only as part of this first approved deployment and attach/connect the already reviewed prerequisites as the current Amplify workflow requires.
   - **Validate:** The deployed source identifier exactly matches the approved public commit; the normalized production policy hash remains unchanged; the public URL works without cookies/account; AI/human accessibility closes U-8/U-9.
 

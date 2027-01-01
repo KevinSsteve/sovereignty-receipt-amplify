@@ -121,6 +121,16 @@ The operator, source repository, build dependencies, AWS account configuration, 
 ### 4.1 Pages
 
 - `/`: short product explanation, guest/authenticated prompt form, answer, receipt summary/download, sign-in entry, and clear claim limitation.
+
+  *(Amended 2026-12-31: `/` page design; implemented by Task 10.2.)*
+  - Prompt form with a live UTF-8 byte count against the 4,000-byte limit. The request is non-streaming.
+  - The page calls only `POST /api/infer` with a JSON body. The prompt and the answer never appear in the URL, the query string, cookies, `localStorage`, `sessionStorage` or analytics.
+  - The success view shows the answer; a receipt summary (schema, policy, model, Region, the sequence or "not stored" for a guest, the receipt hash and the key ID); a button that downloads the receipt JSON; and a link to `/verify`.
+  - A signed-in user sees that the receipt is stored (`persisted: true`). After Task 10.1, a guest sees that the receipt is not stored, plus the guest and daily limits.
+  - Each stable error code maps to one fixed message, shown with the application request ID. Raw errors never appear.
+  - The section 14 claim limitation is visible on the page.
+  - The layout works on mobile and desktop.
+  - `/api/infer` stays the only inference path. The page adds no API route.
 - `/receipts`: authenticated list and JSON export of the current user's receipts. Data comes through the authenticated Data API and RLS.
 - `/verify`: anonymous client-side verifier with receipt paste/file input, optional predecessor receipt, optional exact prompt/response fields, and plain-language verdicts.
 
@@ -438,6 +448,17 @@ The public key manifest uses the DER X.509 SubjectPublicKeyInfo returned by [KMS
 
 The runtime role needs `kms:Sign`, not `kms:GetPublicKey`. Public-key extraction is a controlled setup step. The KMS key policy grants signing only to the production execution role and designated setup/admin identity.
 
+### 6.5 Per-environment signing key
+
+*(Amended 2026-12-31; implemented by Task 8.4. This section changes no code by itself.)*
+
+- The manifest MAY list several keys with status `active`. Each environment signs with exactly one of them: preview with the preview key, production with the production key.
+- A new server variable, `SOVEREIGNTY_SIGNING_KEY_ID` (plaintext), holds the public key ID of the environment's signing key. It is not a secret.
+- The runtime requires exactly one manifest key whose `key_id` equals that value and whose status is `active`. It runs the existing fingerprint and import readiness check on that key. A missing, unknown or non-active key ID makes the runtime misconfigured before admission. There is no fallback to another key.
+- The KMS key ARN stays a separate variable (`SOVEREIGNTY_KMS_KEY_ARN`). IAM limits each execution role to its own environment's key. A wrong pairing of ARN and key ID therefore fails closed after signing, because the envelope does not verify against the selected key (`NO_RECEIPT`).
+- The verifier keeps accepting every manifest key by `key_id`, so receipts from both environments and from retired keys keep verifying.
+- The manifest schema is unchanged. The README lists the preview and production key IDs.
+
 ## 7. Request flows
 
 ### 7.1 Authenticated inference
@@ -679,6 +700,8 @@ Overview/problem, architecture, trust and IAM design, `eu.*`/CloudTrail evidence
 
 ### 12.5 Production release sequence
 
+*(Amended 2026-12-31: release model, requirement 2.10.)* Every production release (Release 1, Release 2 and any later update) follows the same ordered gate below, each with its own explicit Product Owner approval. Steps 2 and 3 are one-time prerequisites done before Release 1; a later release re-checks them and repeats them only if a prerequisite changes. The prerequisite checklist, the acceptance-test status and the ordered AWS write steps are in [`docs/release/production-readiness-plan.md`](../../../docs/release/production-readiness-plan.md).
+
 Production follows one ordered gate:
 
 1. obtain explicit human approval for production prerequisites;
@@ -687,7 +710,7 @@ Production follows one ordered gate:
 4. add only public manifest material and sanitized prerequisite/policy-comparison evidence to the release branch;
 5. run every required check from a clean checkout;
 6. complete review and merge the final public source commit;
-7. deploy the production application and backend for the first time from that exact commit;
+7. deploy the production application and backend from that exact commit (the first time for Release 1);
 8. verify the deployed source identifier equals the approved commit;
 9. execute only the safe production acceptance-test subset.
 

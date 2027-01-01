@@ -202,7 +202,7 @@ test("historical v1 material is unchanged in the repository", () => {
   }
 });
 
-test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3 complete; Tasks 7.4 and 10.1 stay open", () => {
+test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3 complete; Task 7.4 superseded; Tasks 8.4, 10.1 and 10.2 stay open", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.M /m, "7.M");
   for (const id of ["8.2", "8.3"]) {
@@ -212,13 +212,26 @@ test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3
       `${id} complete`,
     );
   }
-  for (const id of ["7.4", "10.1"]) {
+  assert.match(tasks, /^- \[x\] \*\*7\.4 /m, "7.4 superseded");
+  assert.match(tasks, /\*\*Superseded \(2026-12-31\):\*\*/, "7.4 note");
+  for (const id of ["8.4", "10.1", "10.2"]) {
     assert.match(
       tasks,
       new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
       id,
     );
   }
+  for (const doc of [
+    "docs/release/production-readiness-plan.md",
+    "docs/security/production-dependency-risk-review.md",
+  ]) {
+    assert.ok(tasks.includes(doc), doc);
+    assert.equal(existsSync(join(root, doc)), true, doc);
+  }
+  assert.match(
+    read("docs/security/production-dependency-risk-review.md"),
+    /^\*\*Status:\*\* proposed; effective only when the Product Owner records the decision in Task 14\.1$/m,
+  );
   assert.equal(existsSync(join(root, "app/api/infer/route.ts")), true);
   for (const doc of [
     "docs/evidence/receipts/authenticated-infer-route-live.md",
