@@ -202,7 +202,7 @@ test("historical v1 material is unchanged in the repository", () => {
   }
 });
 
-test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3 complete; Task 7.4 superseded; Tasks 8.4, 10.1 and 10.2 stay open", () => {
+test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3 complete; Task 7.4 superseded; Tasks 8.4, 9.1, 10.1 and 10.2 are complete (Release 1 preview gate)", () => {
   const tasks = read(".kiro/specs/sovereignty-receipt-mvp/tasks.md");
   assert.match(tasks, /^- \[x\] \*\*7\.M /m, "7.M");
   for (const id of ["8.2", "8.3"]) {
@@ -214,10 +214,10 @@ test("/api/infer exists; Task 7.M complete with M5-E evidence; Tasks 8.2 and 8.3
   }
   assert.match(tasks, /^- \[x\] \*\*7\.4 /m, "7.4 superseded");
   assert.match(tasks, /\*\*Superseded \(2026-12-31\):\*\*/, "7.4 note");
-  for (const id of ["8.4", "10.1", "10.2"]) {
+  for (const id of ["8.4", "9.1", "10.1", "10.2"]) {
     assert.match(
       tasks,
-      new RegExp(`^- \\[ \\] \\*\\*${id.replace(".", "\\.")} `, "m"),
+      new RegExp(`^- \\[x\\] \\*\\*${id.replace(".", "\\.")} `, "m"),
       id,
     );
   }
