@@ -19,7 +19,9 @@ export default function VerifyPage() {
       <VerifyForm />
 
       <section className={styles.panel} aria-labelledby="limits-heading">
-        <h2 id="limits-heading">What this verifier checks</h2>
+        <h2 id="limits-heading">
+          What this verifier checks, and what it does not
+        </h2>
         <p>
           It verifies a signed application declaration and its content binding:
           that the payload is unchanged since the holder of the matching key
@@ -29,10 +31,35 @@ export default function VerifyPage() {
         </p>
         <p>
           It does not verify hardware execution, GPU arithmetic, a complete
-          chain history, or independent AWS control. The key is trustworthy only
-          as far as you trust its link to this operator, for example through the
-          public repository or an independently obtained fingerprint.
+          chain history, or independent AWS control.
         </p>
+        <ul className={styles.limits}>
+          <li>
+            The salt and the hashes are public. Anyone who holds the receipt can
+            confirm a short or guessable prompt or response by trying likely
+            texts.
+          </li>
+          <li>
+            The receipt does not prove the actual destination Region without
+            separate AWS evidence.
+          </li>
+          <li>
+            Content delivery uses a global CDN, and TLS may terminate outside
+            the EU.
+          </li>
+          <li>
+            It does not prove that the operator&apos;s source, build,
+            deployment, IAM or CloudTrail configuration was honest.
+          </li>
+          <li>
+            Provider non-retention is bounded by AWS documentation and terms.
+          </li>
+          <li>
+            The key is trustworthy only as far as you trust its link to this
+            operator, through the public repository, the live domain or an
+            independently obtained fingerprint.
+          </li>
+        </ul>
       </section>
 
       <p className={styles.back}>

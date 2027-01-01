@@ -13,10 +13,18 @@ import test from "node:test";
 
 import { buildAuthenticatedReceiptPayload } from "../lib/server/authenticated-receipt-payload.mjs";
 import {
+  canonicalizeReceiptPayload,
+  payloadHashFromCanonicalBytes,
+} from "../lib/crypto/canonical-payload.mjs";
+import {
+  INITIAL_VERIFY_STATE,
   LOCAL_ERRORS,
   MAX_RECEIPT_BYTES,
   VERDICT_TEXT,
+  bindingView,
   decodeReceiptFile,
+  nextVerifyState,
+  predecessorNote,
   verifyReceiptInput,
 } from "../lib/ui/verify-client.mjs";
 import {
@@ -218,6 +226,45 @@ test("AT-1: a changed signed semantic value fails the signature", async () => {
   assert.equal(kms.signature, "invalid");
 });
 
+/** Recompute receipt_hash so only the signature can catch the change. */
+async function rehash(envelope) {
+  const canonical = canonicalizeReceiptPayload(envelope.payload);
+  assert.equal(canonical.ok, true);
+  envelope.receipt_hash = await payloadHashFromCanonicalBytes(
+    canonical.value.bytes,
+  );
+  return envelope;
+}
+
+test("AT-1: a changed signed field the schema does not pin fails only the signature", async () => {
+  for (const [label, mutate] of [
+    [
+      "provider_request_id",
+      (p) => (p.inference.provider_request_id = "other-provider-request"),
+    ],
+    ["issued_at", (p) => (p.issued_at = "2030-01-02T00:00:00.000Z")],
+    [
+      "content_binding.input_hash",
+      (p) => (p.content_binding.input_hash = "I".repeat(42) + "A"),
+    ],
+    ["usage.output_tokens", (p) => (p.usage.output_tokens += 1)],
+  ]) {
+    const { envelope, manifest } = await signedWithText();
+    mutate(envelope.payload);
+    await rehash(envelope);
+    const result = await verifyReceiptInput({
+      receiptText: text(envelope),
+      manifest,
+    });
+    assert.equal(result.ok, true, label);
+    assert.equal(result.schema, "valid", label);
+    assert.equal(result.payload_hash, "match", label);
+    assert.equal(result.key, "found", label);
+    assert.equal(result.signature, "invalid", label);
+    assert.equal(result.verified, false, label);
+  }
+});
+
 test("AT-1: whitespace and key order do not change the verdict", async () => {
   const { envelope, manifest } = await signedWithText();
   const reordered = {
@@ -344,6 +391,209 @@ test("every verdict value has a plain-language label", () => {
   ]);
 });
 
+// ---------------- stale results (47-1) ----------------
+
+test("every input change clears the result; a result from older input is discarded", () => {
+  const RESULT = Object.freeze({ ok: true, verified: true });
+  let state = nextVerifyState(INITIAL_VERIFY_STATE, { type: "start" });
+  assert.deepEqual(state, { revision: 0, busy: true, result: null });
+  state = nextVerifyState(state, {
+    type: "finish",
+    revision: 0,
+    result: RESULT,
+  });
+  assert.deepEqual(state, { revision: 0, busy: false, result: RESULT });
+  // Editing any input, or loading a file, clears the shown verdict.
+  state = nextVerifyState(state, { type: "input" });
+  assert.deepEqual(state, { revision: 1, busy: false, result: null });
+  // A verification that started at revision 1 ...
+  state = nextVerifyState(state, { type: "start" });
+  // ... is discarded when input changed while it ran.
+  state = nextVerifyState(state, { type: "input" });
+  state = nextVerifyState(state, {
+    type: "finish",
+    revision: 1,
+    result: RESULT,
+  });
+  assert.deepEqual(state, { revision: 2, busy: false, result: null });
+  // A local error is shown at once and cleared by the next change.
+  const ERROR = Object.freeze({ ok: false, error: "FILE_TOO_LARGE" });
+  state = nextVerifyState(state, { type: "error", result: ERROR });
+  assert.equal(state.result, ERROR);
+  state = nextVerifyState(state, { type: "input" });
+  assert.equal(state.result, null);
+  assert.equal(nextVerifyState(state, { type: "other" }), state);
+});
+
+test("the form clears the result on every input change and file load", () => {
+  const form = code(FORM);
+  assert.match(form, /useReducer\(/);
+  // Every textarea goes through changed(), which bumps the revision.
+  const areas = [...form.matchAll(/<textarea[\s\S]*?\/>/g)].map((m) => m[0]);
+  assert.equal(areas.length, 4);
+  for (const area of areas) {
+    assert.match(
+      area,
+      /onChange=\{\(event\) => changed\(set\w+, event\.target\.value\)\}/,
+    );
+  }
+  assert.match(
+    form,
+    /function changed\(set: \(text: string\) => void, text: string\) \{\s*set\(text\);\s*revision\.current \+= 1;\s*dispatch\(\{ type: "input" \}\);/,
+  );
+  // A file load clears the result before reading.
+  const read = form.slice(form.indexOf("async function readFile"));
+  assert.ok(
+    read.indexOf('dispatch({ type: "input" })') < read.indexOf("arrayBuffer"),
+  );
+  // The file size is checked before the file is read; a failed read is
+  // the fixed FILE_UNREADABLE message.
+  assert.ok(
+    read.indexOf("file.size > MAX_RECEIPT_BYTES") < read.indexOf("arrayBuffer"),
+  );
+  assert.match(
+    read,
+    /try \{\s*bytes = new Uint8Array\(await file\.arrayBuffer\(\)\);\s*\} catch \{[\s\S]*?FILE_UNREADABLE/,
+  );
+  // A verification records its starting revision.
+  assert.match(form, /const started = revision\.current;/);
+  assert.match(
+    form,
+    /dispatch\(\{ type: "finish", revision: started, result: next \}\);/,
+  );
+  assert.doesNotMatch(form, /setResult/);
+});
+
+// ---------------- predecessor messaging (47-2) ----------------
+
+test("the malformed-predecessor hint appears only for a mismatch", () => {
+  const base = {
+    predecessorSupplied: true,
+    predecessorError: "MALFORMED_PREDECESSOR",
+  };
+  assert.deepEqual(predecessorNote({ ...base, chain: "mismatch" }), {
+    tone: "bad",
+    text: LOCAL_ERRORS.MALFORMED_PREDECESSOR,
+  });
+  for (const chain of ["first", "not_applicable", "current_invalid", "match"]) {
+    const note = predecessorNote({ ...base, chain });
+    assert.notEqual(note?.text, LOCAL_ERRORS.MALFORMED_PREDECESSOR, chain);
+  }
+  assert.equal(
+    predecessorNote({ ...base, chain: "mismatch", predecessorError: null }),
+    null,
+  );
+});
+
+test("a supplied predecessor that was not used gets a neutral note with the reason", () => {
+  for (const [chain, reason] of [
+    ["first", "first receipt of its chain"],
+    ["not_applicable", "guest receipt is not chained"],
+    ["current_invalid", "the receipt itself does not verify"],
+  ]) {
+    for (const predecessorError of [null, "MALFORMED_PREDECESSOR"]) {
+      const note = predecessorNote({
+        chain,
+        predecessorSupplied: true,
+        predecessorError,
+      });
+      assert.equal(note.tone, "neutral", chain);
+      assert.ok(note.text.startsWith("The supplied predecessor was not used:"));
+      assert.ok(note.text.includes(reason), chain);
+    }
+  }
+  for (const chain of ["first", "match", "mismatch", "not_supplied"]) {
+    assert.equal(
+      predecessorNote({
+        chain,
+        predecessorSupplied: false,
+        predecessorError: null,
+      }),
+      null,
+    );
+  }
+  assert.equal(predecessorNote(null), null);
+});
+
+test("end to end: predecessor notes for first, guest, invalid and malformed cases", async () => {
+  const prior = text(V2.receipts.first.envelope);
+  const first = await verifyReceiptInput({
+    receiptText: prior,
+    predecessorText: text(V2.receipts.second.envelope),
+    manifest: V2.manifest,
+  });
+  assert.equal(first.chain, "first");
+  assert.equal(first.predecessorSupplied, true);
+  assert.equal(predecessorNote(first).tone, "neutral");
+  const guest = await verifyReceiptInput({
+    receiptText: text(V2.receipts.guest.envelope),
+    predecessorText: prior,
+    manifest: V2.manifest,
+  });
+  assert.equal(guest.chain, "not_applicable");
+  assert.match(predecessorNote(guest).text, /guest receipt is not chained/);
+  const invalid = await verifyReceiptInput({
+    receiptText: text(V2.receipts.second.envelope),
+    predecessorText: prior,
+    manifest: COMMITTED,
+  });
+  assert.equal(invalid.chain, "current_invalid");
+  assert.match(predecessorNote(invalid).text, /does not verify/);
+  const malformedFirst = await verifyReceiptInput({
+    receiptText: prior,
+    predecessorText: "{not json",
+    manifest: V2.manifest,
+  });
+  assert.equal(malformedFirst.chain, "first");
+  assert.notEqual(
+    predecessorNote(malformedFirst).text,
+    LOCAL_ERRORS.MALFORMED_PREDECESSOR,
+  );
+  const malformedSecond = await verifyReceiptInput({
+    receiptText: text(V2.receipts.second.envelope),
+    predecessorText: "{not json",
+    manifest: V2.manifest,
+  });
+  assert.equal(malformedSecond.chain, "mismatch");
+  assert.equal(
+    predecessorNote(malformedSecond).text,
+    LOCAL_ERRORS.MALFORMED_PREDECESSOR,
+  );
+});
+
+test("the mismatch label says the predecessor does not verify or does not link", () => {
+  assert.equal(
+    VERDICT_TEXT.chain.mismatch,
+    "The supplied predecessor does not verify or does not link to this receipt",
+  );
+});
+
+// ---------------- unverified display (47-4) ----------------
+
+test("binding rows are neutral, with a caveat, while the receipt does not verify", () => {
+  assert.deepEqual(bindingView("match", true), {
+    text: "Matches the signed hash",
+    tone: "good",
+  });
+  assert.deepEqual(bindingView("mismatch", true), {
+    text: "Does not match the signed hash",
+    tone: "bad",
+  });
+  assert.deepEqual(bindingView("match", false), {
+    text: "Matches this receipt's hash, but the receipt does not verify",
+    tone: "neutral",
+  });
+  assert.equal(bindingView("mismatch", false).tone, "neutral");
+  assert.match(bindingView("mismatch", false).text, /does not verify/);
+  for (const verified of [true, false]) {
+    assert.equal(bindingView("not_supplied", verified).tone, "neutral");
+  }
+  const form = code(FORM);
+  assert.match(form, /bindingView\(result\.prompt, verified\)/);
+  assert.match(form, /bindingView\(result\.response, verified\)/);
+  assert.match(form, /"Declared by the receipt, not verified:"/);
+});
+
 // ---------------- network and storage guards ----------------
 
 const FORBIDDEN =
@@ -382,22 +632,47 @@ test("the verifier makes no request: the manifest is bundled, nothing is sent", 
   }
 });
 
-test("the verify page states the R10.6 claim limitation", () => {
-  const page = read(PAGE).replace(/\s+/g, " ");
-  for (const phrase of [
-    "signed application declaration and its content binding",
-    "hardware execution",
-    "GPU arithmetic",
-    "complete chain history",
-    "independent AWS control",
-  ]) {
+const CLAIM_PHRASES = [
+  // R10.6
+  "signed application declaration and its content binding",
+  "hardware execution",
+  "GPU arithmetic",
+  "complete chain history",
+  "independent AWS control",
+  // design section 14 and 6.2
+  "The salt and the hashes are public. Anyone who holds the receipt can confirm a short or guessable prompt or response",
+  "does not prove the actual destination Region without separate AWS evidence",
+  "Content delivery uses a global CDN, and TLS may terminate outside the EU",
+  "source, build, deployment, IAM or CloudTrail configuration was honest",
+  "Provider non-retention is bounded by AWS documentation and terms",
+  "through the public repository, the live domain or an independently obtained fingerprint",
+];
+
+test("the verify page states the R10.6 and design section 14 claim limitations", () => {
+  const page = read(PAGE)
+    .replace(/&apos;/g, "'")
+    .replace(/\s+/g, " ");
+  for (const phrase of CLAIM_PHRASES) {
     assert.ok(page.includes(phrase), phrase);
   }
 });
 
-test("the built verify bundle holds no server module or environment variable name", () => {
+test("the text hint explains exact matching and CRLF line breaks", () => {
+  const form = read(FORM).replace(/\s+/g, " ");
+  for (const phrase of [
+    "Text must match exactly, byte for byte.",
+    "Line breaks pasted into a text box become LF, so text whose original line breaks were CRLF will not match.",
+  ]) {
+    assert.ok(form.includes(phrase), phrase);
+  }
+});
+
+test("the built verify bundle holds no server module or environment variable name", (t) => {
   const files = walk(".next/static", /\.js$/);
-  if (files.length === 0) return; // no build output in this checkout
+  if (files.length === 0) {
+    t.skip("no .next/static build output in this checkout");
+    return;
+  }
   const bundle = files.map((path) => read(path)).join("\n");
   assert.ok(
     bundle.includes("Verify in this browser"),

@@ -5,14 +5,24 @@
 // text stay in component state and are never sent anywhere. The public key
 // manifest is bundled from public/keys/v1.json, so the page makes no
 // request at all while verifying.
+//
+// Every input change and file load clears the result, and a verification
+// whose input changed while it ran is discarded (nextVerifyState), so a
+// verdict is never shown next to different input.
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useReducer, useRef, useState, type ChangeEvent } from "react";
+import type { FormEvent } from "react";
 
 import KEY_MANIFEST_V1 from "../../public/keys/v1.json";
 import {
+  INITIAL_VERIFY_STATE,
   LOCAL_ERRORS,
+  MAX_RECEIPT_BYTES,
   VERDICT_TEXT,
+  bindingView,
   decodeReceiptFile,
+  nextVerifyState,
+  predecessorNote,
   verifyReceiptInput,
 } from "../../lib/ui/verify-client.mjs";
 import styles from "./verify.module.css";
@@ -28,6 +38,7 @@ type Verdicts = {
   prompt: string;
   response: string;
   predecessorError: string | null;
+  predecessorSupplied: boolean;
   summary: {
     schemaVersion: string;
     chainScope: string;
@@ -38,6 +49,18 @@ type Verdicts = {
   };
 };
 type LocalError = { ok: false; error: keyof typeof LOCAL_ERRORS };
+type Result = Verdicts | LocalError;
+type VerifyState = { revision: number; busy: boolean; result: Result | null };
+type VerifyEvent =
+  | { type: "input" }
+  | { type: "start" }
+  | { type: "finish"; revision: number; result: Result }
+  | { type: "error"; result: Result };
+
+const reduce = nextVerifyState as unknown as (
+  state: VerifyState,
+  event: VerifyEvent,
+) => VerifyState;
 
 const POSITIVE = new Set(["valid", "match", "found", "first"]);
 const NEUTRAL = new Set(["not_supplied", "not_checked", "not_applicable"]);
@@ -47,10 +70,16 @@ function label(group: keyof typeof VERDICT_TEXT, value: string) {
   return Object.hasOwn(texts, value) ? texts[value] : "Unknown result";
 }
 
-function tone(value: string) {
-  if (POSITIVE.has(value)) return styles.good;
-  if (NEUTRAL.has(value)) return styles.neutral;
+function toneClass(tone: string) {
+  if (tone === "good") return styles.good;
+  if (tone === "neutral") return styles.neutral;
   return styles.bad;
+}
+
+function tone(value: string) {
+  if (POSITIVE.has(value)) return "good";
+  if (NEUTRAL.has(value)) return "neutral";
+  return "bad";
 }
 
 export default function VerifyForm() {
@@ -58,8 +87,19 @@ export default function VerifyForm() {
   const [predecessorText, setPredecessorText] = useState("");
   const [prompt, setPrompt] = useState("");
   const [response, setResponse] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<Verdicts | LocalError | null>(null);
+  const [state, dispatch] = useReducer(
+    reduce,
+    INITIAL_VERIFY_STATE as unknown as VerifyState,
+  );
+  // The latest revision, readable after an await.
+  const revision = useRef(0);
+  const { busy, result } = state;
+
+  function changed(set: (text: string) => void, text: string) {
+    set(text);
+    revision.current += 1;
+    dispatch({ type: "input" });
+  }
 
   async function readFile(
     event: ChangeEvent<HTMLInputElement>,
@@ -68,45 +108,85 @@ export default function VerifyForm() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const decoded = decodeReceiptFile(new Uint8Array(await file.arrayBuffer()));
+    revision.current += 1;
+    dispatch({ type: "input" });
+    if (file.size > MAX_RECEIPT_BYTES) {
+      dispatch({
+        type: "error",
+        result: { ok: false, error: "FILE_TOO_LARGE" },
+      });
+      return;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      dispatch({
+        type: "error",
+        result: { ok: false, error: "FILE_UNREADABLE" },
+      });
+      return;
+    }
+    const decoded = decodeReceiptFile(bytes);
     if (decoded.ok) {
-      set(decoded.text as string);
-      setResult(null);
+      changed(set, decoded.text as string);
     } else {
-      setResult({ ok: false, error: decoded.error as LocalError["error"] });
+      dispatch({
+        type: "error",
+        result: { ok: false, error: decoded.error as LocalError["error"] },
+      });
     }
   }
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
+    const started = revision.current;
+    dispatch({ type: "start" });
+    let next: Result;
     try {
-      const next = (await verifyReceiptInput({
+      next = (await verifyReceiptInput({
         receiptText,
         predecessorText,
         prompt,
         response,
         manifest: KEY_MANIFEST_V1,
-      })) as Verdicts | LocalError;
-      setResult(next);
+      })) as Result;
     } catch {
-      setResult({ ok: false, error: "MALFORMED_RECEIPT" });
+      next = { ok: false, error: "MALFORMED_RECEIPT" };
     }
-    setBusy(false);
+    dispatch({ type: "finish", revision: started, result: next });
   }
 
-  const rows: Array<[string, keyof typeof VERDICT_TEXT, string]> =
+  const verified = result?.ok === true && result.verified;
+  const rows: Array<[string, string, string]> =
     result?.ok === true
       ? [
-          ["Schema", "schema", result.schema],
-          ["Payload hash", "payload_hash", result.payload_hash],
-          ["Key", "key", result.key],
-          ["Signature", "signature", result.signature],
-          ["Chain link", "chain", result.chain],
-          ["Prompt binding", "binding", result.prompt],
-          ["Response binding", "binding", result.response],
+          ["Schema", label("schema", result.schema), tone(result.schema)],
+          [
+            "Payload hash",
+            label("payload_hash", result.payload_hash),
+            tone(result.payload_hash),
+          ],
+          ["Key", label("key", result.key), tone(result.key)],
+          [
+            "Signature",
+            label("signature", result.signature),
+            tone(result.signature),
+          ],
+          ["Chain link", label("chain", result.chain), tone(result.chain)],
+          [
+            "Prompt binding",
+            bindingView(result.prompt, verified).text,
+            bindingView(result.prompt, verified).tone,
+          ],
+          [
+            "Response binding",
+            bindingView(result.response, verified).text,
+            bindingView(result.response, verified).tone,
+          ],
         ]
       : [];
+  const note = result?.ok === true ? predecessorNote(result) : null;
 
   return (
     <form onSubmit={verify} className={styles.form}>
@@ -119,7 +199,7 @@ export default function VerifyForm() {
           id="receipt"
           className={styles.text}
           value={receiptText}
-          onChange={(event) => setReceiptText(event.target.value)}
+          onChange={(event) => changed(setReceiptText, event.target.value)}
           rows={8}
           spellCheck={false}
           autoComplete="off"
@@ -143,7 +223,7 @@ export default function VerifyForm() {
           id="predecessor"
           className={styles.text}
           value={predecessorText}
-          onChange={(event) => setPredecessorText(event.target.value)}
+          onChange={(event) => changed(setPredecessorText, event.target.value)}
           rows={4}
           spellCheck={false}
           autoComplete="off"
@@ -163,7 +243,7 @@ export default function VerifyForm() {
           id="prompt"
           className={styles.text}
           value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(event) => changed(setPrompt, event.target.value)}
           rows={3}
           spellCheck={false}
           autoComplete="off"
@@ -175,13 +255,15 @@ export default function VerifyForm() {
           id="response"
           className={styles.text}
           value={response}
-          onChange={(event) => setResponse(event.target.value)}
+          onChange={(event) => changed(setResponse, event.target.value)}
           rows={3}
           spellCheck={false}
           autoComplete="off"
         />
         <p className={styles.hint}>
           Text must match exactly, byte for byte. An empty field is not checked.
+          Line breaks pasted into a text box become LF, so text whose original
+          line breaks were CRLF will not match.
         </p>
       </section>
 
@@ -203,27 +285,28 @@ export default function VerifyForm() {
               : "This receipt does not verify"}
           </h2>
           <dl className={styles.verdicts}>
-            {rows.map(([name, group, value]) => (
+            {rows.map(([name, text, rowTone]) => (
               <div key={name} className={styles.verdictRow}>
                 <dt>{name}</dt>
-                <dd className={tone(value)} data-verdict={value}>
-                  {label(group, value)}
+                <dd className={toneClass(rowTone)} data-tone={rowTone}>
+                  {text}
                 </dd>
               </div>
             ))}
           </dl>
-          {result.predecessorError ? (
-            <p className={styles.hint}>{LOCAL_ERRORS.MALFORMED_PREDECESSOR}</p>
-          ) : null}
-          {!result.verified &&
-          (result.prompt !== "not_supplied" ||
-            result.response !== "not_supplied") ? (
-            <p className={styles.hint}>
-              A text match means nothing while the signature does not verify.
+          {note ? (
+            <p
+              className={note.tone === "bad" ? styles.bad : styles.hint}
+              data-note={note.tone}
+            >
+              {note.text}
             </p>
           ) : null}
-          <p className={styles.hint}>
-            Schema {result.summary.schemaVersion} · policy{" "}
+          <p className={styles.hint} data-summary>
+            {result.verified
+              ? "Declared by this verified receipt:"
+              : "Declared by the receipt, not verified:"}{" "}
+            schema {result.summary.schemaVersion} · policy{" "}
             {result.summary.policyId} ·{" "}
             {result.summary.chainScope === "none"
               ? "guest receipt, not stored"

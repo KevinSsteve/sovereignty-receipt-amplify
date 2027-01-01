@@ -127,3 +127,14 @@
     justify-self: stretch;
   }
 }
+
+.limits {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.limits li + li {
+  margin-top: 0.35rem;
+}

@@ -511,7 +511,7 @@ The guest path performs the same strict parsing and server policy validation but
 
 1. Browser reads pasted/uploaded JSON; no content is uploaded.
 2. Validate envelope and payload schemas with size/depth limits.
-3. Select the exact key by `key_id` from bundled export data or `/keys/v1.json`.
+3. Select the exact key by `key_id` from bundled export data or `/keys/v1.json`. *(Amended 2027-01-01, Task 9.1.)* The /verify page uses the manifest from public/keys/v1.json bundled at build time, the same file served at /keys/v1.json, and makes no request.
 4. Recompute SPKI fingerprint, JCS bytes, and payload hash.
 5. Pass the DER signature to the pinned reviewed conversion library and verify P-256/SHA-256 with Web Crypto.
 6. If a predecessor is supplied, verify it and compare its payload hash with `previous_receipt_hash` and its sequence with the current sequence.
