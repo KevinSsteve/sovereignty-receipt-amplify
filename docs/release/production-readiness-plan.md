@@ -18,7 +18,7 @@ From the latest sanitized readbacks recorded in the repository (no new read):
 | Production KMS key        | None; `public/keys/v1.json` lists only the preview key                                                            |
 | Production execution role | None; the reviewed templates are in `infra/iam/`                                                                  |
 
-Preview, for comparison (updated 2027-01-01, Release 1 preview gate): active deployment **`1m5drvsg2y`** (source R1, `56caa211ac5c9c219777bb0af3bb62fbc8c44a21`, 25 deployments), `SOVEREIGNTY_SIGNING_KEY_ID` set to the preview key ID, `FULL` mode with the reviewed custom role (permissions hash `5f286d71…7ece`, trust hash `52510448…8cb4`), the gpt-oss integration connected, preview KMS key ID `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4`.
+Preview, for comparison (updated 2027-01-01, sign-out live check): active deployment **`kre6hwdt6k`** (source R2, `3d190e6267a197935679833a57d7025ca1886710`, 26 deployments; the Release 1 gate ran on `1m5drvsg2y`, source R1), `SOVEREIGNTY_SIGNING_KEY_ID` set to the preview key ID, `FULL` mode with the reviewed custom role (permissions hash `5f286d71…7ece`, trust hash `52510448…8cb4`), the gpt-oss integration connected, preview KMS key ID `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4`.
 
 ## 2. Prerequisite checklist
 
@@ -95,11 +95,18 @@ Each step needs explicit Product Owner authorization given for that step. Read-o
 
 ## 7. Release 1 blockers and open items from the preview gate (2027-01-01)
 
-- **Blocker before Task 14.3: the sign-out fix.** Sign-out leaves the `__Host-` session cookie in the browser ([PR #48](https://github.com/KevinSsteve/sovereignty-receipt-amplify/pull/48); Task 4.1 is reopened). The fix must be deployed to preview and live-checked before Task 14.3.
+- **Resolved (2027-01-01): the sign-out fix.** Sign-out left the `__Host-` session cookie in the browser ([PR #48](https://github.com/KevinSsteve/sovereignty-receipt-amplify/pull/48)). The fix was deployed to preview (`kre6hwdt6k`) and passed the live check, and Task 4.1 is closed again: [`docs/evidence/auth/sign-out-host-cookie-fix-live.md`](../evidence/auth/sign-out-host-cookie-fix-live.md).
 - **Open item: skew protection.**
   - Amplify skew protection is on by default. Its `__odpl` cookie (`Path=/`, 24 hours, `HttpOnly`, `Secure`) names the deployment that served a page: https://docs.aws.amazon.com/amplify/latest/userguide/skew-protection.html
   - A page keeps sending its non-navigation requests (scripts, data requests, `POST /api/infer`, server actions) to the deployment that served it, until the next page load or for at most 24 hours. So a fix or restoration deploy does not move open pages at once.
   - A temporary harness deployment, such as the AT-4 one, must keep its own code-enforced expiry.
   - Decide the production setting in Task 14.1: keep 24 hours, shorten, or disable.
-  - First, at the next preview gate, run a read-only check: does a superseded deployment still serve a request whose cookie names it? The environment readback of `Web.SkewProtectionConfig` belongs to the same check.
+  - **Preview readback (2027-01-01):** `Web.SkewProtectionConfig` is `{"Status": "ENABLED", "CookieMaxAgeSeconds": 86400}`.
+  - **Probe answer (2027-01-01):** yes. A superseded deployment still serves non-navigation and Next.js data requests whose `__odpl` cookie names it, and requests with no cookie or the new cookie get the new deployment. It was measured only 0.7 and 1.9 minutes after supersession, so the end of the window was not measured. See the D4 table in [`docs/evidence/auth/sign-out-host-cookie-fix-live.md`](../evidence/auth/sign-out-host-cookie-fix-live.md).
 - **README (Task 13.1):** the privacy section must name the skew-protection cookie.
+- **P-3 blocker, production backend branch (Phase B3, 2027-01-01): not marked resolved.**
+  - A `production` environment already exists (`SCOPED`, no active deployment, no applied backend config) and has no branches, so there is no branch to read back. `branch list --env preview` shows only `source-upload`.
+  - The local CLI help states the rule: Amplify picks `production` in the production environment and `source-upload` in any other, and in the production environment only the `production` branch is accepted.
+  - Because the production environment exists, the condition "no production environment exists yet" is not met literally. In substance the documented rule covers the case. The reviewer decides whether it resolves the blocker.
+  - Either way, confirm the branch name at the first production readback (Task 14.4).
+- **U-9, read-only (Phase B4, 2027-01-01):** `app get` and `env get` show no plan, overage or billing field. They show only `Backend.DatabaseUsage` (`MonthlyBackendCapacityUnitHours` 0.0917) and `Security.Firewall` "Secured by default". The Basic plan and no-overage state are not shown by the CLI and stay open; capture the plan evidence before release and again before submission.
