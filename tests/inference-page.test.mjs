@@ -340,10 +340,11 @@ test("the page passes only two booleans to the client form; no identity reaches 
     page,
     /const authenticated = toPublicSessionView\(identity\)\.authenticated === true;/,
   );
-  // The ended-session state is detected the way /signin detects it.
+  // The ended-session state is detected the way /signin detects it. Review
+  // R2: the cookies are counted first, and the lookup needs one.
   assert.match(
     page,
-    /configured && !authenticated \? \(await getSessionCookies\(\)\)\.length : 0;/,
+    /const sessionCookieCount = configured\s*\?\s*\(await getSessionCookies\(\)\)\.length\s*:\s*0;/,
   );
   assert.match(
     page,
@@ -593,4 +594,18 @@ test("the lede states the model and Region as the application's declaration", ()
 test("nothing prints to the console and nothing reaches the network", () => {
   assert.equal(consoleCalls.length, 0);
   assert.deepEqual(network.attempts, []);
+});
+
+test("review R2: the page looks up the session exactly once, and only when a session cookie is present", () => {
+  const page = code(PAGE);
+  assert.equal(page.match(/getAuthenticatedIdentity\(\)/g).length, 1);
+  assert.match(
+    page,
+    /const identity =\s*configured && sessionCookieCount > 0\s*\?\s*await getAuthenticatedIdentity\(\)\s*:\s*null;/,
+  );
+  // The cookie count is computed before the lookup.
+  assert.ok(
+    page.indexOf("getSessionCookies()") <
+      page.indexOf("getAuthenticatedIdentity()"),
+  );
 });

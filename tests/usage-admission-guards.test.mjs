@@ -37,6 +37,13 @@ const INFER_ROUTE = "app/api/infer/route.ts";
 const SERVER_ONLY_IMPORT =
   /["'](?:@\/)?(?:\.\.?\/)*(?:lib\/)?server\/|["']@aws-amplifygen3\/db-js["']|["']pg["']|["']ipaddr\.js["']/;
 
+const HEALTH_ROUTE = "app/api/health/route.ts";
+// Task 11.1: the health route imports exactly the health module, nothing else.
+const healthRouteImports = () =>
+  [...code(HEALTH_ROUTE).matchAll(/\bfrom\s+["']([^"']+)["']/g)].map(
+    (m) => m[1],
+  );
+
 test("server database/HMAC modules and drivers are imported only by server modules", () => {
   for (const path of APP_AND_LIB) {
     if (path.startsWith("lib/server/")) {
@@ -50,6 +57,12 @@ test("server database/HMAC modules and drivers are imported only by server modul
         /["']@aws-amplifygen3\/db-js["']|["']pg["']|["']ipaddr\.js["']|usage-admission|guest-/,
         path,
       );
+      continue;
+    }
+    if (path === HEALTH_ROUTE) {
+      assert.deepEqual(healthRouteImports(), [
+        "../../../lib/server/health-probe.mjs",
+      ]);
       continue;
     }
     assert.doesNotMatch(code(path), SERVER_ONLY_IMPORT, path);
@@ -90,6 +103,7 @@ test("the only SQL in application code is the fixed admission statement and the 
     }
   }
   assert.deepEqual(found, [
+    "lib/server/health-probe.mjs: select",
     "lib/server/receipt-store.mjs: select",
     "lib/server/receipt-store.mjs: insert into",
     "lib/server/usage-admission.mjs: select",
@@ -108,6 +122,7 @@ test("one admission query call and one receipt-store query call, each parameteri
     ),
   );
   assert.deepEqual(calls, [
+    "lib/server/health-probe.mjs: HEALTH_SQL",
     "lib/server/receipt-store.mjs: sql, parameters",
     "lib/server/usage-admission.mjs: ADMISSION_SQL, [kind, guestKey]",
   ]);
@@ -289,6 +304,12 @@ test("the composition does no work at import time and builds dependencies once",
   // and at module level; nothing in app rebuilds the dependencies.
   for (const path of walk("app")) {
     if (path === INFER_ROUTE) continue;
+    if (path === HEALTH_ROUTE) {
+      assert.deepEqual(healthRouteImports(), [
+        "../../../lib/server/health-probe.mjs",
+      ]);
+      continue;
+    }
     assert.doesNotMatch(
       read(path),
       /lib\/server|pre-invocation|createPreInvocationDeps|serverPreInvocationDeps/,

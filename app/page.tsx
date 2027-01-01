@@ -13,17 +13,22 @@ import styles from "./infer-form.module.css";
 // The public inference page (Task 10.2, design section 4.1). The session
 // state comes from the authoritative server-side session lookup and, like
 // /signin, the presence of a documented session cookie that no longer
-// verifies (an ended session). Only two booleans reach the client
-// component. The page itself sends nothing: the client form calls
-// POST /api/infer.
+// verifies (an ended session). The lookup runs only when a documented
+// session cookie is present, so an anonymous view makes no backend call
+// (review R2). Only two booleans reach the client component. The page
+// itself sends nothing: the client form calls POST /api/infer.
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const configured = getBackendConfig() !== null;
-  const identity = configured ? await getAuthenticatedIdentity() : null;
+  const sessionCookieCount = configured
+    ? (await getSessionCookies()).length
+    : 0;
+  const identity =
+    configured && sessionCookieCount > 0
+      ? await getAuthenticatedIdentity()
+      : null;
   const authenticated = toPublicSessionView(identity).authenticated === true;
-  const sessionCookieCount =
-    configured && !authenticated ? (await getSessionCookies()).length : 0;
   const { signedIn, sessionEnded } = sessionViewFrom({
     configured,
     authenticated,

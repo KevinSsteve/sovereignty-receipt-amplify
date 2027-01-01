@@ -26,6 +26,13 @@ const ADAPTER = "lib/server/bedrock-inference.mjs";
 const LOGGER = "lib/server/structured-log.mjs";
 const APP_AND_LIB = [...walk("app"), ...walk("lib")];
 
+const HEALTH_ROUTE = "app/api/health/route.ts";
+// Task 11.1: the health route imports exactly the health module, nothing else.
+const healthRouteImports = () =>
+  [...code(HEALTH_ROUTE).matchAll(/\bfrom\s+["']([^"']+)["']/g)].map(
+    (m) => m[1],
+  );
+
 test("the Bedrock SDK is imported only by the server adapter", () => {
   for (const path of APP_AND_LIB) {
     if (path === ADAPTER) continue;
@@ -212,6 +219,12 @@ test("receipt-or-nothing: only /api/infer reaches inference, and only through th
   const PAGE_FILES = ["app/page.tsx", "app/infer-form.tsx"];
   for (const path of walk("app")) {
     if (path === ROUTE) continue;
+    if (path === HEALTH_ROUTE) {
+      assert.deepEqual(healthRouteImports(), [
+        "../../../lib/server/health-probe.mjs",
+      ]);
+      continue;
+    }
     const text = code(path);
     assert.doesNotMatch(
       text,

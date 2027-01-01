@@ -477,6 +477,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - Health checks app liveness plus constant database readiness only and returns generic JSON.
   - Add a scheduled workflow that calls the public endpoint and surfaces failure without secrets.
   - **Validate:** Success/failure behavior is stable; no Bedrock/KMS call occurs; no sensitive detail is returned.
+  - **Progress 2027-01-01 (local only; open until the live check):** the route, the bounded `select 1` probe and the twice-daily monitor are implemented and tested locally ([`docs/evidence/operations/health-monitor-local.md`](../../../docs/evidence/operations/health-monitor-local.md)). The live check confirms that a health call updates the backend's Last used, and measures whether a cookie-less `GET /` changes it.
 
 - [ ] **11.2 Configure bounded logs and audit all logging paths.**
   - **Depends on:** 7.3, 11.1.
