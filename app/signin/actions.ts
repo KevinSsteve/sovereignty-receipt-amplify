@@ -13,6 +13,7 @@ import {
   parseCredentials,
   planSignInCookieWrites,
   planSignOutCookieRemoval,
+  sessionCookieDeletion,
 } from "../../lib/auth/core.mjs";
 import { getBackendConfig, getSessionCookies } from "../../lib/auth/server";
 
@@ -58,7 +59,12 @@ export async function signIn(formData: FormData) {
     config.cookiePolicy,
   );
   for (const name of writes.remove) {
-    jar.delete(name);
+    // Path and Secure matter: a browser rejects a `__Host-` deletion without
+    // Secure, so a bare name would leave the stale cookie in place.
+    const deletion = sessionCookieDeletion(name, config.cookiePolicy);
+    if (deletion) {
+      jar.delete(deletion);
+    }
   }
   for (const { name, value, options } of writes.set) {
     jar.set(name, value, options);
@@ -77,7 +83,12 @@ export async function signOut() {
   const jar = await cookies();
   const policy = config?.cookiePolicy ?? DEFAULT_COOKIE_POLICY;
   for (const name of planSignOutCookieRemoval(sessionCookies, policy)) {
-    jar.delete(name);
+    // Path and Secure matter: a browser rejects a `__Host-` deletion without
+    // Secure, so a bare name would leave the session cookie in place.
+    const deletion = sessionCookieDeletion(name, policy);
+    if (deletion) {
+      jar.delete(deletion);
+    }
   }
   toSignIn("signed-out");
 }
