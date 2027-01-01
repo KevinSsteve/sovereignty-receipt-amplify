@@ -373,7 +373,9 @@ test("the page states the claim limitation of design section 14", () => {
 
 test("/api/infer stays the only inference path; the page adds no API route", () => {
   const routes = walk("app/api", /^route\.(ts|js|mjs)$/).sort();
+  // TEMPORARY (DO NOT MERGE): plus the AT-4 harness route on this branch.
   assert.deepEqual(routes, [
+    "app/api/diagnostics/at4-runtime-policy/route.ts",
     "app/api/health/route.ts",
     "app/api/infer/route.ts",
   ]);

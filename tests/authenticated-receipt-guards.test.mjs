@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+// TEMPORARY (branch test/at4-gpt-oss-runtime-policy only, DO NOT MERGE).
+import { notAt4Harness } from "./helpers/at4-harness.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -128,7 +130,7 @@ test("only /api/infer reaches the receipt modules, through the runtime compositi
 test("SQL exists only in the store, and only the two approved statements", () => {
   const sqlish =
     /\b(select\s+[\w*(]|insert\s+into|update\s+\w+\s+set|delete\s+from|truncate\s|create\s+table|alter\s+table|drop\s+table|pg_advisory)/i;
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (path === STORE || path === "lib/server/usage-admission.mjs") continue;
     assert.doesNotMatch(code(path), sqlish, path);
   }

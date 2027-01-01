@@ -10,6 +10,8 @@ import { PIPELINE_FAILURES } from "../lib/inference/pipeline.mjs";
 import { RECEIPT_FAILURES } from "../lib/server/authenticated-receipt.mjs";
 import { INFER_FAILURES } from "../lib/server/infer-handler.mjs";
 import { LOG_FIELDS } from "../lib/server/structured-log.mjs";
+// TEMPORARY (branch test/at4-gpt-oss-runtime-policy only, DO NOT MERGE).
+import { notAt4Harness } from "./helpers/at4-harness.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -48,7 +50,12 @@ test("the only API routes are health and the permanent /api/infer", () => {
   const routes = walk("app/api").filter((path) =>
     /route\.(ts|js|mjs)$/.test(path),
   );
-  assert.deepEqual(routes.sort(), ["app/api/health/route.ts", ROUTE]);
+  // TEMPORARY (DO NOT MERGE): plus the AT-4 harness route on this branch.
+  assert.deepEqual(routes.sort(), [
+    "app/api/diagnostics/at4-runtime-policy/route.ts",
+    "app/api/health/route.ts",
+    ROUTE,
+  ]);
 });
 
 test("the route is thin: dynamic, Node.js, one module-level composition", () => {
@@ -429,7 +436,7 @@ test("the runtime reads three named variables and imports the manifest staticall
     /return isApplicationVersion\(value\) && value !== ALL_ZERO_VERSION;/,
   );
   assert.doesNotMatch(runtime, /\\1\*/);
-  for (const path of [...walk("app"), ...walk("lib")]) {
+  for (const path of [...walk("app"), ...walk("lib")].filter(notAt4Harness)) {
     if (!/\.(ts|tsx|mjs|js)$/.test(path)) continue;
     assert.doesNotMatch(code(path), /fetch\([^)]*keys\/v1\.json/, path);
     if (path !== RUNTIME) {

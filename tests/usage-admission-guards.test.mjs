@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+// TEMPORARY (branch test/at4-gpt-oss-runtime-policy only, DO NOT MERGE).
+import { notAt4Harness } from "./helpers/at4-harness.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -38,7 +40,7 @@ const SERVER_ONLY_IMPORT =
   /["'](?:@\/)?(?:\.\.?\/)*(?:lib\/)?server\/|["']@aws-amplifygen3\/db-js["']|["']pg["']|["']ipaddr\.js["']/;
 
 test("server database/HMAC modules and drivers are imported only by server modules", () => {
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (path.startsWith("lib/server/")) {
       continue;
     }
@@ -54,7 +56,7 @@ test("server database/HMAC modules and drivers are imported only by server modul
     }
     assert.doesNotMatch(code(path), SERVER_ONLY_IMPORT, path);
   }
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (/^\s*["']use client["']/m.test(read(path))) {
       assert.doesNotMatch(
         code(path),
@@ -84,7 +86,7 @@ test("the only SQL in application code is the fixed admission statement and the 
   const SQL =
     /\b(select|insert\s+into|update\s+[\w."]+\s+set|delete\s+from|truncate|merge\s+into|copy\s+\w|alter|drop|grant|create\s+(table|function))\b/gi;
   const found = [];
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     for (const match of code(path).matchAll(SQL)) {
       found.push(`${path}: ${match[0]}`);
     }
@@ -102,7 +104,7 @@ test("the only SQL in application code is the fixed admission statement and the 
 });
 
 test("one admission query call and one receipt-store query call, each parameterized", () => {
-  const calls = APP_AND_LIB.flatMap((path) =>
+  const calls = APP_AND_LIB.filter(notAt4Harness).flatMap((path) =>
     [...code(path).matchAll(/\.query\s*\(([^)]*)\)/g)].map(
       (m) => `${path}: ${m[1]}`,
     ),

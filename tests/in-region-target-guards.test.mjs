@@ -11,6 +11,8 @@ import { RECEIPT_V2 } from "../lib/schema/receipt.mjs";
 import { RECEIPT_PAYLOAD_CONSTANTS } from "../lib/server/authenticated-receipt-payload.mjs";
 import { BEDROCK_SETTINGS } from "../lib/server/bedrock-inference.mjs";
 import { APPROVED_MODEL_ID } from "../lib/security/execution-role-policy.mjs";
+// TEMPORARY (branch test/at4-gpt-oss-runtime-policy only, DO NOT MERGE).
+import { notAt4Harness } from "./helpers/at4-harness.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -69,7 +71,7 @@ test("every layer names the same model, Region, routing and policy", () => {
 test("no inference profile, destination list or Nova target remains in active code", () => {
   const profile =
     /["'`]((?:global|eu|us|apac|jp|au|ca|us-gov)\.[a-z0-9.-]+:\d+)["'`]/;
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     const text = code(path);
     // The v1 schema keeps validating historical `eu.*` profile receipts.
     if (path !== "lib/schema/receipt.mjs") {
@@ -83,11 +85,13 @@ test("no inference profile, destination list or Nova target remains in active co
     );
   }
   const models = new Set(
-    APP_AND_LIB.flatMap((path) => [
-      ...code(path).matchAll(
-        /["'`]((?:amazon|anthropic|meta|mistral|cohere|ai21|deepseek|openai|qwen|writer)\.[a-z0-9.-]+:\d+)["'`]/g,
-      ),
-    ]).map((m) => m[1]),
+    APP_AND_LIB.filter(notAt4Harness)
+      .flatMap((path) => [
+        ...code(path).matchAll(
+          /["'`]((?:amazon|anthropic|meta|mistral|cohere|ai21|deepseek|openai|qwen|writer)\.[a-z0-9.-]+:\d+)["'`]/g,
+        ),
+      ])
+      .map((m) => m[1]),
   );
   assert.deepEqual([...models], [MODEL]);
   assert.equal(existsSync(join(root, "infra/iam/bedrock-model.json")), true);

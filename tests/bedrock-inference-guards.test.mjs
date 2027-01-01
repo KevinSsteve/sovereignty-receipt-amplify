@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+// TEMPORARY (branch test/at4-gpt-oss-runtime-policy only, DO NOT MERGE).
+import { notAt4Harness } from "./helpers/at4-harness.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -27,7 +29,7 @@ const LOGGER = "lib/server/structured-log.mjs";
 const APP_AND_LIB = [...walk("app"), ...walk("lib")];
 
 test("the Bedrock SDK is imported only by the server adapter", () => {
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (path === ADAPTER) continue;
     assert.doesNotMatch(
       code(path),
@@ -36,7 +38,7 @@ test("the Bedrock SDK is imported only by the server adapter", () => {
     );
   }
   assert.match(code(ADAPTER), /from "@aws-sdk\/client-bedrock-runtime";/);
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (/^\s*["']use client["']/m.test(read(path))) {
       assert.doesNotMatch(
         code(path),
@@ -55,7 +57,7 @@ test("no streaming or other invocation command exists anywhere", () => {
     /Sid: "DenyBedrockStreaming",\s*Effect: "Deny",\s*Action: \["bedrock:InvokeModelWithResponseStream"\],/;
   assert.match(code(IAM), STREAM_DENY);
   assert.equal(code(IAM).match(/InvokeModelWithResponseStream/g).length, 1);
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     const text =
       path === IAM ? code(path).replace(STREAM_DENY, "") : code(path);
     assert.doesNotMatch(
@@ -153,13 +155,13 @@ test("the internal result carries only the five fields", () => {
 });
 
 test("console appears only in the logger's default sink", () => {
-  const uses = APP_AND_LIB.filter(
-    (path) => !path.startsWith("lib/diagnostics/"),
-  ).flatMap((path) =>
-    [...code(path).matchAll(/console\.(\w+)\(([^)]*)\)/g)].map(
-      (m) => `${path}: ${m[1]}(${m[2]})`,
-    ),
-  );
+  const uses = APP_AND_LIB.filter(notAt4Harness)
+    .filter((path) => !path.startsWith("lib/diagnostics/"))
+    .flatMap((path) =>
+      [...code(path).matchAll(/console\.(\w+)\(([^)]*)\)/g)].map(
+        (m) => `${path}: ${m[1]}(${m[2]})`,
+      ),
+    );
   assert.deepEqual(uses, [`${LOGGER}: info(line)`]);
 });
 

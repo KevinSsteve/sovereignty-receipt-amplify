@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+// TEMPORARY (branch test/at4-gpt-oss-runtime-policy only, DO NOT MERGE).
+import { notAt4Harness } from "./helpers/at4-harness.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -39,7 +41,7 @@ function section(start, end) {
 test("the KMS SDK is imported only by the server adapter, never by client code", () => {
   // Task 8.2: the runtime composition is the one module that imports the
   // adapter (to build the signer factory); nothing imports the SDK itself.
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (path === ADAPTER) continue;
     if (path === RUNTIME) {
       assert.doesNotMatch(code(path), /@aws-sdk\/client-kms/, path);
@@ -53,7 +55,7 @@ test("the KMS SDK is imported only by the server adapter, never by client code",
   }
   assert.match(adapter, /from "@aws-sdk\/client-kms";/);
   assert.ok(ADAPTER.startsWith("lib/server/"));
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     if (/^\s*["']use client["']/m.test(read(path))) {
       assert.doesNotMatch(code(path), /kms|lib\/server/i, path);
     }
@@ -87,7 +89,7 @@ test("only KMSClient and SignCommand are imported; one Sign, one send", () => {
 });
 
 test("RAW only: no DIGEST anywhere in application code", () => {
-  for (const path of APP_AND_LIB) {
+  for (const path of APP_AND_LIB.filter(notAt4Harness)) {
     assert.doesNotMatch(code(path), /DIGEST/, path);
   }
   const build = section(
