@@ -12,6 +12,11 @@ export const PATTERNS = Object.freeze([
   ["aws-access-key-id", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
   ["private-key-pem", /-----BEGIN (?:[A-Z]+ )?PRIVATE[ ]KEY-----/g],
   ["github-token", /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/g],
+  [
+    "aws-secret-access-key",
+    /(?:aws_secret_access_key|secretAccessKey|SecretAccessKey).{0,4}?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])/gi,
+  ],
+  ["aws-session-token", /IQoJb3JpZ2lu[A-Za-z0-9/+]{20,}/g],
   ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g],
   ["arn-with-account", /\barn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d{12}:/g],
   // Twelve digits standing alone: not part of a hex string, UUID or version.
@@ -36,7 +41,22 @@ export const FORBIDDEN_PATHS = Object.freeze([
  * Allowlist. Each entry names the pattern, a test on the matched value or the
  * path, and the reason. Keep it small.
  */
+// The two account numbers that AWS documentation uses in its examples. They
+// appear in earlier commits of this repository (history scan). Built from
+// parts so that this file holds no account-like literal.
+const AWS_DOC_ACCOUNTS = `(?:${"1234"}${"5678"}${"9012"}|${"1111"}${"2222"}${"3333"})`;
+
 export const ALLOWLIST = Object.freeze([
+  {
+    pattern: "account-id-like",
+    value: new RegExp(`^${AWS_DOC_ACCOUNTS}$`),
+    reason: "AWS documentation example accounts",
+  },
+  {
+    pattern: "arn-with-account",
+    value: new RegExp(`:${AWS_DOC_ACCOUNTS}:$`),
+    reason: "AWS documentation example accounts",
+  },
   {
     pattern: "email",
     value: /@(?:[a-z0-9-]+\.)*example\.(?:com|org|net)$/i,

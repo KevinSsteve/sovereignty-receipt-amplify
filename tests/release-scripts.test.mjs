@@ -1,7 +1,14 @@
 // Task 12.1: the release-check scripts. Local only; no network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,6 +18,7 @@ import {
   browserPath,
   isLocalRequest,
   parseResults,
+  resolveRequest,
   serve,
 } from "../scripts/browser-tests.mjs";
 import { judge, lintSummary, testSummary } from "../scripts/release-check.mjs";
@@ -261,4 +269,83 @@ test("hygiene: the generated-file check fails on an untracked file", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("review: the browser server serves only page assets, refuses secrets and symlink escapes, and survives a malformed URL", async () => {
+  const root = mkdtempSync(join(tmpdir(), "serve-"));
+  const outside = mkdtempSync(join(tmpdir(), "outside-"));
+  try {
+    for (const dir of [
+      ".secrets",
+      ".git",
+      "tests/browser",
+      "lib",
+      "public/keys",
+    ]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, ".secrets/db_password"), "synthetic\n");
+    writeFileSync(join(root, "amplify.local.json"), "{}\n");
+    writeFileSync(join(root, ".git/config"), "[core]\n");
+    writeFileSync(join(root, "package.json"), "{}\n");
+    writeFileSync(join(root, "tests/browser/page.html"), "<p>ok</p>\n");
+    writeFileSync(join(root, "tests/amplify.local.json"), "{}\n");
+    writeFileSync(join(outside, "secret.txt"), "outside\n");
+    symlinkSync(join(outside, "secret.txt"), join(root, "lib/escape.txt"));
+    symlinkSync(outside, join(root, "public/out"));
+    const { server, origin } = await serve(root);
+    try {
+      const status = async (path) => (await fetch(origin + path)).status;
+      for (const path of [
+        "/.secrets/db_password",
+        "/amplify.local.json",
+        "/.git/config",
+        "/package.json",
+        "/tests/amplify.local.json",
+        "/tests/.hidden",
+        "/lib/escape.txt",
+        "/public/out/secret.txt",
+        "/tests/%2e%2e/package.json",
+        "/tests/..%2fpackage.json",
+        "/",
+        "/tests",
+      ]) {
+        assert.equal(await status(path), 404, path);
+      }
+      assert.equal(await status("/tests/browser/page.html"), 200);
+      assert.equal(await status("/%"), 400);
+      assert.equal(
+        await status("/tests/browser/page.html"),
+        200,
+        "still serving",
+      );
+    } finally {
+      server.close();
+    }
+    assert.deepEqual(resolveRequest(root, "/%E0%A4%A"), { status: 400 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("review: hygiene finds AWS secret access keys and session tokens, printing only the pattern", () => {
+  const secret = "A".repeat(20) + "b/c+".repeat(5);
+  for (const line of [
+    `aws_secret_access_key = ${secret}`,
+    `"secretAccessKey": "${secret}"`,
+    `SecretAccessKey=${secret}`,
+  ]) {
+    assert.deepEqual(
+      scanText("x", line).map((f) => f.pattern),
+      ["aws-secret-access-key"],
+      line,
+    );
+  }
+  assert.deepEqual(scanText("x", "secretAccessKey: short").length, 0);
+  const token = "IQoJb3JpZ2lu" + "X".repeat(24);
+  assert.deepEqual(scanText("x", `token ${token}`), [
+    { path: "x", line: 1, pattern: "aws-session-token" },
+  ]);
+  assert.ok(!JSON.stringify(scanText("x", `token ${token}`)).includes(token));
 });

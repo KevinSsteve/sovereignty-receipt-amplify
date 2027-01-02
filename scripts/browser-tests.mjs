@@ -3,9 +3,15 @@
 // playwright-core, aborts every request outside the local origin, and fails
 // unless every page reports all of its checks as passed (window.__results).
 // The browser comes from CHROMIUM_PATH; nothing is downloaded.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { createServer } from "node:http";
-import { extname, join, normalize, sep } from "node:path";
+import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -52,26 +58,74 @@ export function parseResults(results) {
   };
 }
 
-/** A static file server for the repository, bound to 127.0.0.1. */
+/** The only top-level directories the browser pages may load from. */
+export const SERVED_ROOTS = Object.freeze([
+  "tests",
+  "lib",
+  "public",
+  "node_modules",
+]);
+
+/**
+ * Map a request URL to a file under `root`, or a status. Only paths under
+ * SERVED_ROOTS are served. Any dot segment (.git, .secrets, .env …) and any
+ * amplify.local.json segment is refused, and the real path (symlinks
+ * resolved) must stay inside the real root.
+ *
+ * @param {string} root
+ * @param {string | undefined} url
+ * @returns {{ status: 200, file: string } | { status: 400 | 404 }}
+ */
+export function resolveRequest(root, url) {
+  let path;
+  try {
+    path = decodeURIComponent(new URL(url ?? "/", "http://x").pathname);
+  } catch {
+    return { status: 400 };
+  }
+  const segments = path.split("/").filter(Boolean);
+  if (
+    segments.length < 2 ||
+    !SERVED_ROOTS.includes(segments[0]) ||
+    segments.some(
+      (s) =>
+        s.startsWith(".") || s === "amplify.local.json" || s.includes("\\"),
+    )
+  ) {
+    return { status: 404 };
+  }
+  try {
+    const realRoot = realpathSync(root);
+    const file = realpathSync(join(realRoot, ...segments));
+    if (!file.startsWith(realRoot + sep) || !statSync(file).isFile()) {
+      return { status: 404 };
+    }
+    return { status: 200, file };
+  } catch {
+    return { status: 404 };
+  }
+}
+
+/** A static file server for the browser pages, bound to 127.0.0.1. */
 export function serve(root = ROOT) {
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(
-      new URL(req.url ?? "/", "http://x").pathname,
-    );
-    const file = normalize(join(root, path));
-    if (
-      !file.startsWith(root.endsWith(sep) ? root : root + sep) ||
-      !existsSync(file) ||
-      !statSync(file).isFile()
-    ) {
+    const r = resolveRequest(root, req.url);
+    if (r.status !== 200) {
+      res.writeHead(r.status).end();
+      return;
+    }
+    let body;
+    try {
+      body = readFileSync(r.file);
+    } catch {
       res.writeHead(404).end();
       return;
     }
     res.writeHead(200, {
-      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+      "content-type": TYPES[extname(r.file)] ?? "application/octet-stream",
       "cache-control": "no-store",
     });
-    res.end(readFileSync(file));
+    res.end(body);
   });
   return new Promise((resolve) =>
     server.listen(0, "127.0.0.1", () =>
