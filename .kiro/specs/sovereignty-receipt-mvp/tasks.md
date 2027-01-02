@@ -521,7 +521,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - Include problem/user, screenshots or flow, architecture, trust boundaries, receipt schema, local prerequisites, current Amplify/Agent Toolkit workflow, setup/migrations/tests/deployment, AWS profile/retention/IAM/KMS setup, secrets handling, cost estimate date, live URL, verifier instructions, acceptance results, limitations, license, and skill-evidence link.
   - Clearly separate commands that create resources or incur cost.
   - **Validate:** An external reader follows the documented local/test flow from a clean checkout; no hidden step or secret is assumed.
-  - **Done 2027-01-02:** README rewritten for an external reader in 13 sections, with two screenshots; the local flow was followed from a clean export ([`README.md`](../../../README.md), [`docs/images/README.md`](../../../docs/images/README.md)).
+  - **Done 2027-01-02:** README rewritten for an external reader in 13 sections, with two screenshots; the local flow was followed from a clean export ([`README.md`](../../../README.md), [`docs/operations/local-flow-check.md`](../../../docs/operations/local-flow-check.md), [`docs/images/README.md`](../../../docs/images/README.md)).
 
 - [x] **13.2 Audit open-source and repository compliance.**
   - **Depends on:** 13.1.
