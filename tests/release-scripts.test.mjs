@@ -207,7 +207,7 @@ test("hygiene flags planted findings in a temporary repository, and honours the 
   // Fake values are assembled at run time so that this file itself stays clean.
   const planted = {
     "a.txt": `key ${"AKIA"}${"Q".repeat(16)}\n`,
-    "b.txt": `-----BEGIN ${"RSA "}PRIVATE KEY-----\n`,
+    "b.txt": `-----BEGIN ${"RSA "}PRIVATE ${"KEY"}-----\n`,
     "c.txt": `token ${"ghp_"}${"a".repeat(36)}\n`,
     "d.txt": `arn:aws:iam::${"4827"}${"1930"}${"5561"}:role/x\n`,
     "e.txt": `mail ${"someone"}@${"corp.org"}\n`,

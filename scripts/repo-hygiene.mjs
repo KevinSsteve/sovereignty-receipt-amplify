@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 /** Content patterns. Each match is a finding unless the allowlist covers it. */
 export const PATTERNS = Object.freeze([
   ["aws-access-key-id", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
-  ["private-key-pem", /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/g],
+  ["private-key-pem", /-----BEGIN (?:[A-Z]+ )?PRIVATE[ ]KEY-----/g],
   ["github-token", /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/g],
   ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g],
   ["arn-with-account", /\barn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d{12}:/g],
