@@ -66,7 +66,7 @@ No other preview-specific value was found in `app/` or `lib/`.
 | AT-5 | **Passed in preview, Task 12.2 (2027-01-02):** the sixth and seventh guest requests of the hour got 429 `RATE_LIMITED` | `docs/evidence/release/release-1-acceptance-preview.md` | — |
 | AT-6 | **Passed in preview, Task 12.2 (2027-01-02):** with the production key, 503 `NO_RECEIPT`, no answer, no row; restored 200 | `docs/evidence/release/release-1-acceptance-preview.md` | — |
 | AT-7 | **Passed in preview (2027-01-02, Task 11.3; row in Task 12.2).** Four canaries, two admitted inferences, 0 matches in every store searched | `docs/evidence/privacy/at7-canary-preview.md` | Production canary subset in 14.5 |
-| AT-8 | **Passed in preview, Task 12.2 (2027-01-02):** anonymous 390×844 `/verify` with a live receipt and the KMS vector; claim limitation visible | `docs/evidence/release/release-1-acceptance-preview.md` | Real iOS device (Product Owner) |
+| AT-8 | **Passed in preview, Task 12.2 (2027-01-02):** anonymous 390×844 `/verify` with a live receipt and the KMS vector; claim limitation visible. Real-device check by the Product Owner on Android (Chromium-based), 2027-01-02: guest receipt verified on `/verify` | `docs/evidence/release/release-1-acceptance-preview.md` | iOS (WebKit) untested (optional residual) |
 
 ## 5. Operating risks
 

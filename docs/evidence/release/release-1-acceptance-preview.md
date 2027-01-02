@@ -21,6 +21,13 @@ No account ID, ARN, key UUID, secret, email address, user ID, token, cookie, IP 
 
 **AT-8 note:** this is a mobile-viewport check in headless Chromium. A real iOS device check is not possible in this sandbox. It remains with the Product Owner, as recorded in the readiness plan.
 
+**Real-device check by the Product Owner (2027-01-02).**
+- Device: an Android phone with a Chrome-based browser (Portuguese locale). It opened the preview anonymously and sent one guest prompt.
+- The receipt was issued at 2027-01-02T09:37:10.341Z and downloaded.
+- `/verify` then showed "Signature verified": schema valid, payload hash match, key found, signature valid, and chain "No chain: a guest receipt is not stored or chained". The prompt and response bindings showed "Not supplied", because they are optional.
+- The claim limitation was shown below the result.
+- This closes the real-device gap on Android (Chromium-based). A real iOS (WebKit) device is still untested, and stays an optional residual.
+
 ## B: read-only baseline (09:49Z)
 
 - **B1 preview:** `7g1a6h62p6` active (28 deployments), version R3, six variables, skew protection disabled, `FULL` with the custom role, hashes `5f286d71…7ece` and `52510448…8cb4`, gpt-oss integration on preview only.
@@ -105,4 +112,4 @@ The two `POLICY_DENIED` requests in C1 made no `Converse` call. They fall outsid
 
 - **UI message check in C2.** In the live fault run, the check for the on-page fixed message read `[role=alert]` with a strict locator. The page has two such elements, so the read failed and reported "not shown". The API responses met the expectation (503 `NO_RECEIPT`, request ID, no answer). A separate check with no inference, on the same deployed page with the response intercepted in the browser, confirmed the fixed message and the request ID.
 - **Request IDs for 200 responses** are not listed. The page's 200 responses were recorded by receipt ID.
-- **Baseline usage.** B5 showed the backend used at 09:40Z, before this round's first request at 09:51Z. The source is not known from the CLI.
+- **Baseline usage.** The backend use at 09:40Z was the Product Owner's real-device guest request (receipt issued 09:37:10Z).
