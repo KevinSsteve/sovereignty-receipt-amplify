@@ -494,16 +494,18 @@ Target dates (proposed by the Product Owner; every deployment and live execution
 
 ## 12. Run the complete quality and security gate
 
-- [ ] **12.1 Run all automated checks from a clean checkout.**
+- [x] **12.1 Run all automated checks from a clean checkout.**
   - **Depends on:** 9.2, 10.1, 11.3. _(Amended 2026-12-31: runs once per release; 9.2 is required only for the release that includes it.)_
   - Run format, lint, type-check, unit, database integration, browser, build, migration lint, dependency audit, secret scan, and generated-file checks.
   - **Validate:** All pass with documented commands; repository contains no credentials or local state.
   - **Progress 2027-01-02:** the tooling is added: `npm run check:release` (format, lint, type check, tests, build, tests after the build, browser tests, dependency audit, secret scan and generated-file check) and the CI workflow ([`docs/operations/release-checks.md`](../../../docs/operations/release-checks.md)). The task closes after it passes on the merged `main`.
+  - **Done 2027-01-02:** `check:release` passed on the merged `main` (M59 `d013e3d`): CI run `53280533192` (push) and `53280390353` (PR #59), both success; locally 953 of 953 after the build ([`docs/evidence/release/release-1-acceptance-preview.md`](../../../docs/evidence/release/release-1-acceptance-preview.md)).
 
-- [ ] **12.2 Run AT-1 through AT-8 in preview and save sanitized evidence.**
+- [x] **12.2 Run AT-1 through AT-8 in preview and save sanitized evidence.**
   - **Depends on:** 12.1.
   - Use separate test users and non-sensitive canary text.
   - **Validate:** Every acceptance row has date, environment, command/action, expected result, actual result, and evidence link. No administrator query substitutes for Data API RLS tests.
+  - **Done 2027-01-02 (preview, M59 on `4sttotgns0`):** AT-1 to AT-8 pass, with three separate synthetic users, RLS through the Data API only, 9 inferences, and the AT-6 fault deployment `xe79rdtjss` retired ([`docs/evidence/release/release-1-acceptance-preview.md`](../../../docs/evidence/release/release-1-acceptance-preview.md)). The real iOS device check (AT-8) stays with the Product Owner.
 
 - [ ] **12.3 Review claim language across the product.**
   - **Depends on:** 12.2.
