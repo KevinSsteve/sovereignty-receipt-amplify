@@ -37,7 +37,7 @@ export default async function Home() {
 
   return (
     <main className="shell">
-      <p className="eyebrow">Sovereign AI Cloud · Hackathon MVP</p>
+      <p className="eyebrow">Verifiable AI receipts · Hackathon MVP</p>
       <h1>Sovereignty Receipt</h1>
       <p className="lede">
         Ask a question. The application declares one fixed model and one AWS
