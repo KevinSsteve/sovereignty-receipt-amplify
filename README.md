@@ -104,6 +104,8 @@ Run all checks together with:
 npm run check
 ```
 
+The release checks (Task 12.1) add the browser tests, the dependency audit against the accepted advisories, the secret scan and the generated-file check, in one command: `CHROMIUM_PATH=/path/to/chromium npm run check:release`. See [`docs/operations/release-checks.md`](docs/operations/release-checks.md). CI runs it on every pull request.
+
 `npm audit` is not clean. It reports three high entries for one known advisory (GHSA-q747-mqgr-4gh7) in a transitive dependency of the official Amplify Auth package: `better-auth`, `@aws-amplifygen3/auth-js`, and `@aws-amplifygen3/db-js`, which depends on `auth-js`. They are accepted for `preview` development only, and production stays blocked. See [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
 
 ## Local development

@@ -1,0 +1,15 @@
+{
+  "description": "High or critical npm audit advisories accepted for production, by Product Owner decision. scripts/audit-check.mjs fails on any other high or critical advisory, and on any change to a listed package set.",
+  "decision": "docs/security/production-dependency-risk-review.md",
+  "advisories": [
+    {
+      "id": "GHSA-q747-mqgr-4gh7",
+      "url": "https://github.com/advisories/GHSA-q747-mqgr-4gh7",
+      "packages": [
+        "@aws-amplifygen3/auth-js",
+        "@aws-amplifygen3/db-js",
+        "better-auth"
+      ]
+    }
+  ]
+}

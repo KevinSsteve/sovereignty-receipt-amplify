@@ -498,6 +498,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - **Depends on:** 9.2, 10.1, 11.3. _(Amended 2026-12-31: runs once per release; 9.2 is required only for the release that includes it.)_
   - Run format, lint, type-check, unit, database integration, browser, build, migration lint, dependency audit, secret scan, and generated-file checks.
   - **Validate:** All pass with documented commands; repository contains no credentials or local state.
+  - **Progress 2027-01-02:** the tooling is added: `npm run check:release` (format, lint, type check, tests, build, tests after the build, browser tests, dependency audit, secret scan and generated-file check) and the CI workflow ([`docs/operations/release-checks.md`](../../../docs/operations/release-checks.md)). The task closes after it passes on the merged `main`.
 
 - [ ] **12.2 Run AT-1 through AT-8 in preview and save sanitized evidence.**
   - **Depends on:** 12.1.
