@@ -486,10 +486,11 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - **Validate:** No indefinite runtime-log retention remains and no content-bearing query string exists.
   - **Done 2027-01-01:** preview runtime log retention 7 days and build log 30 days; every log group of the app is bounded; the audit of every logging path found no content-bearing log or query string ([`docs/evidence/operations/logging-audit.md`](../../../docs/evidence/operations/logging-audit.md)). The production runtime log group is bounded after Task 14.4 (P-9). Next.js build telemetry is recorded as an observation with a recommendation. AWS-managed access logs hold personal metadata (IP address, user agent, and the user ID on backend lines); Task 13.1 discloses it.
 
-- [ ] **11.3 Run the end-to-end canary privacy test.**
+- [x] **11.3 Run the end-to-end canary privacy test.**
   - **Depends on:** 8.3, 10.1, 11.2.
   - Submit unique prompt/response canaries; search database, exports, runtime/access/database logs, CloudTrail/audit evidence, deployment logs, and any model-invocation logging destination.
   - **Validate:** AT-7 passes. If a canary appears, stop release, remove the persistence path, purge according to applicable retention controls, and rerun.
+  - **Done 2027-01-02 (preview):** AT-7 passes. Two admitted canary inferences (guest and signed in); 0 matches in the database, the Data API row, every app log group, and CloudTrail Bedrock, KMS and all-event history; model-invocation logging is off and exports are not in Release 1 ([`docs/evidence/privacy/at7-canary-preview.md`](../../../docs/evidence/privacy/at7-canary-preview.md)). The operator cannot read the 14 Better Auth tables. The production canary subset remains in Task 14.5.
 
 ## 12. Run the complete quality and security gate
 
