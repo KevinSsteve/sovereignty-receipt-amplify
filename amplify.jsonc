@@ -10,8 +10,8 @@
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
   },
-  // Task 4.1 (local only): email-and-password sign-in with mandatory email verification.
-  // Do not deploy this block until the Product Owner authorizes a preview backend.
+  // Task 4.1: email-and-password sign-in with mandatory email verification.
+  // Deployed in preview since Task 4.2; changes follow the release gate (design 12.5).
   "backend": {
     "auth": {
       "appName": "Sovereignty Receipt",
