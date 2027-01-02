@@ -230,9 +230,9 @@ test("the receipt summary shows the seven design fields; guests see 'not stored'
   const guest = receiptSummary(guestReceipt());
   assert.deepEqual(guest, [
     ["Schema", "2.0"],
-    ["Policy", "eu-in-region-v1"],
-    ["Model", "openai.gpt-oss-20b-1:0"],
-    ["Region", "eu-west-1"],
+    ["Declared policy", "eu-in-region-v1"],
+    ["Declared model", "openai.gpt-oss-20b-1:0"],
+    ["Declared Region", "eu-west-1"],
     ["Sequence", "not stored"],
     ["Receipt hash", "R".repeat(42) + "A"],
     ["Key ID", "K".repeat(42) + "A"],

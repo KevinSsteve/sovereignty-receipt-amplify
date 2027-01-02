@@ -507,30 +507,34 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - **Validate:** Every acceptance row has date, environment, command/action, expected result, actual result, and evidence link. No administrator query substitutes for Data API RLS tests.
   - **Done 2027-01-02 (preview, M59 on `4sttotgns0`):** AT-1 to AT-8 pass, with three separate synthetic users, RLS through the Data API only, 9 inferences, and the AT-6 fault deployment `xe79rdtjss` retired ([`docs/evidence/release/release-1-acceptance-preview.md`](../../../docs/evidence/release/release-1-acceptance-preview.md)). The real iOS device check (AT-8) stays with the Product Owner.
 
-- [ ] **12.3 Review claim language across the product.**
+- [x] **12.3 Review claim language across the product.**
   - **Depends on:** 12.2.
   - Search UI, README, comments, article draft, video script, receipt labels, and metadata for “attestation,” “EU-only,” “zero retention,” and equivalent claims.
   - _(Moved from Task 7.4, 2026-12-31.)_ Confirm that no wording presents the application Region as the effective inference Region.
   - **Validate:** Every claim matches `design.md` Section 14 and includes the global CDN, CloudTrail, key trust, chain completeness, and AWS retention boundaries where relevant.
+  - **Done 2027-01-02:** 24 hits reviewed (16 accurate, 3 needed qualification, 1 wrong, 4 signed values); the eyebrow, the `/receipts` text and the declared summary labels changed, and the README was rewritten ([`docs/release/claims-review.md`](../../../docs/release/claims-review.md)). It runs again for the article draft and video script (Tasks 15.1 and 15.2).
 
 ## 13. Finish the public repository deliverables
 
-- [ ] **13.1 Write the complete README.**
+- [x] **13.1 Write the complete README.**
   - **Depends on:** 12.2.
   - Include problem/user, screenshots or flow, architecture, trust boundaries, receipt schema, local prerequisites, current Amplify/Agent Toolkit workflow, setup/migrations/tests/deployment, AWS profile/retention/IAM/KMS setup, secrets handling, cost estimate date, live URL, verifier instructions, acceptance results, limitations, license, and skill-evidence link.
   - Clearly separate commands that create resources or incur cost.
   - **Validate:** An external reader follows the documented local/test flow from a clean checkout; no hidden step or secret is assumed.
+  - **Done 2027-01-02:** README rewritten for an external reader in 13 sections, with two screenshots; the local flow was followed from a clean export ([`README.md`](../../../README.md), [`docs/operations/local-flow-check.md`](../../../docs/operations/local-flow-check.md), [`docs/images/README.md`](../../../docs/images/README.md)).
 
-- [ ] **13.2 Audit open-source and repository compliance.**
+- [x] **13.2 Audit open-source and repository compliance.**
   - **Depends on:** 13.1.
   - Preserve Apache-2.0, check third-party licenses/attributions, repository visibility, commit history for secrets, and originality status.
   - **Validate:** GitHub reports public/Apache-2.0; secret/history scan passes; skill evidence is public and sanitized.
+  - **Done 2027-01-02:** public, Apache-2.0; history scan 0 findings in 758 blobs; third-party licenses listed with three observations; originality and skill evidence recorded ([`docs/compliance/repository-compliance.md`](../../../docs/compliance/repository-compliance.md)).
 
 - [ ] **13.3 Prepare and publish the reviewed release-candidate branch.**
   - **Depends on:** 13.2.
   - From a clean checkout, commit the application, `amplify.jsonc`, migrations, lockfile, tests, preview public-key material, evidence, and documentation on a review branch; push it and complete review according to repository policy. Never commit secrets or generated local state.
   - Keep the branch open for the production public-key manifest and sanitized prerequisite/policy-comparison evidence from Task 14.2; do not yet record it as the production source commit.
   - **Validate:** The public GitHub branch contains the complete release candidate, required checks pass there, and no local uncommitted file is required except the explicitly pending production public-key update.
+  - **Progress 2027-01-02:** the release candidate is open for review as the `release/r1-candidate` pull request (Tasks 12.3, 13.1 and 13.2). Task 14.3 merges it and records the final commit.
 
 ## 14. Approve and deploy production in strict order
 
@@ -560,6 +564,7 @@ _(Amended 2026-12-31: release model.)_ Tasks 14.1 and 14.2 are one-time prerequi
   - Add only the production public-key manifest and sanitized prerequisite/policy-comparison evidence to the reviewed release branch.
   - _(Amended 2026-12-31.)_ Add the production key to `public/keys/v1.json` as a second `active` key and keep the preview key (`design.md` Section 6.5). Requires Task 8.4. Later releases repeat this task without a key change unless a key rotates.
   - _(Amended 2027-01-01: P-2 done early by Product Owner decision, PR #54. Task 14.3 still re-reads GetPublicKey and confirms it matches the committed entry.)_
+  - **Key re-read 2027-01-02 (read-only):** both keys `Enabled`, `ECC_NIST_P256`, `SIGN_VERIFY`, no deletion date, 0 grants, 0 aliases, policies clean (production published hash `91112718…0af6`, preview `15946394…72fa`); each `GetPublicKey` SPKI is byte-equal to its `public/keys/v1.json` entry at M60, with fingerprints `DxNzaRXOBu6QAvMwJSIdASO8-gRYw9JDXvN1JPjEaEM` and `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4`.
   - Run all checks from a clean checkout, commit, push, complete review, and merge according to repository policy.
   - Record this final public commit as the only commit approved for the first production application/backend deployment.
   - **Validate:** The public repository at that commit contains all runnable code, `amplify.jsonc`, migrations, tests, README, skill evidence, production public key, and sanitized evidence; it contains no diagnostic route, temporary secret, test hook, special build, alternate invocation path, private material, or uncommitted dependency.

@@ -1,183 +1,212 @@
 # Sovereignty Receipt
 
-Next.js and AWS Amplify Gen 3 app for the Sovereignty Receipt hackathon MVP.
+## 1. What it is
 
-## Public preview
+When an AI answer matters, the person who receives it often cannot tell which model the application used, under which declared policy, or whether the text was changed afterwards. Sovereignty Receipt is a small web application for that person. Every answer comes with a receipt signed by AWS KMS. The receipt binds the declared model, Region and policy, the provider's token counts, and salted hashes of the prompt and the answer. Anyone can check it later, in the browser, against a public key. The promise is simple: **no receipt, no answer.** If the application cannot sign and, for signed-in users, store the receipt, it does not show the answer.
 
-https://preview-ubad--sovereignty-receipt.amplify.app
+"Sovereignty Receipt" is the product name. What a receipt proves, and what it does not, is stated in section 6 and on every page of the application.
 
-The preview is public competition evidence. It is not the final MVP. It provides verified email sign-in and, for signed-in users only, `POST /api/infer`: one answer with a KMS-signed, persisted receipt, or no answer at all. It does not yet provide guest inference, a receipt list or export, or a verification page.
+**Status (2027-01-02):** Release 1 runs in the `preview` environment and passed its acceptance tests there (section 11). Production is pending Tasks 14.3 to 14.5.
 
-## Path to submission
+- Preview: https://preview-ubad--sovereignty-receipt.amplify.app
+- Production: the URL is added here after the first production deployment (Task 14.4).
 
-Production is not deployed yet. The target for Release 1 in production is 6 January 2027, through the gate and dates in the [critical path to submission](.kiro/specs/sovereignty-receipt-mvp/tasks.md#critical-path-to-submission-amended-2026-12-31). Production still waits on the prerequisites in the [production readiness plan](docs/release/production-readiness-plan.md) and on the Better Auth decision in Task 14.1 ([risk review](docs/security/production-dependency-risk-review.md)).
+It was built for the AWS "Amplify Your Ideas" hackathon with Next.js and AWS Amplify Gen 3.
 
-## Inference target (Task 7.M complete)
+## 2. How it works
 
-- **Target:** the direct In-Region Amazon Bedrock model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with no inference profile, non-streaming `Converse`, policy `eu-in-region-v1`.
-- **Receipts:** new receipts use schema `2.0`. Historical schema `1.0` receipts and vectors (including the real preview KMS vector) stay verifiable.
-- **Retention:** the account data-retention mode was set to `none` and read back during Task 7.M M3-R, and re-read before M5-E. Evidence: [`docs/evidence/inference/in-region-gpt-oss-m3-evidence.md`](docs/evidence/inference/in-region-gpt-oss-m3-evidence.md).
-- **Runtime acceptance passed (Task 7.M M5-E, 2026-12-31).** Evidence: [`docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md`](docs/evidence/inference/in-region-gpt-oss-m5e-runtime-acceptance.md).
-  - One synthetic preview runtime acceptance call succeeded under effective Bedrock data-retention mode `none`, with model invocation logging absent.
-  - Direct In-Region routing and the runtime identity were corroborated through CloudTrail.
-  - **M5 and Task 7.M are complete.**
-  - AWS qualifies `none` with "except as the AWS Service Terms describe for content that automated systems flag as potential CSAM" (see the migration plan); that exception stays disclosed. This is evidence for the documented path only: not general production availability, and no stronger provider guarantee than the cited cumulative evidence.
-- **Deployed preview:**
-  - active deployment `5d3hxlyexp`, a manual clean export of `main` `474a5d8035759fef35375624f7fb23d61f7201cf`, with `SOVEREIGNTY_APPLICATION_VERSION` set to the same commit;
-  - the direct gpt-oss role and integration stay active;
-  - **never promote or restore:** `t6plmizzol` and `ggszi78agy` (chain-order defect), `wayta1fpcq` (Task 8.3 fault configuration) or `wlya0zeqf5` (retired harness). Restore only by a clean-export deploy of `474a5d8…` or a later reviewed commit, with the version variable set to the same commit.
-- **`/api/infer` is deployed to preview. Tasks 8.2 and 8.3 are complete.**
-  - **Chain-order defect fixed and validated live:** the read-latest statement had ordered by the text cast of the sequence, so chains stopped at 10 receipts. The fix is deployed in `5d3hxlyexp`, and one user's chain reached sequence 21. Defect record: [`docs/evidence/receipts/receipt-chain-order-defect.md`](docs/evidence/receipts/receipt-chain-order-defect.md).
-  - **Task 8.3 (failure behavior and latency):** a KMS failure after a successful model response returned 503 `NO_RECEIPT` with no answer and no row (AT-6).
-  - **U-7 resolved for the measured workload:** a first-after-deploy candidate took 3,002 ms, and twenty sequential warm requests had p95 861 ms and max 893 ms, all below the 60-second hosting-compute timeout. These are client-observed round trips for one user and one short prompt; no load test was run. Evidence and limits: [`docs/evidence/receipts/receipt-failure-and-latency-live.md`](docs/evidence/receipts/receipt-failure-and-latency-live.md).
-  - It is authenticated-only until Task 10.1. A request without a verified session gets 401 `INVALID_SESSION`, and guest inference is not available yet.
-  - Receipt-or-nothing acceptance passed live for one single request and for three concurrent requests, which produced the continuous chain 1 → 2 → 3.
-  - Evidence: [`docs/evidence/receipts/authenticated-infer-route-live.md`](docs/evidence/receipts/authenticated-infer-route-live.md). It contains no test content or identifiers, and none may be added.
-- **G0 and U-3:** superseded / not applicable. The AWS Support case is not a dependency.
-- **Next:** the remaining MVP tasks (9 to 15). Guest inference is still unavailable (Task 10.1).
-- **Production:** untouched. The Better Auth advisory still blocks production.
+1. **Ask.** On `/`, a guest or a signed-in user sends a prompt (at most 4,000 UTF-8 bytes). The request carries only the prompt. The model, Region and policy are fixed on the server, and a request that tries to change them is refused with `403 POLICY_DENIED`.
+2. **Sign.** The server calls Amazon Bedrock, builds the receipt, and signs it with AWS KMS (`ECDSA_SHA_256`, key `ECC_NIST_P256`).
+3. **Store or not.** For a signed-in user, the receipt is appended to that user's chain in the database before the answer is released. A guest receipt is never stored.
+4. **Download.** The page shows the answer, a receipt summary and a button that downloads the receipt as JSON.
+5. **Verify.** On `/verify`, anyone can check the receipt in the browser. Nothing they paste or choose leaves their device.
 
-Plan: [`docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md`](docs/evidence/inference/in-region-gpt-oss-20b-migration-plan.md). M4 evidence: [`docs/evidence/inference/in-region-gpt-oss-m4-local.md`](docs/evidence/inference/in-region-gpt-oss-m4-local.md).
+![The home page after a guest prompt: the answer, the receipt summary and the download button](docs/images/home-guest-receipt.png)
 
-## Current scope
+![The verifier with a verified receipt and both content bindings matching](docs/images/verify-verified.png)
 
-Tasks 2.1, 2.2, 3.1, 3.2, 4.1, 4.2 and 4.3 are complete. The app and its Amplify-managed backend (Auth, PostgreSQL branch and Data API) are deployed only to the built-in `preview` environment. The mandatory built-in `production` environment has no active deployment, no backend branch and no published content.
+The screenshots show the release-candidate interface with a real receipt issued by the preview on 2027-01-02 for a synthetic prompt (see [`docs/images/README.md`](docs/images/README.md)).
 
-The current app contains:
+## 3. Architecture and trust boundaries
 
-- public landing page;
-- `/signin`: email-and-password sign-up, sign-in and sign-out with mandatory email verification;
-- receipts placeholder;
-- public verifier placeholder;
-- liveness-only `GET /api/health` route;
-- authenticated-only `POST /api/infer` route (Task 8.2): one answer with a KMS-signed, persisted receipt, or no answer.
+| Part | What it does | Trust boundary |
+| --- | --- | --- |
+| **AWS Amplify Gen 3 hosting and compute** (`eu-west-1`) | Serves the Next.js pages and runs the two API routes, `POST /api/infer` and `GET /api/health`, under a custom execution role in `FULL` permission mode | Content is delivered through a global CDN, so TLS can terminate outside the EU |
+| **Amplify backend**: PostgreSQL, Auth and the Data API | Email-and-password sign-in with mandatory email verification. The `public.receipts` table (append-only, row-level security) and `private.admit_request` (usage counters). The Data API lets a signed-in user read only their own receipts | Managed by AWS. The application reaches the database only through fixed, parameterized statements |
+| **Amazon Bedrock** | The direct foundation model `openai.gpt-oss-20b-1:0` in `eu-west-1`, with the `Converse` API. No inference profile and no streaming | The IAM policy allows only this model in this Region. Where AWS processed a request is AWS's record, not the receipt's |
+| **AWS KMS** | One asymmetric signing key per environment. The runtime role may only `Sign`, with `RAW` messages and `ECDSA_SHA_256` | The key policy and the role policy are reviewed templates in [`infra/iam/`](infra/iam/), with published hashes |
+| **Public key manifest** `/keys/v1.json` | The public keys (SPKI) and their fingerprints | A verifier trusts a key only as far as it trusts the key's link to this operator |
+| **Browser verifier** `/verify` | Checks the structure, the receipt hash, the key fingerprint, the signature, an optional predecessor link, and optional prompt and answer bindings, all in the browser | Runs on the visitor's device with the Web Crypto API |
 
-The `receipts` and `usage_counters` tables exist in `preview`. `receipts` includes permanent, content-free synthetic rows: 2 Task 4.3 RLS fixtures, 4 Task 8.2 live-acceptance receipts and 31 Task 8.3 receipts, all owned by deleted synthetic users. The append-only rule keeps them. `usage_counters` may contain bounded counters left by preview acceptance tests until their windows expire and later admissions clean them up. The authenticated `/api/infer` route is the only inference path. No guest inference, verification UI, receipt list or export, Git deployment connection, custom domain or production deployment exists.
+Design: [`.kiro/specs/sovereignty-receipt-mvp/design.md`](.kiro/specs/sovereignty-receipt-mvp/design.md). Requirements and tasks are in the same folder.
 
-The fail-closed pre-invocation pipeline (Task 7.1) is now wired to the deployed authenticated-only `POST /api/infer` route. It performs strict request parsing, override refusal, authoritative session validation, exact `eu-in-region-v1` policy and integration validation, receipt-runtime readiness, mandatory usage admission and Bedrock invocation. Missing or invalid sessions stop before admission and Bedrock. The guest-capable stages remain in the shared pipeline for Task 10.1, but the deployed route uses the authenticated-only entry point. Evidence: [`docs/evidence/inference/pre-invocation-pipeline.md`](docs/evidence/inference/pre-invocation-pipeline.md).
+## 4. The receipt
 
-## Email authentication (Task 4.1, complete in preview)
+A receipt is a JSON envelope with three parts: `payload`, `receipt_hash` and `signature`. The current payload is **schema 2.0**. Schema 1.0 is kept only for historical receipts and test vectors.
 
-Email verification is link-based, which is the official Amplify behavior: sign-up sends a verification email, opening the link verifies the address without signing the user in, and the user then signs in with email and password. An unverified address cannot sign in, and every sign-in and sign-up failure shows a generic message. The server derives the signed-in user only from the Amplify `getUser()` lookup.
+- **Identity and time:** `receipt_id` (a UUID) and `issued_at` (UTC, milliseconds).
+- **Chain:**
+  - `chain_scope` is `user` for a signed-in user and `none` for a guest;
+  - `sequence` counts from 1 in each user's chain;
+  - `previous_receipt_hash` links to the receipt before it.
+  - A guest receipt has `sequence` and `previous_receipt_hash` set to `null`.
+- **Application:** `name`, `version` (the source commit) and `region` (`eu-west-1`).
+- **Inference:** `provider` (`amazon-bedrock`), `routing_mode` (`in-region`), `source_region` (`eu-west-1`), `profile_id` (`null`), `model_id` (`openai.gpt-oss-20b-1:0`), `requested_geography` (`EU`) and `provider_request_id`.
+- **Policy:** `id` (`eu-in-region-v1`) and `decision` (`allow`).
+- **Usage:** the input and output token counts that Bedrock reported.
+- **Content binding:** SHA-256 over UTF-8, with one random 32-byte `salt`, an `input_hash` of the prompt and an `output_hash` of the answer. The text itself is not in the receipt.
+- **Signing:** the algorithm (`ECDSA_SHA_256`) and the `key_id`, which is base64url(SHA-256 of the public key's SPKI).
 
-The preview evidence, including the verification-link and natural-expiry limits, is in [`docs/evidence/auth/preview-email-auth.md`](docs/evidence/auth/preview-email-auth.md). Earlier local work is in [`docs/evidence/auth/local-email-auth.md`](docs/evidence/auth/local-email-auth.md).
+`receipt_hash` is the SHA-256 of the canonical (RFC 8785) payload. The `signature` is the KMS signature over those canonical bytes, in DER.
 
-Open dependency risk, accepted for preview only and prohibited for production: [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
+**Declared values.** `policy.id` `eu-in-region-v1`, `requested_geography` `EU`, `routing_mode`, `source_region` and `application.region` are the **application's declared policy values**. The signature proves that the application signed them. They are **not proof of where AWS processed the request**. CloudTrail is separate, delayed evidence, and the receipt omits an "effective Region" on purpose.
 
-Client-IP source selection (U-4) is closed for the current Amplify-hosted architecture: guest limits will use `CloudFront-Viewer-Address`. Guest inference does not exist yet: `/api/infer` is authenticated-only until Task 10.1. The Bedrock adapter (non-streaming, one attempt, sanitized errors; since Task 7.M M4 it targets the direct In-Region model above) and the allowlisted structured logger serve the authenticated route. No answer is returned without a signed, persisted receipt (Task 8.2). See [`docs/evidence/inference/bedrock-adapter-local.md`](docs/evidence/inference/bedrock-adapter-local.md). **Task 7.2 (usage admission) is complete and AT-5 passed in `preview`.**
+**Keys** (both listed in [`/keys/v1.json`](public/keys/v1.json), both `active`):
 
-- **How it works:** the server code normalizes the header with `ipaddr.js`, HMAC-pseudonymizes the canonical address bytes, and calls `private.admit_request` through `db-js`. The raw IP is never stored.
-- **What the live tests showed:** 5 per guest hour under concurrency, authenticated requests counted against the daily cap only, a daily cap of 100 under mixed concurrency, and atomic rollback.
-- **HMAC secret boundary:** `SOVEREIGNTY_GUEST_HMAC_KEY` exists only in `preview`, as a sensitive Amplify variable with scope `ALL`. The build therefore also receives it, which is accepted under the documented build trust boundary. It never reaches browser code, and it has no `NEXT_PUBLIC_` variant. Production has none.
-- **Test counters:** rows written by the tests are left to expire with their hour and day windows, and later admissions clean them up.
+| Environment | Key ID |
+| --- | --- |
+| preview | `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` |
+| production | `DxNzaRXOBu6QAvMwJSIdASO8-gRYw9JDXvN1JPjEaEM` |
 
-Evidence: [`docs/evidence/inference/preview-usage-admission.md`](docs/evidence/inference/preview-usage-admission.md), with the design in [`docs/evidence/inference/usage-admission-local-design.md`](docs/evidence/inference/usage-admission-local-design.md). Any change to hosting, proxying, CDN or origin exposure requires revalidation. Evidence: [`docs/evidence/preview/client-ip-source-decision.md`](docs/evidence/preview/client-ip-source-decision.md).
+## 5. Verify a receipt
 
-## Prerequisites
+1. Open `/verify`.
+2. Paste the receipt JSON, or choose the downloaded file.
+3. Optionally:
+   - add the predecessor receipt, to check the chain link;
+   - paste the exact prompt and the exact answer, to check the content bindings.
+4. Select **Verify**.
 
-- Node.js 24 or later
-- npm 11 or later
-- AWS CLI v2 `2.43.0` or later from the official installer; `2.43.0` is the first official changelog release that includes `amplifygen3`
-- Docker or Finch, only to run a full local backend (Auth and PostgreSQL). The checks below need no container runtime.
+| Check | Verdicts |
+| --- | --- |
+| Schema | "Valid receipt structure" or "Invalid receipt structure" |
+| Payload hash | "The receipt hash matches the signed payload", or it does not |
+| Key | "The signing key is in the public key manifest"; otherwise unknown, a fingerprint mismatch, or an invalid key or manifest |
+| Signature | "The signature is valid", "does not verify" or "is malformed" |
+| Chain link | "No chain" (guest), "First receipt of its chain", "Predecessor not supplied", a match, or a mismatch |
+| Prompt and answer | "Matches the signed hash", "Does not match the signed hash" or "Not supplied" |
 
-## Local dependency setup
+The heading reads **"Signature verified"** only when the structure, the payload hash, the key and the signature all pass. A changed word in the prompt leaves the signature valid but shows a binding mismatch. Whitespace and key order in the JSON do not matter, because the payload is canonicalized.
+
+## 6. What a receipt does not prove
+
+From design section 14. A valid receipt establishes only that:
+
+- the payload bytes are unchanged since the holder of the matching KMS private key signed them;
+- the application declared the included policy, profile, model and Region metadata and the provider-reported token counts;
+- supplied text matches the signed salted hashes when the verifier reports a match;
+- a supplied predecessor links to the current receipt when the chain check passes.
+
+It does not establish:
+
+- hardware, GPU, Nitro, enclave, TPM or confidential-computing attestation;
+- the correctness of model execution or of every arithmetic operation;
+- that the operator's source, dependencies, Amplify build, deployment, IAM, database or CloudTrail configuration was honest. The Amplify build uses the same environment role that can call KMS;
+- the actual destination Region, without separate AWS evidence;
+- the completeness of an omitted chain history;
+- the secrecy of low-entropy text once a public salt and hash are disclosed;
+- exception-free provider non-retention beyond the applicable AWS documentation and terms;
+- EU-only CDN delivery or TLS termination.
+
+The public key proves cryptographic continuity only to the extent that a verifier trusts its binding to this operator, through the public repository, the live domain or an independently obtained fingerprint.
+
+## 7. Privacy
+
+- **The application does not persist prompts or answers.** It makes no provider-level zero-retention claim.
+- **Signed-in receipts are stored** in `public.receipts`, which has no content columns: the owner, the sequence, the chain link, the canonical payload (salted hashes only), the payload hash, the signature and the key ID. Each user can read only their own rows.
+- **Guest receipts are never stored.** For the guest limit, the server HMAC-pseudonymizes the visitor's address and keeps only that pseudonym in hourly counters. The raw address is not stored.
+- **Logs:**
+  - **runtime log:** one allowlisted line per request, with no prompt, answer, user or address. 7 days in preview; the production log group is bounded after the first production deployment;
+  - **Amplify access logs:** off in preview. In production, 5 % sampling and 7 days. Each line includes the client IP address and user agent, and on backend lines the user ID. No request or response body;
+  - **database logs:** 7 days;
+  - **CloudTrail Event history:** 90 days. It records Bedrock `Converse` and KMS `Sign` calls without content. The account has no trail;
+  - **Bedrock model-invocation logging:** off.
+
+  Details: [`docs/evidence/operations/logging-audit.md`](docs/evidence/operations/logging-audit.md). The end-to-end canary test found no prompt or answer text in any store ([`docs/evidence/privacy/at7-canary-preview.md`](docs/evidence/privacy/at7-canary-preview.md)).
+- **Bedrock data retention:** the account retention mode is `none`, and the default project inherits it. AWS qualifies this with the AWS Service Terms exception for content that automated systems flag as potential CSAM.
+- **Cookies:**
+  - anonymous visitors get no cookie, because skew protection is disabled in both environments;
+  - signed-in users get the HttpOnly `__Host-` session cookie;
+  - the application uses no analytics, localStorage or sessionStorage.
+- **Limits:** 5 guest prompts per hour per address, and 100 prompts per UTC day for the whole deployment.
+
+## 8. Security
+
+- **Accepted advisory.** `better-auth` (a dependency of the official `@aws-amplifygen3/auth-js` and `@aws-amplifygen3/db-js`) carries advisory **GHSA-q747-mqgr-4gh7** (high), about its phone-number plugin. This application uses email and password only, with no phone, SMS or OTP plugin, field or route, and guards enforce that. The Product Owner accepted the advisory for production on 2027-01-01 with six conditions. Condition 5 requires this disclosure. The others:
+  - (1) no phone plugin;
+  - (2) a recheck at each release gate;
+  - (3) an upgrade at the first official fix;
+  - (4) any new high or critical advisory blocks the release;
+  - (6) the acceptance ends at the first official fix or at the end of judging.
+
+  See [`docs/security/production-dependency-risk-review.md`](docs/security/production-dependency-risk-review.md). `npm run audit:check` fails on any other high or critical advisory ([`docs/security/accepted-advisories.json`](docs/security/accepted-advisories.json)).
+- **Least-privilege IAM.** The execution role may invoke only the approved model in `eu-west-1` and sign only with its environment's key. The normalized policies have published hashes (permissions `5f286d71…7ece`, trust `52510448…8cb4`), equal in both environments after the approved substitutions. A live test confirmed the denials for other models, inference profiles, another Region, streaming, the other key, EC2 and IAM ([`docs/evidence/security/at4-gpt-oss-runtime-policy-live.md`](docs/evidence/security/at4-gpt-oss-runtime-policy-live.md)).
+- **The signing key is not isolated from the build.** The Amplify build runs with the same role that can call KMS `Sign`, so a receipt is not a build-proven attestation.
+- **Reporting a problem:** open a GitHub issue that names the affected area, without exploit details, secrets or personal data. The maintainer will arrange a private channel.
+
+## 9. Run it locally
+
+Prerequisites: Node.js 24 and npm.
 
 ```bash
 npm ci --ignore-scripts
-```
-
-Lifecycle scripts are disabled by project security policy (see "Amplify configuration" below).
-
-## Validation
-
-```bash
-npm run format:check
-npm run lint
-npm run typecheck
 npm test
 npm run build
+npm start          # or: npm run dev
 ```
 
-Run all checks together with:
+The release checks run everything in one command, including headless browser tests, the dependency audit and the secret scan. They need a Chromium or Google Chrome executable ([`docs/operations/release-checks.md`](docs/operations/release-checks.md)):
 
 ```bash
-npm run check
+CHROMIUM_PATH=/path/to/chromium npm run check:release
 ```
 
-The release checks (Task 12.1) add the browser tests, the dependency audit against the accepted advisories, the secret scan and the generated-file check, in one command: `CHROMIUM_PATH=/path/to/chromium npm run check:release`. See [`docs/operations/release-checks.md`](docs/operations/release-checks.md). CI runs it on every pull request.
+**Without a backend** (no AWS variables):
+- `/`, `/verify` and `/receipts` render;
+- `/verify` works fully offline, against the committed key manifest;
+- `/signin` reports that sign-in is not configured;
+- `POST /api/infer` answers `503 POLICY_UNAVAILABLE`, because there is no approved Bedrock integration;
+- `GET /api/health` answers `503 {"status":"unavailable"}`, because there is no database.
 
-`npm audit` is not clean. It reports three high entries for one known advisory (GHSA-q747-mqgr-4gh7) in a transitive dependency of the official Amplify Auth package: `better-auth`, `@aws-amplifygen3/auth-js`, and `@aws-amplifygen3/db-js`, which depends on `auth-js`. They are accepted for `preview` development only, and production stays blocked. See [`docs/security/dependency-risk-acceptance.md`](docs/security/dependency-risk-acceptance.md).
+## 10. Deploy your own (cost and AWS resources)
 
-## Local development
+> **Every step below creates AWS resources or can incur cost.** Run them in order, in your own account, and only after reading the linked runbook. Nothing in sections 1 to 9 needs AWS.
 
-```bash
-npm run dev
-```
+1. **Amplify app and preview deploy.** From a clean `git archive` export: `CI=true aws amplifygen3 deploy --app <your-app> --env preview --config amplify.jsonc --region eu-west-1`. This creates the app, the backend (Auth, PostgreSQL, Data API) and the migration. Runbook: [`docs/evidence/preview/deployment.md`](docs/evidence/preview/deployment.md), [`docs/evidence/database/preview-migration-apply.md`](docs/evidence/database/preview-migration-apply.md).
+2. **Variables:** `SOVEREIGNTY_GUEST_HMAC_KEY` (a fresh secret), `SOVEREIGNTY_KMS_KEY_ARN` (secret), `SOVEREIGNTY_SIGNING_KEY_ID` and `SOVEREIGNTY_APPLICATION_VERSION`, with `aws amplifygen3 var set` (`--secret` values on standard input).
+3. **Bedrock integration:** `aws amplifygen3 integration connect bedrock --arn arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0 …` ([`docs/evidence/inference/in-region-gpt-oss-m5c-integration.md`](docs/evidence/inference/in-region-gpt-oss-m5c-integration.md)).
+4. **KMS key and execution role** from the templates in [`infra/iam/`](infra/iam/), checked by `lib/security/` before creation ([`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md), [`docs/evidence/security/production-prerequisites.md`](docs/evidence/security/production-prerequisites.md)). Add the key's public SPKI to `public/keys/v1.json`.
+5. **`FULL` permission mode** with the role: `aws amplifygen3 env edit --env <env> --role-arn … --role-permissions-mode full`.
+6. **Production:** the same steps for the `production` environment, in the order of [`docs/release/production-readiness-plan.md`](docs/release/production-readiness-plan.md).
 
-The development server is optional and is not started by the validation workflow. Without a backend, `/signin` reports that authentication is not configured, and the other pages work as normal.
+**Cost (estimate dated 2027-01-01)** for one environment at the measured workload:
+- about **$1.12 a month** measured, and about **$2.69 a month** in the worst case at the 100-per-day cap. Both include one KMS key at about $1 a month;
+- each additional KMS key adds about $1 a month (this deployment has two);
+- Amplify **Basic: $0**, with overages disabled (captured 2027-01-02, [`docs/evidence/release/amplify-plan-u9.md`](docs/evidence/release/amplify-plan-u9.md)).
 
-A full local Auth backend uses the official Amplify local workflow, `aws amplifygen3 local run`, which needs Docker or Finch. It runs entirely on your machine and creates no AWS resources. Ordinary setup never requires deploying anything to AWS.
+Details and sources: [`docs/release/task-14-1-production-prerequisites-approval.md`](docs/release/task-14-1-production-prerequisites-approval.md), section 5.
 
-## Amplify configuration
+## 11. Acceptance results
 
-The current `amplify.jsonc` on `main` has an **active** `backend.auth` block:
+Release 1 in preview, 2027-01-02 ([`docs/evidence/release/release-1-acceptance-preview.md`](docs/evidence/release/release-1-acceptance-preview.md)):
 
-- email-and-password sign-in with `requireEmailVerification: true`;
-- passwords of 12 to 128 characters;
-- no plugins.
+| AT | Result |
+| --- | --- |
+| AT-1 | Pass: tampered values and signatures fail; a changed word shows a binding mismatch; formatting changes still verify |
+| AT-2 | Pass: another user's token reads 0 of a user's receipts through the Data API |
+| AT-3 | Pass: inserts without a token (401) and with another user's token (403) are denied |
+| AT-4 | Pass: `model` and `region` overrides get 403; IAM denies other models, profiles, Regions, streaming and the other key ([IAM evidence](docs/evidence/security/at4-gpt-oss-runtime-policy-live.md)) |
+| AT-5 | Pass: the sixth guest request in an hour gets 429 |
+| AT-6 | Pass: with an unusable key, 503 `NO_RECEIPT` and no answer; after the restoration, 200 |
+| AT-7 | Pass: no canary in any store ([canary evidence](docs/evidence/privacy/at7-canary-preview.md)) |
+| AT-8 | Pass: an anonymous mobile viewport verifies, and a real Android device was checked by the Product Owner; iOS untested |
 
-The backend is deployed only to `preview`. There it consists of Amplify-managed Auth, a PostgreSQL backend branch and the Data API. Task 4.2 is complete in `preview`. Its migration, `migrations/20261230120000_create_receipts_and_usage_counters.sql`, **is applied in `preview`** and is now **immutable**: never edit it, and put any schema change in a new migration. It created the `receipts` and `usage_counters` tables and the private admission and append-only functions. `public.receipts` includes permanent, content-free synthetic rows: 2 Task 4.3 fixtures, 4 Task 8.2 live-acceptance receipts and 31 Task 8.3 receipts. All are owned by deleted synthetic users and remain append-only in `preview`. `public.usage_counters` may contain bounded counters left by preview acceptance tests until their windows expire and later admissions clean them up. Production has received neither table, because production has no backend branch or active deployment. Browser roles (`anon`, `authenticated`) remain restricted by RLS and the approved grants. Privileged Amplify platform and server roles that bypass RLS are documented and accepted in [`docs/evidence/database/preview-migration-apply.md`](docs/evidence/database/preview-migration-apply.md). Task 4.3 validated RLS through the real Data API: owners see only their own rows, cross-user and anonymous reads are refused or empty, browser writes are denied, and the append-only triggers block administrative `UPDATE`, `DELETE` and `TRUNCATE`. See [`docs/evidence/database/preview-rls-validation.md`](docs/evidence/database/preview-rls-validation.md).
+Production acceptance follows in Task 14.5.
 
-`production` has no active deployment and no backend branch. **Deploying the current configuration to `production` is prohibited without explicit Product Owner approval**, because it would create a production backend.
+## 12. The AWS Agent Toolkit Amplify skill
 
-`amplify.jsonc` must stay strict JSONC (no trailing commas, which `aws amplifygen3 local run` rejects), so it is listed in `.prettierignore`.
+The `aws-amplify` skill (v3) of the AWS Agent Toolkit was installed in Kiro on 2026-12-29 and loaded before the scaffold. It guided the Amplify Gen 3 structure (`amplify.jsonc`, the Next.js adapter build), the environment model, and the `aws amplifygen3` commands used for deploys, variables, integrations and logs. Evidence, public and sanitized: [`docs/evidence/amplify-skill/`](docs/evidence/amplify-skill/).
 
-### Setup history
+## 13. License
 
-The system AWS CLI `2.38.0` did not contain `amplifygen3`. An isolated, signature-verified official AWS CLI `2.44.10` was installed outside the repository without replacing the system CLI. See `docs/evidence/amplify-skill/aws-cli-update.md`.
-
-The original Task 3.1 scaffold was frontend-only, generated with this official local command, which created no AWS resource:
-
-```bash
-AWS_AMPLIFY_TELEMETRY=0 <ISOLATED_AWS> amplifygen3 local init \
-  --app sovereignty-receipt \
-  --type frontend-only \
-  --skip-install \
-  --output json
-```
-
-Task 4.1 then ran `aws amplifygen3 local init --type fullstack --skip-install`, which activated the `backend` block. That change was deployed to `preview` only. The required Next.js adapter is pinned in `package-lock.json`. Machine-local Amplify state (`.secrets/`, `amplify.local.json`) is gitignored and never committed.
-
-### Build security
-
-Amplify cloud builds install dependencies with `npm ci --ignore-scripts`. Lifecycle scripts are disabled because Amplify install/build steps receive the environment execution role's attached permissions. This narrows the build-time supply-chain boundary. A dependency that requires a lifecycle script must not be added silently: it needs explicit review, a documented reason, and a narrowly scoped alternative. The current application installs and builds successfully with lifecycle scripts disabled.
-
-### Preview KMS key and custom role (Task 6.2)
-
-- **Preview KMS signing key:** one `ECC_NIST_P256`/`SIGN_VERIFY` single-Region key exists in `eu-west-1` for `preview` only. It costs about **US$1.05/month**: $1.00 per key-month plus $0.15 per 10,000 signatures, which are excluded from the free tier.
-- **Public key manifest:** [`public/keys/v1.json`](public/keys/v1.json), whose fingerprint `EhiCSZR9CTun2i4NFE5FwL95ldtNhCUzYLFyzXD_BD4` is derived from the public key.
-- **Real verification vector:** [`tests/vectors/kms/preview-kms-vector-v1.json`](tests/vectors/kms/preview-kms-vector-v1.json). Evidence: [`docs/evidence/security/preview-kms-key-and-vector.md`](docs/evidence/security/preview-kms-key-and-vector.md).
-- **Custom preview role (Task 6.3):** `preview` now runs on `sovereignty-receipt-preview-execution` in **`full`** permission mode, so the role's reviewed inline policy is the only runtime enforcement.
-- **Bedrock integration (preview only):** since M5-C, `sovereignty-receipt-bedrock-gpt-oss-preview` is the only connected integration, for the direct In-Region model `openai.gpt-oss-20b-1:0` in `eu-west-1`. The earlier `sovereignty-receipt-bedrock-preview` (Nova EU profile) is kept, disconnected. The active deployment `5d3hxlyexp` carries these variables plus `SOVEREIGNTY_KMS_KEY_ARN` (sensitive) and `SOVEREIGNTY_APPLICATION_VERSION`. The app invokes Bedrock only through the authenticated `/api/infer` route.
-- **Runtime-policy test (Task 6.3, Nova-era role):** global, non-EU, other-EU and direct-model calls were denied under the earlier Nova policy. Since M5-B the preview role carries the M4 policy for the direct In-Region model; M5-E exercised its allowed path live (one direct-model call through the runtime role); its denials have not been exercised live. Evidence: [`docs/evidence/security/preview-runtime-policy.md`](docs/evidence/security/preview-runtime-policy.md).
-- **Production:** untouched, with no key, no custom role and no integration.
-
-### Execution-role design (Task 6.1)
-
-The least-privilege execution-role design is reviewed and committed. The preview role was created in Task 6.2 and attached in `full` mode in Task 6.3. `production` still uses its Amplify-created role in `scoped` mode.
-
-- `infra/iam/` holds one permissions template and one trust template for both environments, with named placeholders only.
-- `lib/security/policy-normalizer.mjs` normalizes and hashes the rendered policies. Preview and production must produce the same hash.
-- Details: [`docs/evidence/security/execution-role-policy-design.md`](docs/evidence/security/execution-role-policy-design.md).
-
-**Build-role threat boundary:**
-
-- `deploy.install` and `deploy.build` receive all permissions of the environment role, in either permission mode.
-- `full` mode, which KMS signing will need, also removes the runtime session-policy restriction.
-- The build can therefore reach the backend, Bedrock and KMS `Sign`. **The signing key is not isolated from the build, and a receipt is not a build-proven attestation.**
-- Production deploys only from an approved public commit.
-- Lifecycle scripts stay disabled, lockfile changes are reviewed, and dependencies stay minimized and audited.
-- Arbitrary build scripts are prohibited.
-- No pull request from an untrusted contributor is deployed with the privileged role without review.
-
-Do not run `aws amplifygen3 create` or `aws amplifygen3 deploy` without the approval required by the Feature Spec.
+[Apache-2.0](LICENSE).
