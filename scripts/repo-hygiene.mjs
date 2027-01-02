@@ -84,11 +84,6 @@ export const ALLOWLIST = Object.freeze([
   },
   {
     pattern: "account-id-like",
-    value: /^(?:123456789012|111122223333)$/,
-    reason: "AWS documentation example accounts",
-  },
-  {
-    pattern: "account-id-like",
     path: /^(package-lock\.json|migrations\/.*\.sql|tests\/vectors\/.*|public\/keys\/.*)$/,
     reason: "lockfile integrity data, migration timestamps and public vectors",
   },
@@ -100,8 +95,8 @@ export const ALLOWLIST = Object.freeze([
   },
   {
     pattern: "arn-with-account",
-    value: /:(?:(\d)\1{11}|123456789012|111122223333):$/,
-    reason: "synthetic or documentation accounts",
+    value: /:(\d)\1{11}:$/,
+    reason: "synthetic repeated-digit accounts used by the tests",
   },
   { pattern: "jwt", path: /^tests\//, reason: "synthetic test tokens" },
 ]);

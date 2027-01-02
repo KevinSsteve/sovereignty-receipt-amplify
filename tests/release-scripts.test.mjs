@@ -213,8 +213,7 @@ test("hygiene flags planted findings in a temporary repository, and honours the 
     "e.txt": `mail ${"someone"}@${"corp.org"}\n`,
     "f.txt": `ip ${"8.8"}.${"4.4"}\n`,
     "g.txt": `eyJ${"a".repeat(10)}.eyJ${"b".repeat(10)}.${"c".repeat(10)}\n`,
-    "ok.txt":
-      "a@example.com 192.0.2.7 127.0.0.1 arn:aws:iam::123456789012:role/x 09d14c72-0645-44cd-beee-276837068349\n",
+    "ok.txt": `a@example.com 192.0.2.7 127.0.0.1 arn:aws:iam::${"4".repeat(12)}:role/x 09d14c72-0645-44cd-beee-276837068349\n`,
     ".env": "X=1\n",
     "k.pem": "x\n",
   };
