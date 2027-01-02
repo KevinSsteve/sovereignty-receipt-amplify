@@ -484,7 +484,7 @@ Target dates (proposed by the Product Owner; every deployment and live execution
   - **Depends on:** 7.3, 11.1.
   - Set runtime/access/database log retention to the approved minimum, keep access sampling minimal, leave S3 log delivery and model invocation logging off, and review dependency/framework defaults.
   - **Validate:** No indefinite runtime-log retention remains and no content-bearing query string exists.
-  - **Done 2027-01-01:** preview runtime log retention 7 days and build log 30 days; every log group of the app is bounded; the audit of every logging path found no content-bearing log or query string ([`docs/evidence/operations/logging-audit.md`](../../../docs/evidence/operations/logging-audit.md)). The production runtime log group is bounded after Task 14.4 (P-9). Next.js build telemetry is recorded as an observation with a recommendation.
+  - **Done 2027-01-01:** preview runtime log retention 7 days and build log 30 days; every log group of the app is bounded; the audit of every logging path found no content-bearing log or query string ([`docs/evidence/operations/logging-audit.md`](../../../docs/evidence/operations/logging-audit.md)). The production runtime log group is bounded after Task 14.4 (P-9). Next.js build telemetry is recorded as an observation with a recommendation. AWS-managed access logs hold personal metadata (IP address, user agent, and the user ID on backend lines); Task 13.1 discloses it.
 
 - [ ] **11.3 Run the end-to-end canary privacy test.**
   - **Depends on:** 8.3, 10.1, 11.2.
